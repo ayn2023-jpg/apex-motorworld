@@ -1,0 +1,870 @@
+import * as THREE from './vendor/three.module.js';
+import { clamp, mix, random, wrapAngle } from './data.js';
+import { commercialTraffic } from './commercial-traffic.js?v=26';
+import { resolveImpact,vehicleOverlap } from './collisions.js?v=28';
+
+export const trafficSettings={off:{cars:0},light:{cars:17},normal:{cars:43},busy:{cars:79}};
+const cell=120;
+const k=(x,z)=>Math.floor(x/cell)*4096+Math.floor(z/cell);
+const TAU=Math.PI*2;
+const responseSize=[0,1,2,4,7,12,50];
+const modelNames=['sport-sedan','executive-sedan','luxury-suv','hot-hatchback','muscle-coupe','electric-fastback','boxy-off-roader','grand-tourer'];
+const importedTraffic=[
+  {name:'zedone',kind:'bus',mass:12600,lamps:{headY:.91,tailY:.85,turnY:.93}},
+  {name:'daf-xf',kind:'semi',mass:24100,lamps:{headY:1.05,tailY:.74,turnY:.83}},
+];
+let modelsPromise;
+export function loadTrafficModels() {
+  const sources=[...modelNames.map(name=>({name})),...importedTraffic];
+  modelsPromise??=Promise.allSettled(sources.map(async spec=>{
+    const {name,kind}=spec;
+    const folder=kind?'imported':'cars';
+    const res=await fetch(new URL('assets/'+folder+'/traffic-'+name+'.bin.gz',import.meta.url));
+    if(!res.ok)throw new Error('Traffic model '+name+' returned '+res.status);
+    let bytes=await res.arrayBuffer();
+    if(new Uint8Array(bytes,0,1)[0]===31)bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const [vertices,indices]=new Uint32Array(bytes,0,2);
+    if(vertices<100||vertices>65535||bytes.byteLength!==20+vertices*18+indices*2)throw new Error('Traffic geometry is incomplete');
+    const size=Array.from(new Float32Array(bytes,8,3));
+    const position=new Float32Array(bytes,20,vertices*3);
+    const normal=new Int8Array(bytes,20+vertices*12,vertices*3);
+    const color=new Uint8Array(bytes,20+vertices*15,vertices*3);
+    const index=new Uint16Array(bytes,20+vertices*18,indices);
+    return {...spec,size,position,normal,color,index};
+  })).then(result=>{
+    const assets=result.filter(item=>item.status==='fulfilled').map(item=>item.value);
+    if(!assets.length){modelsPromise=null;return assets;}
+    const available=new Set(assets.map(model=>model.kind));
+    assets.push(...commercialTraffic().filter(model=>!available.has(model.kind)));
+    return assets;
+  });
+  return modelsPromise;
+}
+
+function drawPool(scene,capacity,night,assets) {
+  const paint=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.34,roughness:.47,envMapIntensity:.96});
+  const white=new THREE.MeshStandardMaterial({color:0xb4bec9,emissive:0xdcecff,emissiveIntensity:night?2.0:.04});
+  const red=new THREE.MeshStandardMaterial({color:0x8d180e,emissive:0xe22210,emissiveIntensity:.75});
+  const amber=new THREE.MeshStandardMaterial({color:0xf6a021,emissive:0xff7f0e,emissiveIntensity:1.54});
+  const bulb=new THREE.BoxGeometry(.17,.049,.025).rotateZ(.03);
+  const brake=new THREE.BoxGeometry(.20,.064,.035);
+  const shells=assets.map(asset=>{
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(asset.position,3));
+    g.setAttribute('normal',new THREE.BufferAttribute(asset.normal,3,true));
+    g.setAttribute('color',new THREE.BufferAttribute(asset.color,3,true));g.setIndex(new THREE.BufferAttribute(asset.index,1));
+    const mesh=new THREE.InstancedMesh(g,paint,capacity);
+    mesh.castShadow=false;mesh.receiveShadow=true;return mesh;
+  });
+  const head=new THREE.InstancedMesh(bulb,white,capacity*2);
+  const tail=new THREE.InstancedMesh(brake,red,capacity*2);
+  const blink=new THREE.InstancedMesh(bulb,amber,capacity*4);
+  const policeLights=[0xff2533,0x267aff].map(color=>new THREE.InstancedMesh(new THREE.BoxGeometry(.47,.11,.22),new THREE.MeshBasicMaterial({color}),capacity));
+  const badge=document.createElement('canvas');
+  badge.width=256;badge.height=64;
+  const ctx=badge.getContext('2d');
+  ctx.fillStyle='#eeeeed';ctx.fillRect(0,0,256,64);ctx.fillStyle='#22324b';ctx.fillRect(0,49,256,15);
+  ctx.font='bold 40px sans-serif';ctx.textAlign='center';ctx.fillText('POLICE',128,38);
+  const badgeMap=new THREE.CanvasTexture(badge);badgeMap.colorSpace=THREE.SRGBColorSpace;
+  const decals=[-1,1].map(side=>new THREE.InstancedMesh(new THREE.PlaneGeometry(1.16,.29).rotateY(side*Math.PI/2),new THREE.MeshBasicMaterial({map:badgeMap}),capacity));
+  const instances=[...shells,head,tail,blink,...policeLights,...decals],root=new THREE.Object3D(),part=new THREE.Object3D(),matrix=new THREE.Matrix4(),tint=new THREE.Color();
+  for(const mesh of instances){
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;scene.add(mesh);
+  }
+  function mount(mesh,index,x,y,z) {
+    part.position.set(x,y,z);part.updateMatrix();
+    mesh.setMatrixAt(index,matrix.multiplyMatrices(root.matrix,part.matrix));
+  }
+  function render(cars,course,player,blend=1) {
+    for(const mesh of instances)mesh.count=0;
+    for(const npc of cars){
+      if(Math.hypot(npc.x-player.x,npc.z-player.z)>390)continue;
+      const asset=assets[npc.model],shell=shells[npc.model];
+      const [w,h,l]=asset.size;
+      const x=mix(npc.oldX??npc.x,npc.x,blend),z=mix(npc.oldZ??npc.z,npc.z,blend);
+      const yaw=wrapAngle((npc.oldYaw??npc.yaw)+wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*blend);
+      root.position.set(x,course.data.getHeight(x,z)+.04,z);
+      const sx=Math.sin(yaw)*1.4,sz=Math.cos(yaw)*1.4;
+      const slope=course.data.getHeight(x+sx,z+sz)-course.data.getHeight(x-sx,z-sz);
+      root.rotation.set(-Math.atan2(slope,2.8),yaw,npc.lean??0,'YXZ');
+      root.updateMatrix();
+      shell.setMatrixAt(shell.count,root.matrix);
+      const scale=1-npc.damage*.24;
+      shell.setColorAt(shell.count++,npc.police?tint.setRGB(.56,.69,.85):tint.setRGB(scale*(1+.14*npc.tint),scale,scale*(1-.18*npc.tint)));
+      if(npc.police){
+        const light=policeLights[npc.lightPhase];
+        mount(light,light.count++,(npc.lightPhase-.5)*.48,h*.95,-l*.07);
+        for(const [i,decal] of decals.entries())mount(decal,decal.count++,(i-.5)*(w+.05),h*.45,0);
+      }
+      for(const side of [-1,1]){
+        mount(head,head.count++,side*w*(asset.kind?.37:.31),asset.lamps?.headY??h*.45,l*(asset.kind?.501:.479));
+        mount(tail,tail.count,side*w*(asset.kind?.39:.32),asset.lamps?.tailY??h*.49,-l*(asset.kind?.504:.491));
+        tail.setColorAt(tail.count++,tint.setScalar(npc.braking?1:.44));
+        if(npc.indicator===-side&&npc.indicatorOn){
+          mount(blink,blink.count++,side*w*.44,asset.lamps?.headY??h*.46,l*(asset.kind?.504:.479));
+          mount(blink,blink.count++,side*w*.39,asset.lamps?.turnY??h*.49,-l*(asset.kind?.504:.49));
+        }
+      }
+    }
+    for(const mesh of instances){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+  }
+  return render;
+}
+
+function drawSignals(scene,course,nearSignal) {
+  const maximum=156,mat=new THREE.MeshStandardMaterial({color:0xb39732,roughness:.77,metalness:.34});
+  const body=new THREE.InstancedMesh(new THREE.BoxGeometry(.48,1.22,.36),mat,maximum);
+  const poles=new THREE.InstancedMesh(new THREE.CylinderGeometry(.068,.10,4.08,10),mat,maximum);
+  const stripes=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,.34).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0xd8d8cf,roughness:.81,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),maximum);
+  const lens=new THREE.CylinderGeometry(.145,.145,.046,20).rotateX(Math.PI/2);
+  const lampColors=[0xff3021,0xffc433,0x32ff89];
+  const dots=lampColors.map(()=>{
+    const bulb=new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:1.36,onBeforeCompile(shader){
+      shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n#if defined( USE_INSTANCING_COLOR ) || defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )\n totalEmissiveRadiance*=vColor.rgb;\n#endif');
+    }});
+    return new THREE.InstancedMesh(lens,bulb,maximum);
+  });
+  const meshes=[body,poles,stripes,...dots],o=new THREE.Object3D(),color=new THREE.Color();
+  for(const mesh of meshes){mesh.frustumCulled=false;mesh.count=0;scene.add(mesh);}
+  let rendered=-Infinity,lastX=Infinity,lastZ=Infinity;
+  return (player,time)=>{
+    if(time>=rendered&&time-rendered<.12&&Math.hypot(player.x-lastX,player.z-lastZ)<3.5)return;
+    rendered=time;lastX=player.x;lastZ=player.z;
+    const all=nearSignal(player.x,player.z);
+    const visible=all.filter(s=>Math.hypot(s.x-player.x,s.z-player.z)<285).sort((a,b)=>
+      (a.x-player.x)**2+(a.z-player.z)**2-(b.x-player.x)**2-(b.z-player.z)**2).slice(0,maximum);
+    for(const [i,s] of visible.entries()){
+      const height=course.data.getHeight(s.x,s.z);
+      o.position.set(s.x,height+2.04,s.z);o.rotation.set(0,s.route.yaw,0);o.updateMatrix();poles.setMatrixAt(i,o.matrix);
+      o.position.y=height+4.13;o.updateMatrix();body.setMatrixAt(i,o.matrix);
+      const lineX=s.route.x+s.route.fx*s.route.stop,lineZ=s.route.z+s.route.fz*s.route.stop;
+      o.position.set(lineX,course.data.getHeight(lineX,lineZ)+.034,lineZ);
+      o.scale.x=clamp(s.route.width*.33,2.1,3.25);o.updateMatrix();stripes.setMatrixAt(i,o.matrix);o.scale.x=1;
+      const lit=signalColor(s.route,time);
+      for(let j=0;j<3;j++){
+        o.position.set(s.x-s.route.fx*.194,height+4.49-.36*j,s.z-s.route.fz*.194);
+        o.updateMatrix();dots[j].setMatrixAt(i,o.matrix);
+        dots[j].setColorAt(i,color.setHex(lampColors[j]).multiplyScalar(j===lit?1.52:.018));
+      }
+    }
+    for(const mesh of meshes){mesh.count=visible.length;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+  };
+}
+
+function signalColor(route,time) {
+  const shift=Math.abs(route.fx)>Math.abs(route.fz)?9:0;
+  const phase=(time+(route.signalKey??route.end)*2.237+shift)%18;
+  return phase<6.9?2:phase<8?1:0;
+}
+
+export function makeTraffic(scene,course,quality,setting,night=false,assets=[],audio=null) {
+  const target=trafficSettings[setting]?.cars??trafficSettings.normal.cars;
+  const max=Math.round(target*Math.min(1.23,quality.scenery+.23));
+  const graph=course.data?.traffic;
+  const npcs=[];
+  const regular=assets.flatMap((asset,i)=>asset.kind?[]:[i]);
+  const compatible=(kind,route)=>kind==='semi'?route.highway||route.width>=8.2:
+    kind==='bus'?route.width>=(route.highway?6:6.8):route.width>=6.7;
+  const trafficSpeed=route=>route.highway?27:route.limit;
+  if(!graph?.edges?.length)return {update(){},render(){},contact(){return null;},crossedRed(){return false;},inSight(){return false;},reset(){},get count(){return 0;}};
+  const rng=random(527199);
+  const adjacent=new Map(),incoming=new Map(),near=new Map();
+  const routes=[];
+  const renderPool=assets.length?drawPool(scene,max+responseSize[6],night,assets):()=>{};
+  const countLimit=assets.length?max:0;
+  const signalBuckets=new Map(),signalAt=new Set(),arms=new Map();
+  let clock=0,serial=0,pursuitLevel=0,dispatchTime=-Infinity,roadWetness=0;
+  let pursuitCosts=new Map();
+  let previousPosition=null,lastRed=-Infinity;
+  const airside=(x,z)=>{
+    const type=course.data.getCell?.(x,z,true);
+    return type===8||type===9;
+  };
+  function routeClear(x,z,dx,dz,length) {
+    if(!course.data.meta?.airports?.some(field=>Math.hypot(x-field.terminal[0],z-field.terminal[1])<4700+length))return true;
+    const steps=Math.max(1,Math.ceil(length/6));
+    for(let i=0;i<=steps;i++)if(airside(x+dx*i/steps,z+dz*i/steps))return false;
+    return true;
+  }
+  function lane(start,end,width,limit,twoWay) {
+    const a=graph.points[start],b=graph.points[end],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+    if(length<.6)return;
+    const fx=dx/length,fz=dz/length;
+    const offset=(course.data.leftHandTraffic?-1:1)*(twoWay?clamp(width*.23,1.42,3.65):clamp(width*.06,.25,.90));
+    const x=a[0]-fz*offset,z=a[1]+fx*offset;
+    if(!routeClear(x,z,dx,dz,length))return;
+    const r={start,end,x,z,fx,fz,length,yaw:Math.atan2(fx,fz),limit,width,twoWay,highway:limit>=17.95};
+    routes.push(r);
+    if(!adjacent.has(start))adjacent.set(start,[]);
+    adjacent.get(start).push(r);
+    if(!incoming.has(end))incoming.set(end,[]);
+    incoming.get(end).push(r);
+    const sectors=new Set(),samples=Math.max(1,Math.ceil(length/(cell*.55)));
+    for(let i=0;i<=samples;i++)sectors.add(k(x+dx*i/samples,z+dz*i/samples));
+    for(const id of sectors){
+      if(!near.has(id))near.set(id,[]);
+      near.get(id).push(r);
+    }
+  }
+  for(const [a,b,mode,w,v] of graph.edges) {
+    if(!arms.has(a))arms.set(a,new Set());
+    if(!arms.has(b))arms.set(b,new Set());
+    arms.get(a).add(b);arms.get(b).add(a);
+    if(mode!==2)lane(a,b,w,v,mode===0);
+    if(mode!==1)lane(b,a,w,v,mode===0);
+  }
+
+  for(const r of routes){
+    const connected=[...(adjacent.get(r.end)??[]),...(incoming.get(r.start)??[])];
+    r.connector=!r.highway&&(r.limit>=15||(!r.twoWay&&r.width>=7.2&&
+      connected.some(next=>next.highway&&Math.abs(wrapAngle(next.yaw-r.yaw))<.73)));
+    if((arms.get(r.end)?.size??0)<3||r.width<6.6||r.length<9.5)continue;
+    const [cx,cz]=graph.points[r.end];
+    const start=Math.min(3.3,r.width*.32);
+    let marker=null;
+    for(const back of [4.6,6.8,3.4,9.2]){
+      for(let offset=start;offset<Math.min(15.3,r.width*.84+4.9);offset+=.69){
+        const x=cx-r.fx*back-r.fz*offset,z=cz-r.fz*back+r.fx*offset;
+        const type=course.data.getCell?.(x,z);
+        if(type===5||type===0)break;
+        if(type===3||type===1){marker={x,z,route:r};break;}
+      }
+      if(marker)break;
+    }
+    if(!marker)continue;
+    r.stop=Math.max(2.8,r.length-clamp(r.width*.43+1.3,4.6,11.7));
+    signalAt.add(r);
+    const key=k(marker.x,marker.z);
+    if(!signalBuckets.has(key))signalBuckets.set(key,[]);
+    const bucket=signalBuckets.get(key);
+    const duplicate=bucket.find(other=>Math.hypot(marker.x-other.x,marker.z-other.z)<7&&Math.abs(wrapAngle(r.yaw-other.route.yaw))<.6);
+    r.signalKey=duplicate?.route.signalKey??r.end;
+    if(!duplicate)bucket.push(marker);
+  }
+  const renderSignals=drawSignals(scene,course,(x,z)=>nearbyRoutes(x,z,2,signalBuckets));
+
+  function nearbyRoutes(x,z,extent,buckets=near) {
+    const found=new Set();
+    const bx=Math.floor(x/cell),bz=Math.floor(z/cell);
+    for(let a=-extent;a<=extent;a++)for(let b=-extent;b<=extent;b++){
+      const bucket=buckets.get((bx+a)*4096+bz+b);
+      if(bucket)for(const route of bucket)found.add(route);
+    }
+    return [...found];
+  }
+
+  function dispatch(player){
+    const lead=clamp(player.v*2.2,0,112),heading=player.yaw-clamp((player.steer??0)*1.35,-.68,.68);
+    const x=player.x+Math.sin(heading)*lead+Math.cos(heading)*(player.lateral??0)*.9;
+    const z=player.z+Math.cos(heading)*lead-Math.sin(heading)*(player.lateral??0)*.9;
+    const targets=nearbyRoutes(x,z,1).map(route=>{
+      const t=clamp((x-route.x)*route.fx+(z-route.z)*route.fz,0,route.length);
+      return {route,t,offset:Math.hypot(x-route.x-route.fx*t,z-route.z-route.fz*t)};
+    }).sort((a,b)=>a.offset-b.offset).slice(0,8);
+    const costs=new Map(),queue=[];
+    function add(node,cost){
+      if((costs.get(node)??Infinity)<=cost)return;
+      costs.set(node,cost);
+      let i=queue.length;queue.push({node,cost});
+      while(i>0){
+        const parent=(i-1)>>1;
+        if(queue[parent].cost<=cost)break;
+        queue[i]=queue[parent];i=parent;
+      }
+      queue[i]={node,cost};
+    }
+    for(const {route,t,offset} of targets)add(route.start,t/Math.max(route.limit,8)+offset*.24);
+    while(queue.length){
+      const {node,cost}=queue[0],last=queue.pop();
+      if(queue.length){
+        let i=0;
+        while(i*2+1<queue.length){
+          let child=i*2+1;if(queue[child+1]?.cost<queue[child].cost)child++;
+          if(last.cost<=queue[child].cost)break;
+          queue[i]=queue[child];i=child;
+        }
+        queue[i]=last;
+      }
+      if(cost!==costs.get(node)||cost>63)continue;
+      for(const route of incoming.get(node)??[])add(route.start,cost+route.length/Math.max(route.limit,9)+.14);
+    }
+    pursuitCosts=costs;
+  }
+
+  function pickSpawn(player,initial,police=false) {
+    const candidates=nearbyRoutes(player.x,player.z,2);
+    if(!candidates.length)return;
+    const forwardX=Math.sin(player.yaw),forwardZ=Math.cos(player.yaw);
+    const highway=candidates.filter(route=>route.highway),onHighway=highway.some(route=>{
+      const dx=player.x-route.x,dz=player.z-route.z;
+      const along=dx*route.fx+dz*route.fz;
+      return along>-30&&along<route.length+30&&Math.abs(dx*route.fz-dz*route.fx)<17;
+    });
+    const commercial=police?[]:assets.flatMap((asset,i)=>asset.kind&&(!onHighway||asset.kind!=='truck')&&
+      npcs.filter(npc=>npc.kind===asset.kind).length<(onHighway?(setting==='busy'?6:4):(setting==='busy'?3:2))?[i]:[]);
+    const requested=commercial.length&&rng()<(onHighway?.62:.35)?commercial[(serial+Math.floor(rng()*commercial.length))%commercial.length]:null;
+    const attempts=police?68:requested==null?15:29;
+    for(let tries=0;tries<attempts;tries++){
+      const pool=onHighway&&highway.length&&!police&&tries<attempts-3?highway:candidates;
+      const route=pool[Math.floor(rng()*pool.length)];
+      const model=police?regular[0]:requested!=null&&tries<attempts-5?requested:regular[Math.floor(rng()*regular.length)];
+      const asset=assets[model];
+      if(!asset||route.length<(asset.kind?Math.min(asset.size[2]+3,route.highway?10:17):9)||asset.kind&&!compatible(asset.kind,route))continue;
+      if(police&&pursuitCosts.size&&!pursuitCosts.has(route.end)&&tries<attempts*.84)continue;
+      const s=3+rng()*Math.max(1,route.length-6);
+      const x=route.x+route.fx*s,z=route.z+route.fz*s;
+      if(airside(x,z))continue;
+      const distance=Math.hypot(x-player.x,z-player.z);
+      if(distance<(initial?24:police?pursuitLevel===6?73:118:83)||distance>(initial?225:police?400:365))continue;
+      const forward=(x-player.x)*forwardX+(z-player.z)*forwardZ;
+      if(initial&&tries<8&&forward<-14)continue;
+      if(!initial&&distance<165&&forward>distance*.68)continue;
+      const [bodyWidth,,bodyLength]=asset.size;
+      if(course.blocked(x,z,route.yaw,{collisionWidth:bodyWidth,collisionLength:bodyLength})||
+        npcs.some(n=>Math.hypot(n.x-x,n.z-z)<(pursuitLevel===6?8.2:12)))continue;
+      npcs.push({route,s,x,z,yaw:route.yaw,speed:trafficSpeed(route)*(police?.88+rng()*.36:.55+rng()*.25),vx:0,vz:0,
+        desired:.76+rng()*.36,model,bodyWidth,bodyLength,id:serial++,tint:rng()*2-1,mass:asset.mass??(1380+rng()*560),kind:asset.kind,
+        roll:0,damage:0,kickX:0,kickZ:0,pushX:0,pushZ:0,turn:null,laneShift:0,lean:0,
+        braking:false,hold:0,choice:0,missing:0,indicator:0,hornAt:-8,planned:null,police,lightPhase:0,
+        nextBusStop:clock+5+rng()*14});
+      return;
+    }
+  }
+
+  function chooseRoute(npc,player) {
+    const available=adjacent.get(npc.route.end)||[];
+    if(npc.police&&!player.airborne){
+      let best,score=Infinity;
+      const forwardExit=available.some(r=>r.end!==npc.route.start&&pursuitCosts.has(r.end));
+      for(const option of available){
+        const heading=Math.abs(wrapAngle(option.yaw-npc.route.yaw));
+        const base=pursuitCosts.get(option.end)??(125+Math.hypot(graph.points[option.end][0]-player.x,graph.points[option.end][1]-player.z)*.17);
+        const cost=base+option.length/Math.max(8,option.limit)+heading*.7+(option.end===npc.route.start?(forwardExit?75:6):0);
+        if(cost<score){score=cost;best=option;}
+      }
+      return best??null;
+    }
+    const options=available.filter(r=>r.end!==npc.route.start&&(!npc.kind||compatible(npc.kind,r)));
+    if(!options.length)return null;
+    let best=options[0],score=-100;
+    for(const option of options) {
+      const delta=Math.abs(wrapAngle(option.yaw-npc.route.yaw));
+      const queued=npcs.reduce((count,other)=>count+Number(other.route===option&&other.s<28&&other.speed<4),0);
+      const freight=npc.kind==='semi'?trafficSpeed(option)*.29+Math.min(150,option.length)*.023-delta*.94:
+        npc.kind==='bus'?Math.min(100,option.length)*.016-delta*.51+(npc.route.highway&&option.highway?2.9:0):0;
+      const scoreHere=2.05+freight-delta*(npc.choice%4===0?.35:1.12)+rng()*(.76+npc.desired*.61)-Math.min(3,queued)*1.65;
+      if(scoreHere>score){score=scoreHere;best=option;}
+    }
+    npc.choice++;
+    return best;
+  }
+
+  function footprintsOverlap(x,z,yaw,a,b) {
+    const radius=((a.bodyLength??4.7)+(b.bodyLength??4.7))*.58+1;
+    if(Math.abs(x-b.x)>radius||Math.abs(z-b.z)>radius)return false;
+    return !!vehicleOverlap({x,z,yaw,bodyWidth:a.bodyWidth,bodyLength:a.bodyLength},b);
+  }
+
+  function busService(npc,time,roadside){
+    const r=npc.route;
+    let stop=npc.stop;
+    if(stop&&stop.route!==r){npc.stop=stop=null;npc.nextBusStop=time+11;}
+    if(stop){
+      if(npc.s>=stop.at-.14&&npc.speed<.5)stop.leaveAt??=time+3.2+(npc.id%4)*.47;
+      if(time<(stop.leaveAt??Infinity))return stop;
+      npc.stop=null;npc.nextBusStop=time+25+npc.id%14;
+    }
+    if(time<npc.nextBusStop||npc.turn||r.limit>21||npc.s<9)return null;
+    npc.nextBusStop=time+2.3;
+    const at=npc.s+Math.max(17,npc.speed*npc.speed/5+5);
+    if(at+16>(r.stop??r.length))return null;
+    const box={collisionWidth:npc.bodyWidth,collisionLength:npc.bodyLength};
+    for(const shift of [2.8,2.2,1.68,1.24].map(d=>d*roadside)){
+      const x=r.x+r.fx*at-r.fz*shift,z=r.z+r.fz*at+r.fx*shift;
+      const curb=course.data.getCell(x-r.fz*roadside*1.65,z+r.fx*roadside*1.65,true);
+      if(curb!==1&&curb!==3&&curb!==4)continue;
+      if(![2,7].includes(course.data.getCell(x,z,true))||course.blocked(x,z,r.yaw,box))continue;
+      const empty=npcs.every(n=>n===npc||!footprintsOverlap(x,z,r.yaw,npc,n));
+      if(empty)return npc.stop={route:r,at,shift};
+    }
+    return null;
+  }
+
+  function blockPlayer(npc,x,z,yaw,player,time,fx,fz){
+    const hit=vehicleOverlap(player,{...npc,x,z,yaw});
+    if(!hit)return false;
+    const before=vehicleOverlap(player,npc);
+    if(before&&before.depth>hit.depth+.004)return false;
+    if(player.panels&&time>=(npc.playerHitAt??0)&&npc.speed>1.7){
+      const other=collidingActor(npc,player.x,player.z,player.yaw,fx*npc.speed,fz*npc.speed);
+      resolveImpact(player,{mass:player.bodyMass??1550,wheelbase:player.bodyWheelbase??2.7},{...hit,other});
+      npc.playerHitAt=time+.52;
+    }
+    npc.speed=Math.max(0,npc.speed-4.8);npc.braking=true;npc.vx=npc.vz=0;
+    return true;
+  }
+
+  function directPursuit(npc,dt,player,time,emergency){
+    const distance=Math.hypot(player.x-npc.x,player.z-npc.z);
+    const box={collisionWidth:npc.bodyWidth*.94,collisionLength:npc.bodyLength*.93};
+    if(!npc.direct&&(!emergency||distance>135))return null;
+    const safe=(x,z,yaw)=>{
+      const surface=course.data.getCell(x,z);
+      return surface>0&&surface!==5&&surface!==8&&surface!==9&&surface!==10&&!course.blocked(x,z,yaw,box);
+    };
+    const lead=clamp(distance/Math.max(16,npc.speed)*.68,.15,1.55);
+    const predictedYaw=Math.atan2(player.x+Math.sin(player.yaw)*player.v*lead-npc.x,player.z+Math.cos(player.yaw)*player.v*lead-npc.z);
+    if(time>=(npc.directAt??0)||!emergency){
+      npc.directAt=time+.18;
+      npc.chaseHeading=null;
+      if(emergency&&distance<170){
+        const reach=Math.min(distance,Math.max(25,npc.speed*1.2));
+        for(const offset of npc.direct?[0,-.30,.30,-.67,.67,-1,1,-1.55,1.55]:[0,-.17,.17]){
+          const yaw=predictedYaw+offset,fx=Math.sin(yaw),fz=Math.cos(yaw);
+          let clear=true;
+          for(let d=3;d<=reach;d+=3){
+            if(!safe(npc.x+fx*d,npc.z+fz*d,yaw)){clear=false;break;}
+          }
+          if(clear){npc.chaseHeading=yaw;break;}
+        }
+      }
+      if(npc.chaseHeading===null&&!npc.direct)return null;
+    }
+    if(npc.chaseHeading==null){
+      let nearest=null,gap=Infinity;
+      for(const route of nearbyRoutes(npc.x,npc.z,1)){
+        const t=clamp((npc.x-route.x)*route.fx+(npc.z-route.z)*route.fz,0,route.length);
+        const x=route.x+route.fx*t,z=route.z+route.fz*t;
+        const d=Math.hypot(x-npc.x,z-npc.z);
+        if(d<gap&&d<19&&safe(x,z,route.yaw)){nearest={route,t,x,z};gap=d;}
+      }
+      if(nearest&&gap<1.55){
+        Object.assign(npc,{route:nearest.route,s:nearest.t,direct:false,turn:null,planned:null,noExit:false,laneShift:0,directAt:time+.35});
+        return true;
+      }
+      if(!nearest){npc.speed=0;npc.missing+=dt;return npc.missing<4;}
+      npc.chaseHeading=Math.atan2(nearest.x-npc.x,nearest.z-npc.z);
+    }
+    npc.direct=true;
+    const angle=wrapAngle(npc.chaseHeading-npc.yaw);
+    const maximum=pursuitLevel===6?30:pursuitLevel>=3?35:28;
+    const playerGap=distance-(npc.bodyLength+(player.bodyLength??4.7))*.5-(pursuitLevel===6?1.8:4.0);
+    const desired=Math.min(maximum,Math.max(8,Math.abs(player.v)+4.5),
+      5+maximum/(1+Math.abs(angle)*6),Math.sqrt(Math.max(0,playerGap)*8.4)+Math.abs(player.v)*.72);
+    npc.speed=Math.max(0,npc.speed+clamp(desired-npc.speed,-13*dt,6.2*dt));
+    const yaw=npc.yaw+clamp(angle,-dt*(1.86-npc.speed*.019),dt*(1.86-npc.speed*.019));
+    const fx=Math.sin(yaw),fz=Math.cos(yaw);
+    const x=npc.x+fx*npc.speed*dt,z=npc.z+fz*npc.speed*dt;
+    if(!safe(x,z,yaw)){
+      npc.speed=Math.max(0,npc.speed-16*dt);npc.yaw=yaw;npc.missing+=dt;npc.directAt=0;
+      return npc.missing<5;
+    }
+    if(emergency&&blockPlayer(npc,x,z,yaw,player,time,fx,fz)){npc.yaw=yaw;return true;}
+    const blocked=npcs.find(other=>other!==npc&&footprintsOverlap(x,z,yaw,npc,other));
+    if(blocked&&(blocked.police||pursuitLevel<6)){
+      npc.speed=Math.max(0,npc.speed-14*dt);npc.chaseHeading=yaw+(npc.id%2?-.55:.55);npc.yaw=yaw;
+      return true;
+    }
+    if(blocked&&time>=(npc.contactAt??0)){
+      const kick=clamp(npc.speed*.56,3.5,12);
+      blocked.kickX+=fx*kick;blocked.kickZ+=fz*kick;
+      blocked.damage=clamp(blocked.damage+kick*.018,0,1);npc.contactAt=time+.35;npc.speed*=.79;
+    }
+    if(blocked){npc.speed*=.75;return true;}
+    npc.braking=desired+1<npc.speed;npc.missing=0;npc.indicator=0;npc.turn=null;
+    npc.vx=(x-npc.x)/dt;npc.vz=(z-npc.z)/dt;
+    npc.x=x;npc.z=z;npc.yaw=yaw;npc.roll=(npc.roll+npc.speed*dt/.335)%TAU;
+    return true;
+  }
+
+  function drive(npc,dt,player,time) {
+    const route=npc.route,remain=route.length-npc.s;
+    const fx=Math.sin(npc.yaw),fz=Math.cos(npc.yaw);
+    const playerNear=!player.airborne;
+    const pdx=player.x-npc.x,pdz=player.z-npc.z;
+    const playerAlong=pdx*fx+pdz*fz,playerAcross=pdx*fz-pdz*fx;
+    const playerVX=Math.sin(player.yaw)*player.v+Math.cos(player.yaw)*(player.lateral??0);
+    const playerVZ=Math.cos(player.yaw)*player.v-Math.sin(player.yaw)*(player.lateral??0);
+    const closing=playerVX*fx+playerVZ*fz-npc.speed;
+    const oncoming=playerNear&&playerAlong>0&&playerAlong<34&&Math.abs(playerAcross)<2.6&&closing<-8;
+    const catching=playerNear&&playerAlong>-39&&playerAlong<1.8&&Math.abs(playerAcross)<3.14&&closing>5.1;
+    const emergency=npc.police&&pursuitLevel>0&&playerNear;
+    if(emergency||npc.direct){
+      const result=directPursuit(npc,dt,player,time,emergency);
+      if(result!==null)return result;
+    }
+    const ramming=emergency&&pursuitLevel===6&&!npc.turn&&playerAlong>0&&playerAlong<57&&Math.abs(playerAcross)<4.2;
+    const yielding=!npc.police&&(oncoming||catching)&&!npc.turn&&remain>10;
+    const roadside=(course.data.leftHandTraffic?-1:1);
+    const respondingBehind=!npc.police&&pursuitLevel>0&&!npc.turn&&remain>7&&npcs.some(other=>{
+      if(!other.police||other.retired!==undefined)return false;
+      const dx=other.x-npc.x,dz=other.z-npc.z,along=dx*fx+dz*fz;
+      return along<2&&along>-37&&Math.abs(dx*fz-dz*fx)<3.3&&Math.abs(wrapAngle(other.yaw-npc.yaw))<1;
+    });
+    let targetShift=respondingBehind?roadside*Math.min(2.15,route.width*.25):yielding?roadside*clamp((route.width-6)*.27,.40,1.6):0;
+    const busStop=npc.kind==='bus'?busService(npc,time,roadside):null;
+    if(busStop)targetShift=busStop.shift;
+    const canPass=!npc.police&&!npc.kind&&!npc.turn&&!route.twoWay&&route.width>=9.8&&remain>22&&
+      (!signalAt.has(route)||remain>37&&signalColor(route,time)===2);
+    if(canPass&&time>=(npc.passCheck??0)){
+      npc.passCheck=time+.34+npc.id%4*.04;
+      const laneWidth=clamp(route.width*.31,2.65,3.6),lead=npcs.find(other=>other!==npc&&other.route===route&&
+        other.s>npc.s+4&&other.s<npc.s+34&&other.speed<Math.max(4,npc.speed*.77)&&Math.abs(other.laneShift-npc.laneShift)<1.6);
+      if(lead){
+        const options=[-laneWidth*roadside,laneWidth*roadside];
+        const box={collisionWidth:npc.bodyWidth,collisionLength:npc.bodyLength};
+        const lane=options.find(offset=>[3,9,17,24].every(step=>{
+          const t=npc.s+Math.min(step,remain-3),x=route.x+route.fx*t-route.fz*offset,z=route.z+route.fz*t+route.fx*offset;
+          const surface=course.data.getCell(x,z);
+          return (surface===2||surface===7)&&!course.blocked(x,z,route.yaw,box)&&!npcs.some(n=>n!==npc&&Math.hypot(n.x+n.vx*.45-x,n.z+n.vz*.45-z)<4.15);
+        }));
+        if(lane!==undefined){npc.passUntil=time+2.7;npc.passLane=lane;}
+      }
+    }
+    if(canPass&&time<(npc.passUntil??0))targetShift=npc.passLane;
+    if(emergency&&!npc.turn&&remain>9){
+      if(npc.tacticAt===undefined||time>=npc.tacticAt){
+        npc.tacticAt=time+.18;
+        const aim=ramming?clamp(-playerAcross+(playerVX*route.fz-playerVZ*route.fx)*-.16,-3.8,3.8):0;
+        const available=[aim,0,-roadside*2.8,roadside*2.85,-roadside*4.3,roadside*4.3];
+        const box={collisionWidth:npc.bodyWidth*.94,collisionLength:npc.bodyLength*.93};
+        let best=Infinity,shift=0;
+        for(const offset of available){
+          let cost=Math.abs(offset-aim)*.38+Math.abs(npc.laneShift-offset)*.08;
+          for(const ahead of [5,12,Math.min(remain-1,27)]){
+            const position=npc.s+Math.min(ahead,remain-1);
+            const x=route.x+route.fx*position-route.fz*offset,z=route.z+route.fz*position+route.fx*offset;
+            const surface=course.data.getCell(x,z);
+            if(!surface||surface===10||airside(x,z)||course.blocked(x,z,route.yaw,box)){cost+=32;continue;}
+            if(surface!==2&&surface!==7)cost+=1.05;
+            for(const car of npcs){
+              if(car===npc)continue;
+              const eta=clamp(ahead/Math.max(14,npc.speed),0,1.1);
+              const dx=car.x+car.vx*eta-x,dz=car.z+car.vz*eta-z;
+              if(Math.abs(dx*route.fx+dz*route.fz)<5.9&&Math.abs(dx*route.fz-dz*route.fx)<2.1)cost+=car.police?15:11;
+            }
+          }
+          if(cost<best){shift=offset;best=cost;}
+        }
+        npc.tacticalShift=shift;
+      }
+      targetShift=npc.tacticalShift??0;
+    }
+    const moveRate=emergency?3.6:respondingBehind||canPass?1.75:1.08;
+    npc.laneShift+=clamp(targetShift-npc.laneShift,-dt*moveRate,dt*moveRate);
+    npc.lean=-npc.laneShift*.013;
+    if(!npc.turn&&remain<35&&(!npc.planned&&!npc.noExit||emergency&&remain>10&&time>=(npc.replanAt??-Infinity))){
+      npc.planned=chooseRoute(npc,player);
+      npc.noExit=!npc.planned;
+      npc.replanAt=time+.38;
+    }
+    const change=npc.planned?Math.abs(wrapAngle(npc.planned.yaw-route.yaw)):0;
+    const turnStart=npc.planned?Math.min(change>.35?7.8:3.80,route.length*.40,npc.planned.length*.40):0;
+    if(!npc.turn)npc.indicator=Math.abs(targetShift-npc.laneShift)>.35?Math.sign(targetShift-npc.laneShift):change>.35?-Math.sign(wrapAngle(npc.planned.yaw-route.yaw)):0;
+    npc.indicatorOn=(time+npc.id*.13)%.86<.42;
+    if(playerNear&&Math.abs(playerAlong)<10&&Math.abs(playerAcross)<4.3&&Math.abs(player.v)>15&&Math.abs(closing)>6&&time-npc.hornAt>5.3){
+      audio?.horn(npc.x,npc.z,player,.54+npc.tint*.11);npc.hornAt=time;
+    }
+    const pursuitSpeed=clamp(Math.max(route.limit*(1.18+pursuitLevel*.07),Math.abs(player.v)+4.7),0,pursuitLevel===6?32:39);
+    let desired=(npc.police&&pursuitLevel?pursuitSpeed:trafficSpeed(route)*npc.desired)*(1-npc.damage*.28);
+    if(!emergency)desired*=1-roadWetness*(route.limit>19?.19:.11);
+    if(npc.kind)desired=Math.min(desired,npc.kind==='semi'?(route.highway?32:19):npc.kind==='bus'?(route.highway?26:16):22);
+    if(busStop)desired=Math.min(desired,Math.sqrt(Math.max(0,busStop.at-npc.s)*4.8));
+    if(yielding)desired*=oncoming?.61:.84;
+    if(respondingBehind)desired*=.76;
+    if(change>.38&&(npc.turn||remain<19)||npc.turn?.sharp)desired=Math.min(desired,change>1.1||npc.turn?.sharp?5.9:8.2);
+    if(npc.noExit)desired=Math.min(desired,Math.sqrt(Math.max(0,remain-2.9)*5.5));
+    const lineGap=(route.stop??route.length)-npc.bodyLength*.5-.55-npc.s;
+    const signal=signalAt.has(route)?signalColor(route,time):2;
+    const stopAtLight=!npc.police&&!npc.turn&&lineGap>=-.12&&
+      (signal===0||signal===1&&lineGap>npc.speed*npc.speed/14);
+    if(stopAtLight)desired=Math.min(desired,Math.sqrt(Math.max(0,lineGap)*6.9));
+    if(npc.hold>0){npc.hold=Math.max(0,npc.hold-dt);desired=0;}
+    const obstacles=playerNear?[player,...npcs]:npcs;
+    for(const obj of obstacles){
+      if(obj===npc)continue;
+      const dx=obj.x-npc.x,dz=obj.z-npc.z;
+      if(Math.abs(dx)>42||Math.abs(dz)>42)continue;
+      const ox=obj===player?playerVX:obj.vx,oz=obj===player?playerVZ:obj.vz;
+      const along=dx*fx+dz*fz,across=dx*fz-dz*fx;
+      const leadSpeed=ox*fx+oz*fz;
+      const intendedShift=emergency||canPass?clamp(targetShift-npc.laneShift,-1.3,1.3):0;
+      const sameLane=Math.abs(across+intendedShift)<(npc.bodyWidth+(obj.bodyWidth??1.93))*.51+.31;
+      if(sameLane&&along>0&&along<33){
+        const gap=along-(npc.bodyLength+(obj.bodyLength??4.7))*.5-1.7-roadWetness*2.1;
+        const keep=emergency&&pursuitLevel===6&&obj!==player&&!obj.police?3.05:0;
+        const stopping=Math.sqrt(Math.max(0,gap)*(6.1-roadWetness*1.1));
+        const following=Math.max(0,leadSpeed)+(gap-npc.speed*(1.0+roadWetness*.54))*.54;
+        desired=Math.min(desired,emergency?Math.max(0,leadSpeed)+stopping+keep:clamp(following,0,Math.max(0,leadSpeed)+stopping));
+      }
+      const vx=ox-fx*npc.speed,vz=oz-fz*npc.speed;
+      const travel=clamp(-(dx*vx+dz*vz)/(vx*vx+vz*vz+.1),0,2.05);
+      const clearance=Math.hypot(dx+travel*vx,dz+travel*vz);
+      const crossing=leadSpeed<.63*Math.hypot(ox,oz)||npc.turn||obj===player;
+      if(crossing&&travel>.14&&clearance<(emergency?2.65:4.23)&&along>-1.1&&Math.abs(across+intendedShift)<3.7){
+        const priority=obj===player||Boolean(obj.turn)!==Boolean(npc.turn)&&!!obj.turn||Boolean(obj.turn)===Boolean(npc.turn)&&obj.id<npc.id;
+        if(priority)desired=Math.min(desired,Math.max(0,(travel-.64)*4.7));
+      }
+    }
+    npc.braking=npc.speed>desired+.42;
+    npc.speed=Math.max(0,npc.speed+clamp(desired-npc.speed,-(npc.braking?11.4:3.2)*dt,(emergency?ramming?11.4:8.6:2.2)*dt));
+    const advance=Math.min(npc.speed*dt,stopAtLight?Math.max(0,lineGap):Infinity,busStop?Math.max(0,busStop.at-npc.s):Infinity);
+    if(stopAtLight&&lineGap<=.042){npc.speed=0;npc.braking=true;}
+    let arc=npc.turn;
+    if(!arc&&!stopAtLight&&npc.planned&&remain<=turnStart+advance){
+      const next=npc.planned;
+      const lead=Math.min(6.8,next.length*.43);
+      const aX=npc.x-npc.pushX,aZ=npc.z-npc.pushZ;
+      const endX=next.x+next.fx*lead,endZ=next.z+next.fz*lead;
+      const junctionX=(route.x+route.fx*route.length+next.x)*.5,junctionZ=(route.z+route.fz*route.length+next.z)*.5;
+      const arcLength=Math.max(1.3,(Math.hypot(junctionX-aX,junctionZ-aZ)+Math.hypot(endX-junctionX,endZ-junctionZ))*.83);
+      arc={aX,aZ,junctionX,junctionZ,endX,endZ,next,lead,distance:0,length:arcLength,sharp:change>1.08};
+    }
+    let s=Math.min(route.length,npc.s+advance);
+    let x=route.x+route.fx*s,z=route.z+route.fz*s,yaw=route.yaw,fraction=0;
+    if(arc){
+      fraction=clamp((arc.distance+advance)/arc.length,0,1);
+      const u=1-fraction,t=fraction;
+      x=u*u*arc.aX+2*u*t*arc.junctionX+t*t*arc.endX;
+      z=u*u*arc.aZ+2*u*t*arc.junctionZ+t*t*arc.endZ;
+      yaw=Math.atan2(u*(arc.junctionX-arc.aX)+t*(arc.endX-arc.junctionX),
+        u*(arc.junctionZ-arc.aZ)+t*(arc.endZ-arc.junctionZ));
+    } else if(Math.abs(npc.laneShift)>.02){
+      const xx=x-route.fz*npc.laneShift,zz=z+route.fx*npc.laneShift;
+      if([2,7].includes(course.data.getCell?.(xx,zz))||emergency&&[1,3,4].includes(course.data.getCell?.(xx,zz))){x=xx;z=zz;}
+    }
+    const pushX=clamp(npc.pushX*Math.exp(-.54*dt)+npc.kickX*dt,-3.5,3.5);
+    const pushZ=clamp(npc.pushZ*Math.exp(-.54*dt)+npc.kickZ*dt,-3.5,3.5);
+    npc.kickX*=Math.exp(-2.8*dt);npc.kickZ*=Math.exp(-2.8*dt);
+    x+=pushX;z+=pushZ;
+    const direction=wrapAngle(npc.yaw+wrapAngle(yaw-npc.yaw)*Math.min(1,dt*9.1));
+    const obstacle=course.blocked(x,z,direction,{collisionWidth:npc.bodyWidth*.93,collisionLength:npc.bodyLength*.94});
+    if(!obstacle&&playerNear&&blockPlayer(npc,x,z,direction,player,time,fx,fz))return true;
+    const occupied=obstacles.find(obj=>obj!==npc&&obj!==player&&footprintsOverlap(x,z,direction,npc,obj)&&
+      (!footprintsOverlap(npc.x,npc.z,npc.yaw,npc,obj)||Math.hypot(x-obj.x,z-obj.z)<=Math.hypot(npc.x-obj.x,npc.z-obj.z)+.012));
+    if(obstacle||occupied){
+      if(!obstacle&&occupied!==player&&!occupied.police&&emergency&&pursuitLevel===6&&npc.speed>4&&time>=(npc.contactAt??0)){
+        const impulse=clamp(npc.speed-Math.max(0,occupied.speed),2,13);
+        occupied.kickX+=fx*impulse;occupied.kickZ+=fz*impulse;
+        occupied.damage=clamp(occupied.damage+impulse*.017,0,1);
+        npc.speed*=.79;npc.contactAt=time+.65;
+      }
+      npc.vx=npc.vz=0;npc.speed=Math.max(0,npc.speed-11*dt);npc.braking=true;
+      npc.missing+=dt;
+      if(obstacle){npc.pushX*=.86;npc.pushZ*=.86;}
+      return npc.missing<(npc.police?3.6:6.0)||Math.hypot(player.x-npc.x,player.z-npc.z)<(npc.police?35:95);
+    }
+    npc.missing=0;npc.pushX=pushX;npc.pushZ=pushZ;
+    npc.vx=(x-npc.x)/dt;npc.vz=(z-npc.z)/dt;
+    npc.x=x;npc.z=z;npc.yaw=direction;
+    npc.roll=(npc.roll+advance/.335)%TAU;
+    if(arc){
+      if(fraction>=1){
+        npc.route=arc.next;npc.s=arc.lead;npc.turn=null;npc.planned=null;npc.noExit=false;npc.laneShift=0;
+      }else{arc.distance+=advance;npc.turn=arc;}
+    }else npc.s=s;
+    return true;
+  }
+
+  const interval=.05;
+  let ready=false,acc=0,refresh=.4;
+  function crossedRed(player,time,airborne) {
+    const before=previousPosition;
+    previousPosition=airborne?null:{x:player.x,z:player.z};
+    if(airborne||!before||time-lastRed<2)return false;
+    const dx=player.x-before.x,dz=player.z-before.z;
+    if(Math.hypot(dx,dz)>15)return false;
+    for(const {route:r} of nearbyRoutes(player.x,player.z,1,signalBuckets)){
+      if(signalColor(r,time)!==0||dx*r.fx+dz*r.fz<=0)continue;
+      const along=(player.x-r.x)*r.fx+(player.z-r.z)*r.fz;
+      const across=(player.x-r.x)*r.fz-(player.z-r.z)*r.fx;
+      const stop=r.stop-(player.bodyLength??4.55)*.42;
+      if(along>=stop&&along-dx*r.fx-dz*r.fz<stop&&Math.abs(across)<Math.min(2.2,r.width*.32)){
+        lastRed=time;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function inSight(player){
+    return npcs.some(n=>n.police&&Math.hypot(n.x-player.x,n.z-player.z)<85);
+  }
+
+  function update(dt,player,time,wanted=0,wet=0) {
+    clock=time;
+    roadWetness=clamp(wet,0,1);
+    pursuitLevel=wanted;
+    if(wanted&&!player.airborne&&time-dispatchTime>.58){dispatch(player);dispatchTime=time;}
+    if(!wanted){
+      pursuitCosts.clear();dispatchTime=-Infinity;
+      for(const n of npcs)if(n.police&&n.retired===undefined)n.retired=time;
+    }else for(const n of npcs)if(n.police)n.retired=undefined;
+    if(!ready){ready=true;for(let i=0;i<countLimit;i++)pickSpawn(player,true);}
+    acc=Math.min(.18,acc+dt);refresh+=dt;
+    while(acc>=interval){
+      for(let i=npcs.length-1;i>=0;i--){
+        const n=npcs[i];
+        n.lightPhase=Math.floor(time*7+n.id)%2;
+        n.oldX=n.x;n.oldZ=n.z;n.oldYaw=n.yaw;
+        if(Math.hypot(n.x-player.x,n.z-player.z)>510||n.retired!==undefined&&time-n.retired>8||!drive(n,interval,player,time)||airside(n.x,n.z))npcs.splice(i,1);
+      }
+      acc-=interval;
+    }
+    if(refresh>.42){
+      refresh=0;
+      const police=npcs.filter(n=>n.police);
+      const civilians=npcs.length-police.length;
+      const response=responseSize[wanted]??0;
+      if(assets.length&&(!player.airborne||wanted===6))for(let i=police.length;i<Math.min(response,police.length+(wanted===6?7:2));i++)pickSpawn(player,false,true);
+      if(police.length>response){
+        const departing=police.find(n=>Math.hypot(n.x-player.x,n.z-player.z)>135);
+        if(departing)npcs.splice(npcs.indexOf(departing),1);
+      }
+      for(let i=0;i<Math.min(4,countLimit-civilians)&&npcs.length<max+responseSize[6];i++)pickSpawn(player,false);
+    }
+    if(wanted&&!player.airborne){
+      const closest=npcs.find(n=>n.police&&time-n.hornAt>1.8&&Math.hypot(n.x-player.x,n.z-player.z)<120);
+      if(closest){audio?.siren(closest.x,closest.z,player);closest.hornAt=time;}
+    }
+  }
+
+  function contact(x,z,yaw,car) {
+    const pose={x,z,yaw,collisionWidth:car.collisionWidth,collisionLength:car.collisionLength};
+    for(const n of npcs){
+      const radius=((car.collisionLength??4.6)+n.bodyLength)*.62+1;
+      if(Math.abs(x-n.x)>radius||Math.abs(z-n.z)>radius)continue;
+      const hit=vehicleOverlap(pose,n);
+      if(!hit)continue;
+      return {...hit,other:collidingActor(n,x,z,yaw)};
+    }
+    return null;
+  }
+  function collidingActor(n,x,z,yaw,vx=n.vx,vz=n.vz){
+    return {
+        id:n.id,mass:n.mass,vx,vz,police:n.police,
+        applyImpulse(jx,jz,event){
+          n.kickX+=clamp(jx/n.mass,-12,12);n.kickZ+=clamp(jz/n.mass,-12,12);
+          n.speed*=Math.max(.20,1-event.speed*.035);
+          n.damage=clamp(n.damage+event.speed*.024,0,1);
+          n.hold=Math.min(2.4,n.hold+event.speed*.12);
+          if(!n.police&&event.speed>2.8&&clock-n.hornAt>4){audio?.horn(n.x,n.z,{x,z,yaw},.61);n.hornAt=clock;}
+        },
+      };
+  }
+  const pathEdges=new WeakMap();
+  let lastLane=null;
+  function scan(player,trip=null){
+    const fx=Math.sin(player.yaw),fz=Math.cos(player.yaw),body=player.bodyLength??4.7,wide=player.bodyWidth??1.9;
+    const path=trip?.drivePath,index=trip?.driveIndex??0;
+    let preferred=null;
+    if(path){
+      if(!pathEdges.has(path)){
+        const order=new Map();
+        for(let i=0;i<path.length;i++){
+          const a=path[i-1],b=path[i];
+          if(b.from!==undefined)order.set(b.from*1048576+b.to,i);
+          if(a?.id!==undefined&&b.id!==undefined)order.set(a.id*1048576+b.id,i);
+        }
+        pathEdges.set(path,order);
+      }
+      preferred=pathEdges.get(path);
+    }
+    const rank=route=>preferred?.get(route.start*1048576+route.end)??Infinity;
+    const onTrip=route=>{const i=rank(route);return i>=index-2&&i<=index+24;};
+    const contenders=nearbyRoutes(player.x,player.z,1);
+    let matched=null,progress=0,offset=0,best=Infinity;
+    for(const r of contenders){
+      const alignment=r.fx*fx+r.fz*fz;
+      if(alignment<(path?.length ? .15 : .76))continue;
+      const dx=player.x-r.x,dz=player.z-r.z,t=dx*r.fx+dz*r.fz;
+      const along=clamp(t,0,r.length),across=dx*r.fz-dz*r.fx;
+      const gap=Math.hypot(t-along,across);
+      if(gap>(r.highway?5.2:4.8))continue;
+      const cost=gap+(1-alignment)*(path?4:7)-(onTrip(r)?3.6:0)-
+        (r===lastLane?.route&&t<r.length+1?.72:0);
+      if(cost>=best)continue;
+      best=cost;matched=r;progress=along;offset=across;
+    }
+
+    let lane=null;
+    const corridor=[];
+    if(matched){
+      const speed=Math.max(0,player.v),look=clamp(5+speed*.63,6.7,48);
+      const distanceLimit=Math.max(95,speed*1.4+speed*speed/7+25);
+      let r=matched,traveled=-progress,target=null,minimum=Infinity,stop=Infinity,turn=0,turnDistance=Infinity;
+      let previous=null,validTrip=onTrip(r);
+      for(let i=0;i<38&&traveled<distanceLimit;i++){
+        corridor.push({route:r,traveled});
+        if(signalAt.has(r)&&signalColor(r,clock)===0){
+          const gap=traveled+r.stop-body*.5-.62;
+          if(gap>=-.6)stop=Math.min(stop,Math.max(0,gap));
+        }
+        if(!target&&traveled+r.length>=look)target={r,t:look-traveled};
+        let next=null,choice=Infinity;
+        for(const option of adjacent.get(r.end)??[]){
+          if(option.end===r.start||option===previous)continue;
+          const angle=Math.abs(wrapAngle(option.yaw-r.yaw));
+          const intended=onTrip(option);
+          if(angle>(intended?2.07:r.highway?.71:.94))continue;
+          const disconnect=r.highway&&!option.highway?.68:0;
+          const cost=angle+disconnect-(intended?2.8:0);
+          if(cost<choice){choice=cost;next=option;}
+        }
+        traveled+=r.length;
+        if(!next){
+          if(traveled<look)target={r,t:r.length};
+          minimum=Math.min(minimum,Math.sqrt(Math.max(0,traveled-2)*6));
+          break;
+        }
+        const angle=wrapAngle(next.yaw-r.yaw);
+        const aligned=onTrip(next);
+        validTrip||=aligned;
+        if(Math.abs(angle)>.115){
+          const radius=clamp(Math.min(r.length,next.length)*.30/Math.abs(angle),5.1,62);
+          const cap=Math.sqrt(radius*(roadWetness>.40?2.25:3.1));
+          minimum=Math.min(minimum,Math.sqrt(cap*cap+6.4*Math.max(0,traveled-5)));
+          if(turnDistance===Infinity){turn=angle;turnDistance=traveled;}
+          if(Math.abs(angle)>.47&&traveled<look&&corridor.length<6){
+            target={r:next,t:clamp(look-traveled,3.5,Math.min(8,next.length))};
+          }
+        }
+        previous=r;r=next;
+      }
+      const aimAt=target??{r:matched,t:matched.length};
+      const x=aimAt.r.x+aimAt.r.fx*aimAt.t-player.x,z=aimAt.r.z+aimAt.r.fz*aimAt.t-player.z;
+      lane={yaw:matched.yaw,offset,limit:matched.limit,highway:matched.highway,connector:matched.connector,
+        aim:Math.hypot(x,z)>1?Math.atan2(x,z):matched.yaw,curveSpeed:minimum,stopGap:stop,onTrip:validTrip,
+        turn,turnDistance};
+      lastLane={route:matched};
+    }else lastLane=null;
+
+    let lead=null,left=false,right=false;
+    for(const n of npcs){
+      const dx=n.x-player.x,dz=n.z-player.z;
+      if(Math.abs(dx)>155||Math.abs(dz)>155)continue;
+      const along=dx*fx+dz*fz,across=dx*fz-dz*fx,rel=n.vx*fx+n.vz*fz;
+      const margin=(body+n.bodyLength)*.5;
+      const lateralLimit=Math.max(.94,(wide+n.bodyWidth)*.41);
+      let gap=Infinity,velocity=rel;
+      if(!matched&&Math.abs(across)<lateralLimit&&rel>-5)gap=along-margin;
+      for(const {route:r,traveled} of corridor){
+        const px=n.x-r.x,pz=n.z-r.z,t=px*r.fx+pz*r.fz;
+        if(t< -1.2||t>r.length+2.5||Math.abs(px*r.fz-pz*r.fx)>lateralLimit)continue;
+        const projected=n.vx*r.fx+n.vz*r.fz;
+        const candidate=traveled+t-margin;
+        if(projected< -5||candidate< -1.8||candidate>=gap)continue;
+        gap=candidate;velocity=projected;
+      }
+      if(gap>=-1.8&&gap<(lead?.gap??150)&&along>0)lead={gap:Math.max(0,gap),speed:Math.max(0,velocity)};
+      if(along>-margin-5&&along<margin+.75&&Math.abs(across)>lateralLimit&&Math.abs(across)<5.1){
+        if(across>0)left=true;else right=true;
+      }
+    }
+    if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};
+    return {lead,left,right,lane};
+  }
+  return {update,crossedRed,inSight,scan,render(player){renderPool(npcs,course,player,Math.min(1,acc/interval));renderSignals(player,clock);},contact,
+    reset(){npcs.length=0;ready=false;acc=0;refresh=.4;previousPosition=null;lastLane=null;lastRed=dispatchTime=-Infinity;pursuitCosts.clear();},get count(){return npcs.length;}};
+}

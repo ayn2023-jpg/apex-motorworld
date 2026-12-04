@@ -1,0 +1,1 @@
+Source: Project PLATEAU, Ministry of Land, Infrastructure, Transport and Tourism, Japan. Miyako CityGML data was adapted for gameplay. The survey meshes use game materials. https://www.mlit.go.jp/plateau/

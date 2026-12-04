@@ -1,0 +1,9 @@
+[
+  {"id":"sapporo","name":"Sapporo","center":[43.066,141.35],"extent":2240,"zip":"01100_sapporo-shi_city_2020_citygml_7_op.zip","starts":[["Sapporo Station",0,-240],["Odori Park",-370,650],["Soseigawa",650,850],["Hokkaido University",-650,-960]]},
+  {"id":"mutsu","name":"Mutsu","center":[41.294,141.205],"extent":2240,"zip":"02208_mutsu-shi_city_2022_citygml_4_op.zip","starts":[["Central Mutsu",0,0],["Shimokita",1000,500]]},
+  {"id":"ajigasawa","name":"Ajigasawa","center":[40.778,140.197],"extent":2240,"zip":"02321_ajigasawa-machi_city_2025_citygml_1_op.zip","starts":[["Ajigasawa waterfront",0,0],["Western town",-1050,450]]},
+  {"id":"morioka","name":"Morioka","center":[39.703,141.151],"extent":2240,"zip":"03201_morioka-shi_city_2024_citygml_1_op.zip","starts":[["Central Morioka",0,0],["Station district",-1100,-300]]},
+  {"id":"miyako","name":"Miyako","center":[39.641,141.956],"extent":2240,"zip":"03202_miyako-shi_city_2025_citygml_1_op.zip","starts":[["Central Miyako",0,0],["Miyako waterfront",900,450]]},
+  {"id":"muroran","name":"Muroran","center":[42.319,140.976],"extent":2240,"zip":"01205_muroran-shi_city_2022_citygml_4_op.zip","starts":[["Central Muroran",0,0],["Harbor district",-800,-600]]},
+  {"id":"sarabetsu","name":"Sarabetsu","center":[42.650,143.190],"extent":1600,"zip":"01639_sarabetsu-mura_city_2023_citygml_2_op.zip","starts":[["Sarabetsu village",0,0],["Country roads",970,550]]}
+]

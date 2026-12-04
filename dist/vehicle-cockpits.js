@@ -1,0 +1,95 @@
+import * as THREE from './vendor/three.module.js';
+import {buildConsole} from './cabin.js?v=24';
+import {clamp} from './data.js';
+
+export function steeringWheel(parent,origin,style,sport){
+  const wheel=new THREE.Group();
+  const leather=new THREE.MeshStandardMaterial({color:0x17191c,roughness:.84});
+  const alloy=new THREE.MeshStandardMaterial({color:0x71787c,metalness:.67,roughness:.43});
+  const trim=new THREE.MeshStandardMaterial({color:0x2c3237,roughness:.55});
+  const points=Array.from({length:48},(_,i)=>{
+    const a=i/48*Math.PI*2;
+    return new THREE.Vector3(Math.cos(a)*.155,Math.max(sport?-.124:-.151,Math.sin(a)*.155),0);
+  });
+  const rim=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points,true),72,.017,10,true),leather);
+  wheel.add(rim);
+  function panel(x,y,width,height,depth,angle,material,z=0){
+    const m=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);
+    m.position.set(x,y,z);m.rotation.z=angle;wheel.add(m);
+  }
+  for(const side of [-1,1]){
+    panel(side*.084,.003,.14,.037,.023,side*.13,alloy);
+    panel(side*.10,.018,.041,.030,.012,side*.11,trim,-.016);
+    for(let i=0;i<3;i++)panel(side*(.085+i*.012),.019,.004,.014,.003,0,alloy,-.023);
+  }
+  panel(0,-.071,.045,.12,.021,0,alloy);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.057,.074,.034,sport?6:10).rotateX(Math.PI/2).rotateZ(Math.PI/6),trim);
+  hub.position.z=-.01;wheel.add(hub);
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=96;
+  const c=canvas.getContext('2d');c.fillStyle='#202429';c.fillRect(0,0,256,96);
+  c.fillStyle=sport?'#e5bb76':style.accent;c.font='bold 31px sans-serif';c.textAlign='center';
+  c.fillText(sport?'Lamborghini':'Apex',128,61);
+  const badge=new THREE.CanvasTexture(canvas);badge.colorSpace=THREE.SRGBColorSpace;
+  const plate=new THREE.Mesh(new THREE.PlaneGeometry(.083,.031),new THREE.MeshBasicMaterial({map:badge}));
+  plate.position.z=-.028;plate.rotation.y=Math.PI;wheel.add(plate);
+  const stitch=new THREE.MeshBasicMaterial({color:style.accent});
+  const mark=new THREE.BoxGeometry(.004,.006,.002);
+  for(let i=0;i<36;i++){
+    const a=i/36*Math.PI*2,m=new THREE.Mesh(mark,stitch);
+    m.position.set(Math.cos(a)*.142,Math.max(sport?-.122:-.142,Math.sin(a)*.142),-.012);
+    m.rotation.z=a;wheel.add(m);
+  }
+  wheel.position.copy(origin);parent.add(wheel);return wheel;
+}
+
+export function createHelm(scene,aircraft){
+  const cockpit=new THREE.Group();cockpit.visible=false;scene.add(cockpit);
+  const style={base:aircraft?'#25292c':'#19252a',accent:aircraft?'#93d7c4':'#8cd5f4'};
+  // The two screens share the camera-relative instrument panel so pitch and roll remain readable.
+  const panel=new THREE.Mesh(new THREE.BoxGeometry(2.25,.45,.18),new THREE.MeshStandardMaterial({color:style.base,roughness:.88}));
+  panel.position.set(0,-.52,-1.72);cockpit.add(panel);
+  const cluster=document.createElement('canvas');cluster.width=1024;cluster.height=432;
+  const ctx=cluster.getContext('2d'),texture=new THREE.CanvasTexture(cluster);
+  texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=8;
+  const screen=new THREE.Mesh(new THREE.PlaneGeometry(.95,.40),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));
+  screen.position.set(-.51,-.506,-1.615);cockpit.add(screen);
+  const mediaRoot=new THREE.Group();mediaRoot.position.set(.50,-.506,-1.605);mediaRoot.scale.set(3.22,3.35,1);mediaRoot.rotation.y=Math.PI;cockpit.add(mediaRoot);
+  const media=buildConsole(style,new THREE.Vector3(0,-.045,-.14),mediaRoot);
+  if(aircraft){
+    const frame=new THREE.MeshStandardMaterial({color:0x24292b,roughness:.78});
+    for(const sign of [-1,1]){
+      const pillar=new THREE.Mesh(new THREE.BoxGeometry(.085,.92,.085),frame);
+      pillar.position.set(sign*1.05,.075,-1.78);pillar.rotation.z=sign*.37;cockpit.add(pillar);
+    }
+  }
+  let next=-Infinity;
+  function update(camera,state,time,audio){
+    cockpit.visible=true;
+    cockpit.position.copy(camera.position);cockpit.quaternion.copy(camera.quaternion);
+    media.update(time,true,state,null,false,audio.nowPlaying,audio.hasMusic);
+    if(time<next&&time>=next-.12)return;
+    next=time+.09;
+    const speed=Math.round((aircraft?state.indicated:Math.hypot(state.v,state.lateral))*3600/1852);
+    const angle=(Math.round(Math.atan2(Math.sin(state.yaw),-Math.cos(state.yaw))*180/Math.PI)+360)%360;
+    ctx.fillStyle='#0a171d';ctx.fillRect(0,0,1024,432);
+    ctx.save();ctx.beginPath();ctx.rect(291,45,444,306);ctx.clip();
+    ctx.translate(513,195);ctx.rotate(-(state.bank??state.roll??0));
+    const shift=clamp((state.pitch??0)*400,-143,143);
+    ctx.fillStyle=aircraft?'#29648a':'#315e7c';ctx.fillRect(-560,-560+shift,1120,560);
+    ctx.fillStyle=aircraft?'#6a4736':'#123640';ctx.fillRect(-560,shift,1120,560);
+    ctx.strokeStyle='#e6f1ed';ctx.lineWidth=3;
+    for(let i=-3;i<=3;i++){
+      const w=i===0?410:i%2===0?104:55;ctx.beginPath();ctx.moveTo(-w/2,shift+i*38);ctx.lineTo(w/2,shift+i*38);ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle='#f3ce78';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(454,197);ctx.lineTo(495,197);ctx.lineTo(513,210);ctx.lineTo(531,197);ctx.lineTo(572,197);ctx.stroke();
+    function read(label,value,x,y){ctx.fillStyle=style.accent;ctx.font='bold 27px sans-serif';ctx.fillText(label,x,y);ctx.fillStyle='#eef8fa';ctx.font='bold 46px sans-serif';ctx.fillText(String(value),x,y+57);}
+    read(aircraft?'KIAS':'KNOTS',speed,33,88);
+    read('HEADING',String(angle).padStart(3,'0')+'°',33,250);
+    read(aircraft?'ALT · FT':'ENGINE',aircraft?Math.round(state.y*3.28084):Math.round(state.throttle*100)+'%',756,88);
+    read(aircraft?'VERT · FPM':'STATUS',aircraft?Math.round(state.vertical*196.85/10)*10:state.parked?'ANCHOR':'UNDER WAY',756,250);
+    ctx.font='600 25px sans-serif';ctx.fillStyle='#b0cbc7';ctx.fillText(aircraft?(state.gearDown?'GEAR DOWN':'GEAR UP')+'   ·   FLAPS '+state.flapNotch:'HELM',34,407);
+    texture.needsUpdate=true;
+  }
+  return {cockpit,update};
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "Rain Touring",
+  "base": "vesper",
+  "front": "+z",
+  "length": 4.55,
+  "tune": {
+    "paint": "marine",
+    "rims": "graphite",
+    "tyres": "wet",
+    "steering": "smooth",
+    "exhaust": "touring"
+  }
+}
+

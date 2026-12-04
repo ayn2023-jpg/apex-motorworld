@@ -1,0 +1,111 @@
+import {clamp,wrapAngle} from './data.js';
+
+const mph=.44704;
+const roadSurface=surface=>surface==='road'||surface==='concrete'||surface==='bridge';
+const routeLimit=lane=>(lane.highway?70:lane.connector?60:40)*mph;
+
+export function driverAssistance(settings){
+  let cruiseSpeed=0,routeActive=false,laneSuspend=0,brakeHold=0,speedTrim=0,lastTime=0,lostLane=0;
+  const status={cruise:'Off',lane:'Off',aeb:'Ready',left:false,right:false,target:0,gap:null,route:false,event:''};
+  function clear(){
+    cruiseSpeed=0;routeActive=false;laneSuspend=brakeHold=speedTrim=lostLane=0;
+    status.target=0;status.gap=null;status.route=false;
+  }
+  function setCruise(state){
+    if(cruiseSpeed||routeActive){clear();return 'Cruise canceled';}
+    if(state.road?.waterDepth||state.parked||state.gear<1||state.v<5.5)return 'Drive above 20 km/h to set cruise';
+    cruiseSpeed=clamp(Number(settings.cruiseMph)||65,20,120)*mph;
+    return 'Lane cruise set · '+Math.round(cruiseSpeed/mph)+' mph';
+  }
+  function setRoute(state,trip){
+    if(routeActive){clear();return 'Route autopilot canceled';}
+    if(state.parked||state.gear<1||state.road?.waterDepth)return 'Release the parking brake and select drive';
+    if(!roadSurface(state.surface))return 'Start route autopilot on a road';
+    if(!trip?.drivePath?.length||trip.meters<=5)return 'Set a reachable road waypoint first';
+    clear();routeActive=true;status.route=true;
+    return 'Route autopilot · '+trip.label;
+  }
+  function update(input,state,scan,now,locked,trip=null){
+    const dt=clamp(now-lastTime,0,.12);lastTime=now;
+    const speed=Math.max(0,state.v),lane=scan?.lane;
+    const onRoad=roadSurface(state.surface);
+    const usable=!locked&&!state.parked&&!state.road?.waterDepth&&state.gear>=1;
+    let {steer,throttle,brake,hand}=input;
+    status.event='';
+    if(routeActive&&(!usable||brake>.11||hand||Math.abs(steer)>.16||throttle>.22)){
+      clear();if(!locked)status.event='Route autopilot canceled';
+    }
+    if(!usable||brake>.12||hand||!onRoad&&(!lane||Math.abs(lane.offset)>2.3))cruiseSpeed=0;
+    if(!usable)brakeHold=0;
+
+    const lead=scan?.lead;
+    status.left=!locked&&!!scan?.left&&settings.blindSpot!=='off';
+    status.right=!locked&&!!scan?.right&&settings.blindSpot!=='off';
+    status.gap=lead?lead.gap:null;
+    status.aeb=settings.aeb==='off'?'Off':usable?'Ready':'Standby';
+    status.lane=settings.laneAssist==='on'||routeActive?'Standby':'Off';
+    status.cruise=cruiseSpeed?(throttle>.16?'Override':lead?'Following':'Set'):'Off';
+
+    let target=cruiseSpeed;
+    if(routeActive){
+      const close=trip?.meters<=6.5;
+      const ready=!!trip?.drivePath?.length&&!!lane&&(onRoad||Math.abs(lane.offset)<2.1);
+      lostLane=ready||close?0:lostLane+dt;
+      const headingError=ready?Math.abs(wrapAngle(lane.yaw-state.yaw)):0;
+      const alignment=headingError>.23?clamp(10-headingError*6.6,4.1,8.6):Infinity;
+      target=ready?Math.min(routeLimit(lane),alignment):0;
+      if(close&&speed<.65){
+        clear();status.event='Arrived at '+trip.label;status.cruise='Arrived';
+        return {...input,throttle:0,brake:1};
+      }
+      if(lostLane>2.1&&speed<1){
+        clear();status.event='Route lost · set a new waypoint';
+        return {...input,throttle:0,brake:.6,assistedBrake:true};
+      }
+      status.cruise=close?'Arriving':!ready?'Waiting for lane':lead?.signal?'Red light':lead?'Following':'Route';
+    }
+    status.route=routeActive;
+    status.target=target;
+    if(!target&&!routeActive||throttle>.16)speedTrim=0;
+    if((cruiseSpeed||routeActive)&&throttle<.16){
+      const curve=lane?.curveSpeed??Infinity;
+      const limit=!routeActive&&lane&&!lane.highway?Math.max(8,lane.limit*1.22):Infinity;
+      const fallback=scan&&!lane&&!routeActive?Math.min(target,Math.max(0,speed-.8)):Infinity;
+      const following=lead?Math.max(0,Math.min(lead.speed+Math.sqrt(Math.max(0,lead.gap-(lead.signal?1.6:3.8))*5.0),
+        lead.speed+(lead.gap-(lead.signal?1.7:4.3)-speed*(lead.signal?.45:1.02))*.63)):Infinity;
+      const destination=routeActive&&trip?Math.sqrt(Math.max(0,trip.meters-3.2)*5.0):Infinity;
+      const goal=Math.min(target,following,curve,limit,destination,fallback);
+      const error=goal-speed;
+      const demand=error*.18+.13+speedTrim;
+      if((demand<.96||error<0)&&(demand>0||error>0))speedTrim=clamp(speedTrim+error*.087*dt,-.24,.70);
+      const excess=clamp((speed-target-.10)*.24,0,.44);
+      brake=Math.max(brake,clamp(-demand*.82,0,.74),excess);
+      throttle=brake>.035?0:clamp(demand,0,.96);
+      if(goal<.55){brake=Math.max(brake,.46);throttle=0;speedTrim=0;}
+    }
+    const closing=lead?speed-lead.speed:0;
+    if(settings.aeb!=='off'&&usable&&lead&&closing>1.6&&lead.gap<Math.max(3,closing*1.08,closing**2/13.5)&&speed>2.8){
+      brakeHold=now+.31;
+    }
+    if(brakeHold>now&&settings.aeb!=='off'&&usable){
+      status.aeb='Braking';speedTrim=0;throttle=0;brake=Math.max(brake,.92);
+    }
+
+    if(Math.abs(steer)>.12||state.signal||hand)laneSuspend=now+1.18;
+    if((cruiseSpeed||routeActive||settings.laneAssist==='on')&&usable&&(onRoad||routeActive)&&lane&&
+      now>=laneSuspend&&speed>(routeActive?.55:3.7)&&speed<55&&!state.signal&&state.slip<.30){
+      const delta=wrapAngle((lane.aim??lane.yaw)-state.yaw);
+      if(Math.abs(delta)<(routeActive?2.15:1.03)){
+        const centering=lane.aim===undefined?lane.offset*.16:0;
+        const damping=(state.rotation??0)*(speed>28?4.2:routeActive&&speed<11?1.7:2.1);
+        const slip=(state.lateral??0)/Math.max(10,speed)*.58;
+        const cap=routeActive&&speed<12?.96:.74;
+        steer=clamp(delta*(speed>28?3.6:2.6)-centering-damping-slip,-cap,cap);
+        status.lane='Holding';
+      }
+    }
+    return {steer,throttle,brake,hand,assistedBrake:brake>input.brake};
+  }
+  return {status,update,setCruise,setRoute,clear,get routing(){return routeActive;},
+    setTarget(value){if(cruiseSpeed)cruiseSpeed=clamp(Number(value)||65,20,120)*mph;}};
+}

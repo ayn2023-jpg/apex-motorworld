@@ -1,0 +1,100 @@
+Apex Weather Motorclub
+
+New York City map
+
+NYC Department of City Planning, NYC 3D Model by Community District.
+https://data.cityofnewyork.us/City-Government/NYC-3D-Model-by-Community-District/u5j4-zxpn
+The Manhattan, Bronx, Brooklyn, parks and Queens airport surveys use their shared coordinate system. Building foundations follow the reconstructed local terrain. The airport causeways are game-world bridges connecting the available surveys.
+
+Shorelines from NYC Department of City Planning, Borough Boundaries Clipped to the Shoreline.
+https://www.arcgis.com/home/item.html?id=e740addebac54632a5f216fd778af06d
+
+Street centerlines from NYC Office of Technology and Innovation, NYC Street Centerline (CSCL).
+https://data.cityofnewyork.us/City-Government/NYC-Street-Centerline-CSCL-/inkn-q76z
+Vehicle routes, markings, and simplified bridge decks use the mapped street centerlines. Local traffic runs in the browser.
+
+The Queens elevated train follows the NYC DOT Subway Routes data for a section of the 7 line. Train models and stop timing are game scenery.
+https://a841-dotweb01.nyc.gov/arcgis/rest/services/GAZETTEER/Subway_Routes/MapServer
+
+Terrain from U.S. Geological Survey, 3D Elevation Program (3DEP). Bridge deck grades are estimated where the bare-earth elevation measurements follow the water.
+https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer
+
+Building facade details reference the NYC Landmarks Preservation Commission Rowhouse Manual.
+https://www.nyc.gov/assets/lpc/downloads/pdf/lp_rhmanual.pdf
+
+Airport runway coordinates use OurAirports open runway data. Runway details also reference FAA airport diagrams. The in-game flights follow a simulated timetable.
+https://ourairports.com/data/
+https://www.faa.gov/AIR_TRAFFIC/FLIGHT_INFO/aeronav/digital_products/dtpp/search/results/?cycle=2611&dir=asc&sort=type&state=NY
+
+Fuel stops, storefronts, and advertisements are fictional game scenery. Refueling is optional.
+
+Japan maps
+
+Project PLATEAU, Ministry of Land, Infrastructure, Transport and Tourism, Japan.
+https://www.mlit.go.jp/plateau/
+Survey data for Sapporo, Mutsu, Ajigasawa, Morioka, Miyako, Muroran, and Sarabetsu was adapted for the game. Selected road margins and building footprints have been adjusted for vehicle clearance. Game materials cover walls and roofs.
+Sapporo’s beach and coastal margin are fictional game terrain outside the central survey.
+
+Storefronts and media
+
+Selected real venue names are placed using public venue information. The storefront graphics are illustrated for the game. Advertising and radio music are original game content.
+https://www.macys.com/stores/ny/newyork/herald-square_3.html
+https://www.jr-tower.com/t38_access
+https://sapporo.parco.jp/info/
+https://cp.mistore.jp/global/en/shoplist.html
+
+Vehicle models
+
+The airliner was supplied by the game owner as 3d-model.fbx and converted to GLB with FBX2glTF.
+https://github.com/facebookincubator/FBX2glTF
+
+Sport_Car.glb was supplied by the game owner. The wheels were separated into moving meshes. The reconstructed cockpit uses the Mid-Engine Supercar cabin credited below. The game uses the same cockpit for imported GLB cars.
+
+Executive Sedan, Sport Sedan, Luxury Limousine, Boxy Off-Roader, Luxury SUV, Rear-Engine Sports Coupe, Grand Tourer, Muscle Coupe, Hot Hatchback, Retro City Car, Electric Fastback, and Mid-Engine Supercar by vinish.dev.
+https://vinish.dev/free-3d-models/realistic-cars
+Licensed under Creative Commons Attribution 4.0 International. This game replaces the dashboard instruments and adds controls for the steering wheel, road wheels, wipers, and lights.
+https://creativecommons.org/licenses/by/4.0/
+Traffic versions of eight of these cars use reduced geometry and baked colors, prepared with meshoptimizer.
+https://meshoptimizer.org/
+
+Artwork made with OpenAI's built-in image generation tool
+
+assets/hero.jpg
+Use case: photorealistic-natural. A high-end racing simulator game main menu hero background, very wide 3:2 photograph to be cropped to a widescreen banner. Ultra-photoreal editorial automotive photograph of an original, unbadged gloss dark vermilion-red mid-engine European track coupe with a continuous narrow red rear light bar, black carbon diffuser and forged multi-spoke wheels, and a subtle integrated ducktail, parked at a three-quarter rear angle (rear nearest viewer, front facing to the right) on a rain-darkened alpine highway. Put the entire vehicle in the RIGHT HALF with visual center around x=72%, y=61%, it is large and clearly visible, roughly 50% of the width and 35% of height, shot with a wide high-end automotive camera very low at road height. The road bends between dark granite cliffs and huge ragged snow-dusted mountains. Voluminous dramatic storm clouds over the mountains, subdued steel blue-grey tones, misty distance, a few subtle golden sun breaks. Wet road with natural small specular highlights underneath the car, grey verge, no other cars. Deliberate dark EMPTY NEGATIVE SPACE occupying the entire left 35% for menu UI: subdued grey scenery and dark foreground, no objects cutting through it, dim also at bottom edge. Understated premium cinematic photographic grading, sharp realistic car materials, real surfaces and normal perspective, no teal-orange effect, precise photographic edges. No lettering, numbers, logos, HUD, borders, or visible people.
+
+assets/alpine.jpg
+A photoreal landscape photograph for a circuit selection card. High wide view of a wet two-lane asphalt road curling hairpin turns between steep rocky European alpine cliffs with snowy mountain peaks and dark pine forest. Grey stormy late afternoon cloud cover with soft mist. Cool desaturated grey and green palette, film-grade contrast. No cars, writing, graphics or logos. Landscape 3:2.
+
+assets/canyon.jpg
+A photoreal landscape photograph for a circuit selection card. Wide elevated view of a black two-lane road snaking through rusty orange sandstone buttes in a Southwestern mountain desert canyon. Golden late afternoon light, dusty warm air, realistic stratified cliffs and scattered yucca. No cars, writing, graphics or logos. Landscape 3:2.
+
+assets/coast.jpg
+A photoreal landscape photograph for a circuit selection card. Wide elevated view of a winding two-lane road hugging a rugged ocean headland at last blue twilight, pale moonlight on a deep blue sea, dark cliff slopes, sparse amber lamps along the road, low offshore cloud banks. No cars, writing, graphics or logos. Landscape 3:2.
+
+Surface materials from ambientCG, under CC0
+
+Asphalt 023 L
+https://ambientcg.com/view?id=Asphalt023L
+
+Grass 004
+https://ambientcg.com/view?id=Grass004
+
+Rocks 004
+https://ambientcg.com/view?id=Rocks004
+
+Ground 035
+https://ambientcg.com/view?id=Ground035
+
+Bricks 094
+https://ambientcg.com/view?id=Bricks094
+
+Facade 001
+https://ambientcg.com/view?id=Facade001
+
+Concrete 039
+https://ambientcg.com/view?id=Concrete039
+
+Three.js r180 is provided under the MIT license in vendor/THREE-LICENSE.txt.
+Barlow is provided under the SIL Open Font License in assets/BARLOW-LICENSE.txt.
+
+Imported fleet supplied by the player: DAF XF 2013 (Truck.zip OBJ and textures), Zedone (Blender model and packed floor textures), Superyacht (OBJ/MTL), Missouri2 (OBJ). Hosted meshes optimized with meshoptimizer (MIT license).

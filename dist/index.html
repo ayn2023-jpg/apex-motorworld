@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101116">
+  <meta name="description" content="Drive New York City and seven surveyed cities and towns in Japan.">
+  <title>Apex Motorworld</title>
+  <link rel="icon" href="assets/mark.png">
+  <link rel="preload" href="assets/manhattan/map.webp" as="image">
+  <link rel="stylesheet" href="style.css?v=29">
+  <script type="module" src="app.js?v=30"></script>
+</head>
+<body>
+  <div id="menu">
+    <header class="topbar">
+      <button class="brand" id="home" aria-label="Apex Motorworld home"><i class="brandmark"></i><span>APEX<small>MOTORWORLD</small></span></button>
+      <nav aria-label="Game menu">
+        <button class="nav-tab selected" data-tab="drive" aria-current="page">Drive</button>
+        <button class="nav-tab" data-tab="garage">Garage</button>
+        <button class="nav-tab" data-tab="settings">Settings</button>
+      </nav>
+      <div class="system"><span class="system-label"><i></i> DESKTOP EDITION</span><button id="fullscreen" class="icon-button" aria-label="Toggle fullscreen" title="Toggle fullscreen"><span class="expand"></span></button></div>
+    </header>
+    <main>
+      <section id="drive" class="menu-page">
+        <div class="hero city-hero">
+          <div class="hero-content">
+            <p class="eyebrow"><i></i> <span id="drive-eyebrow">NEW YORK CITY OPEN WORLD</span></p>
+            <h1>DRIVE<span id="drive-region">NEW YORK</span></h1>
+            <p class="intro" id="drive-intro">Drive all five boroughs in one map. Cross the Verrazzano Narrows or take off from JFK and LaGuardia.</p>
+            <div class="hero-actions">
+              <button class="primary start"><span class="play-icon"></span> Start driving</button>
+              <button class="secondary" id="open-japan" type="button">Japan maps</button>
+              <button class="secondary" data-open="controls"><span class="keyboard-icon"></span> Controls</button>
+            </div>
+          </div>
+          <div class="city-coordinate"><i></i> <span id="drive-location">NEW YORK CITY</span></div>
+        </div>
+        <div class="circuits">
+          <div class="section-bar">
+            <h2>Choose where to drive</h2>
+            <div class="mode-picker" aria-label="Driving mode">
+              <button class="selected" data-mode="free" aria-pressed="true">Free drive</button>
+              <button data-mode="trial" aria-pressed="false">Time trial</button>
+            </div>
+          </div>
+          <div id="track-list" class="track-list" aria-label="Driving locations"></div>
+          <div id="city-options" class="city-options">
+            <label for="spawn">New York starting district</label>
+            <select id="spawn"></select>
+          </div>
+          <div id="sapporo-options" class="city-options" hidden>
+            <label for="japanRegion">Japan city or town</label>
+            <select id="japanRegion"></select>
+            <label for="sapporoSpawn">Starting district</label>
+            <select id="sapporoSpawn"></select>
+          </div>
+        </div>
+      </section>
+      <section id="garage" class="menu-page interior" hidden>
+        <div class="interior-heading"><p class="eyebrow"><i></i> VEHICLE SELECTION</p><h1>GARAGE</h1></div>
+        <div class="garage-layout">
+          <div id="showroom" aria-label="Rotating 3D car preview"><div class="showroom-caption">3D SHOWROOM <span>·</span> DRAG TO ROTATE</div></div>
+          <div class="garage-info">
+            <p id="car-class" class="eyebrow"></p><h2 id="car-name"></h2><p class="copy" id="car-description"></p>
+            <dl class="spec-list" id="spec-list"></dl>
+            <button class="primary start"><span class="play-icon"></span> Start driving</button>
+            <section class="tuning-panel" aria-labelledby="tuning-title">
+              <div class="section-bar"><h2 id="tuning-title">Customize car</h2><button class="secondary" id="factory-reset" type="button">Factory setup</button></div>
+              <div id="tuning-controls"></div>
+            </section>
+          </div>
+        </div>
+        <div class="garage-mods">
+          <div><h2>Garage mods</h2><p class="copy">Import a GLB car, a JSON tuning preset, or both. Files stay in this browser.</p></div>
+          <div class="garage-mod-actions"><button id="import-mod" class="secondary" type="button">Import files</button>
+          <input id="mod-files" type="file" accept=".glb,.json" multiple hidden>
+          <a class="credits-link" href="assets/garage-mod-example.json" download>Sample preset</a>
+          <button id="remove-mod" class="secondary" type="button" hidden>Remove selected mod</button></div>
+        </div>
+        <div id="car-list" class="car-list" aria-label="Available cars"></div>
+      </section>
+      <section id="settings" class="menu-page interior" hidden>
+        <div class="interior-heading"><p class="eyebrow"><i></i> GRAPHICS AND DRIVING</p><h1>SETTINGS</h1></div>
+        <div class="settings-grid">
+          <section class="setting-panel"><h2>Display</h2>
+            <label for="quality"><span>Graphics quality<small>Controls shadows and scenery detail.</small></span><select id="quality"><option value="balanced">Balanced</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+            <label for="resolution"><span>Render resolution</span><select id="resolution"><option value="720">720p</option><option value="1080">1080p</option><option value="1440">1440p (2K)</option><option value="2160">2160p (4K)</option></select></label>
+            <label for="abs"><span>Anti-lock braking</span><select id="abs"><option value="on">On</option><option value="off">Off</option></select></label>
+            <label for="viewDistance"><span>View distance</span><select id="viewDistance"><option value="compact">Compact</option><option value="standard">Standard</option><option value="extended">Extended</option><option value="panorama">Panorama</option></select></label>
+            <label for="camera"><span>Default camera</span><select id="camera"><option value="0">Chase</option><option value="1">Cockpit</option><option value="2">Hood</option></select></label>
+            <label for="units"><span>Speed units</span><select id="units"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>
+          </section>
+          <section class="setting-panel"><h2>Driving</h2>
+            <label for="weather"><span>Weather</span><select id="weather"><option value="circuit">Location default</option><option value="dynamic">Dynamic</option><option value="clear">Clear</option><option value="rain">Rain</option><option value="fog">Fog</option></select></label>
+            <label for="daylight"><span>City lighting</span><select id="daylight"><option value="golden">Golden hour</option><option value="day">Daylight</option><option value="night">Night</option></select></label>
+            <label for="traffic"><span>City traffic</span><select id="traffic"><option value="off">Off</option><option value="light">Light</option><option value="normal">Normal</option><option value="busy">Rush hour</option></select></label>
+            <label for="pursuit"><span>Police pursuit<small>Six-star mode adds up to 50 units and A380 pursuit aircraft.</small></span><select id="pursuit"><option value="on">Standard · 5 stars</option><option value="six">Extreme · 6 stars</option><option value="off">Off</option></select></label>
+            <label for="transmission"><span>Transmission</span><select id="transmission"><option value="auto">Automatic</option><option value="manual">Manual</option></select></label>
+            <label for="assist"><span>Stability assist</span><select id="assist"><option value="on">On</option><option value="off">Off</option></select></label>
+            <label for="asset-pack-picker"><span>Full-quality vehicle pack<small id="asset-pack-status">Use the asset-pack folder from the desktop ZIP.</small></span><input id="asset-pack-picker" type="file" webkitdirectory multiple></label>
+            <label for="repair"><span>Auto repair<small>Repairs collision damage gradually at low speed.</small></span><select id="repair"><option value="on">On</option><option value="off">Off</option></select></label>
+            <label for="volume"><span>Engine and effects<small id="volume-readout"></small></span><input type="range" id="volume" min="0" max="100" step="1"></label>
+            <label for="music-picker"><span>Import radio music<small id="music-library-status">No local tracks loaded</small></span><input id="music-picker" type="file" multiple accept="audio/*,.aac,.m4a,.flac,.opus"></label>
+            <details><summary>View imported songs</summary><ol id="music-list"></ol></details>
+            <button class="secondary" id="clear-music" type="button" disabled>Clear local radio library</button>
+          </section>
+        </div>
+        <button class="secondary" data-open="controls"><span class="keyboard-icon"></span> View controls</button>
+        <a class="credits-link" href="assets/credits.txt" target="_blank" rel="noopener noreferrer">Asset credits</a>
+      </section>
+    </main>
+  </div>
+  <section id="game" aria-label="Driving session" hidden>
+    <div id="world"></div>
+    <div id="vignette"></div>
+    <div id="hud" hidden>
+      <div class="race-label"><p id="hud-mode"></p><h2 id="hud-track"></h2><div class="hud-condition"><span id="hud-weather"></span><span id="hud-camera"></span></div><div id="wanted-stars" aria-label="Wanted level" style="color:#ffcc67;letter-spacing:.15em;font-size:1.25rem" hidden></div></div>
+      <div class="hud-tools"><div class="hud-music"><button type="button" id="music-play" title="Play or pause My Music (O)" hidden>Play My Music</button><label class="music-import">Add music<input id="drive-music-picker" type="file" multiple accept="audio/*,.aac,.m4a,.flac,.opus"></label><span id="music-track"></span></div><button id="console-open" type="button" aria-controls="infotainment" aria-expanded="false" title="Open center console (Y)">Console</button><span id="fps"></span><button id="pause" class="icon-button" aria-label="Pause" title="Pause (Esc)"><span class="pause-icon"></span></button></div>
+      <div id="timer-box"><span id="lap-label"></span><strong id="lap-time">0:00.000</strong><small id="best-time"></small></div>
+      <div class="hud-course"><button id="map-button" aria-label="Open New York map" title="Open map (M)"><canvas id="minimap" width="240" height="184" aria-label="Driving minimap"></canvas></button><div id="hud-notice"></div></div>
+      <div class="in-game-keys"><span>Drag to look</span><span><kbd>C</kbd> Camera</span><span id="map-key"><kbd>M</kbd> Map</span><span><kbd>P</kbd> Park</span><span><kbd>R</kbd> Reset car</span><span><kbd>ESC</kbd> Pause</span></div>
+      <section id="destroyer-keypad" aria-label="Destroyer display controls" hidden>
+        <output id="destroyer-mount-position"></output>
+        <div><button type="button" data-mount="left">J Left</button><button type="button" data-mount="up">I Up</button><button type="button" data-mount="right">L Right</button></div>
+        <div><button type="button" data-mount="select">H Switch</button><button type="button" data-mount="down">K Down</button><button type="button" data-mount="center">Center</button></div>
+      </section>
+      <div class="in-game-keys" id="boat-keys" hidden><span><kbd>W</kbd> Throttle</span><span><kbd>S</kbd> Reverse</span><span><kbd>A</kbd> <kbd>D</kbd> Steer</span><span><kbd>Space</kbd> Slow</span><span><kbd>P</kbd> Anchor</span><span><kbd>C</kbd> Camera</span><span><kbd>M</kbd> Map</span></div>
+      <div class="flight-keys" id="flight-keys" hidden><span id="mouse-flight-label">Click to fly with mouse</span><span>Right-drag to look</span><span><kbd>W</kbd> <kbd>S</kbd> Thrust</span><span><kbd>↑</kbd> <kbd>↓</kbd> Pitch</span><span><kbd>←</kbd> <kbd>→</kbd> Bank</span><span><kbd>A</kbd> <kbd>D</kbd> Rudder</span><span><kbd>F</kbd> <kbd>V</kbd> Flaps</span><span><kbd>L</kbd> Gear</span><span><kbd>SPACE</kbd> Brakes</span><span><kbd>R</kbd> Reset</span></div>
+      <div class="gauges">
+        <div id="flight-instruments" hidden>
+          <div class="attitude" role="img" aria-label="Attitude indicator">
+            <div class="attitude-disc" id="attitude-disc"><div id="attitude-horizon"><i></i><i></i><i></i></div></div>
+            <span class="attitude-symbol"></span>
+          </div>
+          <div class="flight-readings"><span id="flight-heading"></span><span id="flight-vspeed"></span><span id="flight-flaps"></span></div>
+        </div>
+        <div class="turn-status" aria-label="Turn signals"><button id="signal-left" type="button" aria-label="Left turn signal" title="Left turn signal (Z)">←</button><button id="signal-hazards" type="button" aria-label="Hazard lights" title="Hazard lights (K)">△</button><button id="signal-right" type="button" aria-label="Right turn signal" title="Right turn signal (X)">→</button></div>
+        <div id="boat-controls" hidden><button class="secondary" type="button" id="boat-garage-button">Boat garage (T)</button><button class="secondary" type="button" id="boat-return">Return to car</button></div>
+        <div class="rpm-track"><div id="rpm-fill"></div></div>
+        <div class="gauge-main"><div><span class="gauge-label" id="gear-label">GEAR</span><b id="gear">1</b></div><div><span class="gauge-label" id="speed-unit">KM/H</span><b id="speed">000</b></div></div>
+        <div id="autoland-controls" hidden><label for="autoland-airport">Landing airport</label>
+          <select id="autoland-airport"><option value="KJFK">JFK</option><option value="KLGA">LaGuardia</option></select>
+          <button id="autoland-switch" type="button">Autoland (I)</button><output id="autoland-status"></output></div>
+        <div id="flight-speed-band" hidden><i></i><span id="flight-speed-detail"></span></div>
+        <div class="pedals"><div><i id="pedal-throttle"></i></div><div><i id="pedal-brake"></i></div></div>
+        <div class="car-status"><span id="fuel-level"></span><span id="damage-level"></span></div>
+        <div id="assist-status" class="assist-status" aria-label="Driver assistance"></div>
+        <div class="car-status" id="trip-economy"></div>
+        <label id="aircraft-picker" hidden>Aircraft <select id="aircraft-choice"></select></label>
+        <button id="flight-switch" type="button" hidden>Fly the airliner</button>
+        <button id="park-brake" type="button" title="Parking brake (P)" aria-pressed="false">Set parking brake</button>
+      </div>
+    </div>
+    <section id="infotainment" class="infotainment" aria-label="Center console" hidden>
+      <header><h2>Center console</h2><button type="button" id="console-close" aria-label="Close center console">×</button></header>
+      <nav aria-label="Console pages" role="tablist">
+        <button type="button" id="tab-media" role="tab" data-screen="media" aria-controls="screen-media">Media</button>
+        <button type="button" id="tab-navigation" role="tab" data-screen="navigation" aria-controls="screen-navigation">Navigation</button>
+        <button type="button" id="tab-vehicle" role="tab" data-screen="vehicle" aria-controls="screen-vehicle">Vehicle</button>
+        <button type="button" id="tab-audio" role="tab" data-screen="audio" aria-controls="screen-audio">Audio</button>
+      </nav>
+      <div id="screen-media" role="tabpanel" aria-labelledby="tab-media">
+        <div class="console-media"><div class="console-art"><img id="console-art" alt="Album cover" hidden></div><div><h3 id="console-track"></h3><p id="console-artist"></p><progress id="console-progress" aria-label="Track progress" max="1" value="0"></progress></div></div>
+        <div class="console-controls"><button id="console-prev" type="button">Previous</button><button id="console-play" type="button">Play</button><button id="console-next" type="button">Next</button><button id="console-random" type="button">Random</button><button id="console-shuffle" type="button" aria-pressed="false">Shuffle</button></div>
+        <label class="console-field">Music library<select id="console-song"></select></label>
+      </div>
+      <div id="screen-navigation" role="tabpanel" aria-labelledby="tab-navigation" hidden>
+        <canvas id="console-navigation" width="762" height="340" aria-label="Live GPS map"></canvas>
+        <h3 id="console-turn"></h3><p id="console-destination"></p><button id="console-map" type="button">Open map and set destination</button>
+      </div>
+      <div id="screen-vehicle" role="tabpanel" aria-labelledby="tab-vehicle" hidden>
+        <dl class="console-telemetry"><div><dt>Speed</dt><dd id="console-speed"></dd></div><div><dt>Gear</dt><dd id="console-gear"></dd></div><div><dt>Fuel / battery</dt><dd id="console-energy"></dd></div><div><dt>Condition</dt><dd id="console-condition"></dd></div></dl>
+        <div class="console-controls"><button id="console-left" type="button" aria-pressed="false">← Left</button><button id="console-hazards" type="button" aria-pressed="false">△ Hazards</button><button id="console-right" type="button" aria-pressed="false">Right →</button><button id="console-cruise" type="button" aria-pressed="false" title="Tap N for cruise">Cruise</button><button id="console-route" type="button" aria-pressed="false" title="Hold N for three seconds with a waypoint">Route autopilot</button></div>
+        <div class="console-option"><span>Lane cruise</span><output id="console-cruise-state"></output></div>
+        <label class="console-fader"><span>Cruise speed</span><output id="console-cruiseMph-value"></output><input id="console-cruiseMph" type="range" min="20" max="120"></label>
+        <label class="console-option"><span>Emergency braking</span><output id="console-aeb-state"></output><input id="console-aeb" type="checkbox"></label>
+        <label class="console-option"><span>Lane keep assist</span><output id="console-lane-state"></output><input id="console-laneAssist" type="checkbox"></label>
+        <label class="console-option"><span>Blind spot warning</span><output id="console-blind-state"></output><input id="console-blindSpot" type="checkbox"></label>
+        <label class="console-option"><span>Collision damage</span><input id="console-damageModel" type="checkbox"></label>
+      </div>
+      <div id="screen-audio" role="tabpanel" aria-labelledby="tab-audio" hidden>
+        <label class="console-fader"><span>Music</span><output id="console-musicMix-value"></output><input id="console-musicMix" type="range" min="0" max="100"></label>
+        <label class="console-fader"><span>Engine</span><output id="console-engineMix-value"></output><input id="console-engineMix" type="range" min="0" max="100"></label>
+        <label class="console-fader"><span>Road and effects</span><output id="console-effectsMix-value"></output><input id="console-effectsMix" type="range" min="0" max="100"></label>
+        <label class="console-option"><span>Lower engine and road sounds during music</span><input id="console-ducking" type="checkbox"></label>
+      </div>
+    </section>
+    <div id="loading" class="game-overlay" role="status" hidden><div class="overlay-card"><i class="brandmark"></i><h2 id="loading-title">Loading circuit</h2><div class="loading-line"></div><p class="copy" id="loading-note">Preparing terrain, weather and car.</p><button class="secondary" id="cancel-load">Back to menu</button></div></div>
+    <div id="paused" class="game-overlay" hidden><div class="overlay-card">
+      <p id="pause-label" class="eyebrow"></p><h2>Paused</h2>
+      <button class="primary" id="resume"><span class="play-icon"></span> Resume driving</button>
+      <button class="secondary" id="restart">Restart session</button>
+      <button class="secondary" id="pause-map">New York map</button>
+      <button class="secondary" data-open="controls">Controls</button>
+      <button class="secondary" id="leave">Back to menu</button>
+    </div></div>
+    <div id="countdown" aria-live="polite"></div>
+  </section>
+  <dialog id="controls">
+    <div class="dialog-heading"><h2>Controls</h2><button class="icon-button" id="close-controls" aria-label="Close controls">×</button></div>
+    <div class="control-grid">
+      <span>Accelerate</span><span><kbd>W</kbd> <kbd>↑</kbd></span>
+      <span>Brake / reverse</span><span><kbd>S</kbd> <kbd>↓</kbd></span>
+      <span>Steer</span><span><kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd> <kbd>→</kbd></span>
+      <span>Handbrake</span><span><kbd>SPACE</kbd></span>
+      <span>Shift down / up</span><span><kbd>Q</kbd> <kbd>E</kbd></span>
+      <span>Change camera / look up</span><span><kbd>C</kbd> Hold <kbd>U</kbd></span>
+      <span>Look around / recenter</span><span>Right-drag · <kbd>Home</kbd></span>
+      <span>Mouse flight controls</span><span>Click the 3D view to toggle</span>
+      <span>New York map</span><span><kbd>M</kbd></span>
+      <span>Headlights / high beams</span><span><kbd>H</kbd> <kbd>L</kbd></span>
+      <span>Set / release parking brake</span><span><kbd>P</kbd></span>
+      <span>Left / right turn signal</span><span><kbd>Z</kbd> <kbd>X</kbd></span>
+      <span>Hazard lights</span><span><kbd>K</kbd></span>
+      <span>Enter a nearby garage</span><span><kbd>T</kbd></span>
+      <span>Hazard lights / horn</span><span><kbd>K</kbd> <kbd>J</kbd></span>
+      <span>Cycle wipers between Auto, Off, Normal and Fast</span><span><kbd>V</kbd></span>
+      <span>Play or pause My Music</span><span><kbd>O</kbd></span>
+      <span>Center console / adaptive cruise</span><span><kbd>Y</kbd> <kbd>N</kbd></span>
+      <span>Follow the selected map waypoint</span><span>Hold <kbd>N</kbd> for 3 seconds</span>
+      <span>Previous / next music track</span><span><kbd>,</kbd> <kbd>.</kbd></span>
+      <span>Burnout while stopped</span><span>Hold <kbd>B</kbd></span>
+      <span>Refuel while parked at a station</span><span><kbd>F</kbd></span>
+      <span>Board in NYC or start a scenic flight in Japan</span><span><kbd>G</kbd></span>
+      <span>Cycle aircraft cameras, including flight deck and city overview</span><span><kbd>C</kbd></span>
+      <span>Extend / retract flaps</span><span><kbd>F</kbd> <kbd>V</kbd></span>
+      <span>Autoland at JFK or LaGuardia</span><span><kbd>I</kbd></span>
+      <span>Retractable landing gear</span><span><kbd>L</kbd></span>
+      <span>Reset car or aircraft</span><span><kbd>R</kbd></span>
+      <span>Pause / resume</span><span><kbd>ESC</kbd></span>
+    </div>
+    <p class="copy">Standard gamepads use the left stick to steer, triggers for pedals, A / Cross for the handbrake, bumpers to shift, Y / Triangle for camera, and Start to pause.</p>
+  </dialog>
+  <dialog id="boat-garage" aria-labelledby="boat-garage-title">
+    <form method="dialog" class="boat-garage-card"><h2 id="boat-garage-title">Boat garage</h2>
+      <label>Boat <select id="boat-model"></select></label><p id="boat-spec"></p>
+      <label>Hull paint <input type="color" id="boat-paint" value="#23536d"></label>
+      <div><button class="primary" type="button" id="boat-apply">Launch boat</button> <button class="secondary">Close</button></div>
+    </form>
+  </dialog>
+  <dialog id="city-map">
+    <div class="dialog-heading"><h2 id="map-title">City map</h2><button class="icon-button" id="close-map" aria-label="Close map">×</button></div>
+    <div class="map-layout">
+      <div class="map-main">
+        <div class="map-toolbar" aria-label="Map controls">
+          <button class="secondary" id="map-layer" type="button" aria-pressed="false">Aerial imagery</button>
+          <button class="secondary" id="map-locate" type="button">Locate me</button>
+          <button class="secondary" id="map-fit" type="button">Overview</button>
+          <button class="secondary" id="map-garages" type="button" aria-pressed="false">Garages</button>
+          <div class="map-zoom">
+            <button class="secondary" id="map-minus" type="button" aria-label="Zoom out">−</button>
+            <button class="secondary" id="map-plus" type="button" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <div class="full-map" id="map-viewport" tabindex="0" role="region" aria-label="City map. Drag or use arrow keys to pan. Use plus and minus to zoom.">
+          <div id="city-map-stage">
+            <img id="city-map-image" alt="" draggable="false">
+            <canvas id="map-route-line" aria-hidden="true"></canvas>
+            <div id="city-map-markers"></div>
+          </div>
+          <span class="map-compass" aria-label="North is up">▲<b>N</b></span>
+          <div class="map-scale" aria-hidden="true"><span id="map-scale-label"></span><i id="map-scale-line"></i></div>
+          <div id="map-image-error" hidden>Map imagery is unavailable.</div>
+        </div>
+        <p class="map-position" id="map-position" role="status"></p>
+      </div>
+      <div class="map-sidebar">
+        <div id="japan-travel" hidden>
+          <label for="travel-city">Travel within Japan</label>
+          <select id="travel-city"></select>
+          <button class="secondary" id="travel-city-button" type="button">Travel</button>
+        </div>
+        <label for="map-search">Find a destination</label>
+        <input id="map-search" type="search" placeholder="District, airport or boat garage" autocomplete="off">
+        <div id="city-map-spawns" aria-label="Destinations"></div>
+        <div class="map-selection">
+          <strong id="map-selection-name">Select a destination</strong>
+          <span id="map-selection-distance"></span>
+          <div class="map-actions">
+            <button class="secondary" id="map-waypoint" type="button" disabled>Set waypoint</button>
+            <button class="secondary" id="map-travel" type="button" disabled>Move car here</button>
+            <button class="secondary" id="map-clear" type="button" hidden>Clear waypoint</button>
+          </div>
+          <p id="map-status" role="status"></p>
+        </div>
+      </div>
+    </div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

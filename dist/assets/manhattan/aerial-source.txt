@@ -1,0 +1,4 @@
+Aerial imagery from USGS and USDA, The National Map (NAIP).
+https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer
+
+The image is projected into the game map coordinates and masked using the New York City shoreline.

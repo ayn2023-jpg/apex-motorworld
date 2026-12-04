@@ -1,0 +1,769 @@
+import { tracks, cars, cameraNames, cityDistricts, clamp, formatTime, manhattan, japan, japanRegions, viewDistances } from './data.js?v=30';
+import { buildCourse } from './course.js';
+import { factoryTune, normalizeTune, tuneCar, tuneOptions } from './tuning.js?v=29';
+import { makeAudio } from './audio.js?v=27';
+import { addMusic,readMusic,clearMusic } from './music-library.js?v=21';
+import { deleteMod, listMods, modVehicle, readMod, saveMod } from './mods.js';
+import { fleet, flapAngles, flapLimits } from './fleet.js';
+import { createCityMap } from './city-map.js?v=23';
+import { boats } from './boats.js?v=30';
+import { makeGuidance,findRoadRoute,roadsInView } from './road-navigation.js?v=30';
+import { metersPerMile,toMph } from './economy.js';
+import { mapBearing, mapEdgePoint, sameRunway } from './navigation.js';
+
+import {chooseAssetPack} from './asset-pack.js?v=29';
+import { setupInfotainment } from './infotainment.js?v=30';
+
+const $=id=>document.getElementById(id);
+for(const plane of fleet)$('aircraft-choice').add(new Option(plane.name,plane.id));
+const settingsKey='apex-weather-settings-v2';
+const defaults={quality:'high',camera:'0',units:'kmh',weather:'circuit',daylight:'golden',traffic:'normal',transmission:'auto',assist:'on',repair:'on',volume:'62',track:'manhattan',car:'vesper',mode:'free',spawn:'5'};
+const locations=[manhattan,japan,...tracks];
+const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog'],daylight:['golden','day','night'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free','trial'],spawn:cityDistricts.map((_,i)=>String(i+1))};
+function read(key) {
+  try { return JSON.parse(localStorage.getItem(key))||{}; }
+  catch { return {}; }
+}
+function save(key,value) {
+  try { localStorage.setItem(key,JSON.stringify(value)); }
+  catch { /* Storage can be disabled in a private browser. */ }
+}
+const old=read('apex-weather-settings');
+Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursuit:'on',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruiseMph:'65',landingAirport:'KJFK'});
+Object.assign(choices,{resolution:['720','1080','1440','2160'],viewDistance:Object.keys(viewDistances),abs:['on','off'],pursuit:['on','six','off'],sapporoSpawn:['5','12','19','25'],japanRegion:japanRegions.map(r=>r.id),consolePage:['media','navigation','vehicle','audio']});
+choices.landingAirport=['KJFK','KLGA'];
+for(const key of ['shuffle','aeb','laneAssist','blindSpot','damageModel','ducking'])choices[key]=['on','off'];
+const preferences={...defaults,...old,track:'manhattan',...read(settingsKey)};
+if(preferences.track==='sapporo')preferences.track='japan';
+const savedCar=preferences.car;
+for (const [key,values] of Object.entries(choices)) if (!values.includes(preferences[key])) preferences[key]=defaults[key];
+if (!Number.isFinite(Number(preferences.volume))) preferences.volume=defaults.volume;
+for(const key of ['musicMix','engineMix','effectsMix'])preferences[key]=String(clamp(Number(preferences[key])||0,0,100));
+preferences.cruiseMph=String(clamp(Number(preferences.cruiseMph)||65,20,120));
+const bests=read('apex-weather-bests');
+const storedTunes=read('apex-weather-tunes');
+const tunes=Object.fromEntries(cars.map(car=>[car.id,normalizeTune(storedTunes[car.id])]));
+const courses=new Map(tracks.map(spec=>[spec.id,buildCourse(spec)]));
+const currentCar=()=>tuneCar(cars.find(car=>car.id===preferences.car),tunes[preferences.car]);
+const persist=()=>save(settingsKey,preferences);
+let session=null,showroom=null,tab='drive',loadId=0,toastTimer;
+let activeCity=null,activeTrial=false,returnToPause=false,lastRace=null,waypoint=null,midtown=null;
+let garageReturn=null;
+const audioMix=prefs=>({music:Number(prefs.musicMix)/100,engine:Number(prefs.engineMix)/100,effects:Number(prefs.effectsMix)/100,duck:prefs.ducking==='on'});
+const infotainment=setupInfotainment({get:$,session:()=>session,openMap,drawRoads:drawGpsRoads,settings:preferences,save:persist,apply(settings){
+  session?.music.setMix(audioMix(settings));
+  session?.setDrivingOptions(settings);
+}});
+const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+
+function toast(message) {
+  $('toast').textContent=message;
+  $('toast').hidden=false;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>$('toast').hidden=true,4300);
+}
+function showMusic(tracks){
+  infotainment.library(tracks);
+  $('music-library-status').textContent=tracks.length?`${tracks.length} local ${tracks.length===1?'track':'tracks'} · O to play`:'No local tracks loaded';
+  $('clear-music').disabled=!tracks.length;
+  $('music-list').replaceChildren(...tracks.map(file=>{
+    const item=document.createElement('li');item.textContent=file.name.replace(/\s*\[[^\]]+\](?=\.[^.]+$)|\.[^.]+$/g,'');return item;
+  }));
+}
+readMusic().then(showMusic).catch(()=>{});
+$('music-picker').onchange=$('drive-music-picker').onchange=async event=>{
+  if(!event.target.files.length)return;
+  try{const tracks=await addMusic(event.target.files);showMusic(tracks);session?.music.setTracks(tracks);}catch(error){toast(error.message);}
+  event.target.value='';
+};
+$('clear-music').onclick=async()=>{try{await clearMusic();showMusic([]);session?.music.setTracks([]);}catch(error){toast(error.message);}};
+
+const activeJapan=()=>japanRegions.find(region=>region.id===preferences.japanRegion)??japanRegions[0];
+const regionStarts={
+  sapporo:['Sapporo Station','Odori Park','Soseigawa','Hokkaido University'],
+  mutsu:['Central Mutsu','Shimokita'],ajigasawa:['Ajigasawa waterfront','Western town'],
+  morioka:['Central Morioka','Station district'],miyako:['Central Miyako','Miyako waterfront'],
+  muroran:['Central Muroran','Harbor district'],sarabetsu:['Sarabetsu village','Country roads'],
+};
+for(const region of japanRegions){
+  $('japanRegion').add(new Option(region.name,region.id));
+  $('travel-city').add(new Option(region.name,region.id));
+}
+function refreshJapan(){
+  const region=activeJapan();
+  $('japanRegion').value=region.id;
+  $('sapporoSpawn').replaceChildren(...regionStarts[region.id].map((name,i)=>new Option(name,[5,12,19,25][i])));
+  $('sapporoSpawn').value=preferences.sapporoSpawn;
+  if(!$('sapporoSpawn').value)$('sapporoSpawn').value=preferences.sapporoSpawn='5';
+}
+function selectTrack(id) {
+  preferences.track=id;
+  const city=id==='manhattan'||id==='japan';
+  $('city-options').hidden=id!=='manhattan';
+  $('sapporo-options').hidden=id!=='japan';
+  const selection=id==='japan'?activeJapan():locations.find(place=>place.id===id);
+  $('drive-region').textContent=id==='manhattan'?'New York':selection.name;
+  $('drive-location').textContent=selection.name;
+  $('drive-eyebrow').textContent=id==='japan'?'Japan open world':id==='manhattan'?'New York City open world':selection.kind;
+  $('drive-intro').textContent=id==='japan'?'Explore seven surveyed cities and towns. Use the city selector here or travel from the map while driving.':
+    id==='manhattan'?'Drive all five boroughs in one map. Cross the Verrazzano Narrows or take off from JFK and LaGuardia.':selection.tag;
+  for(const btn of document.querySelectorAll('[data-mode]')) {
+    btn.disabled=city&&btn.dataset.mode==='trial';
+    btn.title=btn.disabled?'Time Trial is available on the three closed circuits.':'';
+  }
+  if(city&&preferences.mode==='trial') setMode('free');
+  for (const el of document.querySelectorAll('[data-track]')) {
+    const active=el.dataset.track===id;
+    el.classList.toggle('selected',active);
+    el.setAttribute('aria-pressed',active);
+    el.querySelector('em').textContent=active?'Selected':locations.find(place=>place.id===el.dataset.track).tag;
+  }
+  persist();
+}
+for (const spec of locations) {
+  const btn=document.createElement('button');
+  btn.className='track-card';
+  btn.dataset.track=spec.id;
+  const city=spec===manhattan||spec===japan;
+  btn.style.setProperty('--art',spec===japan?'url(assets/sapporo/map.png)':city?'url(assets/manhattan/map.webp)':`url(assets/${spec.id}.jpg)`);
+  if(city)btn.classList.add('city-card');
+  const description=spec===japan?'Sapporo and six more locations':city?'Five boroughs · JFK · LaGuardia':`${(courses.get(spec.id).length/1000).toFixed(2)} km · ${spec.tag}`;
+  btn.innerHTML=`<span><span class="track-kind">${spec.kind}</span><strong>${spec.name}</strong><small>${description}</small></span><em></em>`;
+  btn.addEventListener('click',()=>selectTrack(spec.id));
+  $('track-list').append(btn);
+}
+refreshJapan();
+selectTrack(preferences.track);
+$('japanRegion').onchange=()=>{preferences.japanRegion=$('japanRegion').value;preferences.sapporoSpawn='5';refreshJapan();selectTrack('japan');};
+$('open-japan').onclick=()=>{
+  if(preferences.track!=='japan'){preferences.sapporoSpawn='5';refreshJapan();}
+  selectTrack('japan');$('japanRegion').focus();
+};
+for (const btn of document.querySelectorAll('[data-mode]')) {
+  btn.addEventListener('click',()=>setMode(btn.dataset.mode));
+}
+function setMode(mode) {
+  preferences.mode=mode;
+  for (const btn of document.querySelectorAll('[data-mode]')) {
+    const active=btn.dataset.mode===mode;
+    btn.classList.toggle('selected',active);
+    btn.setAttribute('aria-pressed',active);
+  }
+  persist();
+}
+setMode(preferences.mode);
+function addCarCard(car) {
+  const btn=document.createElement('button');
+  btn.className='car-card';
+  btn.dataset.car=car.id;
+  btn.style.setProperty('--paint',car.shade);
+  if(car.model!=='sport-car'&&!car.localAsset&&!car.commercial) {
+    const image=document.createElement('img');image.src='assets/cars/'+car.model+'.webp';image.alt='';image.loading='lazy';btn.append(image);
+  }
+  const text=document.createElement('span'),title=document.createElement('strong'),label=document.createElement('small');
+  title.textContent=car.name;label.textContent=car.isMod?'Local mod':car.model==='sport-car'?'Uploaded model':car.type;
+  text.append(title,label);btn.append(document.createElement('i'),text);
+  btn.addEventListener('click',()=>selectCar(car));
+  $('car-list').append(btn);
+}
+for(const car of cars)addCarCard(car);
+
+function selectCar(car) {
+  preferences.car=car.id;
+  updateTuning();
+  persist();
+}
+function updateTuning() {
+  const car=currentCar();
+  $('car-class').textContent=car.type;
+  $('car-name').textContent=car.name;
+  $('car-description').textContent=car.description;
+  $('remove-mod').hidden=!car.isMod;
+  $('spec-list').innerHTML=[
+    ['Power',`${car.hp} hp`],['Weight',`${car.mass.toLocaleString('en-US')} kg`],['Top speed',`${car.top} km/h`],['Gears',car.gears.length===1?'Single speed':car.gears.length],
+  ].map(([key,value])=>`<div><dt>${key}</dt><dd>${value}</dd></div>`).join('');
+  for (const btn of document.querySelectorAll('[data-car]')) {
+    const active=btn.dataset.car===car.id;
+    btn.classList.toggle('selected',active);
+    btn.setAttribute('aria-pressed',active);
+  }
+  const tuning=tunes[car.id];
+  for(const part of Object.keys(tuneOptions)){
+    const select=$('tune-'+part);
+    if(select){
+      select.value=tuning[part];
+      const fleet=car.commercial==='semi'||car.commercial==='bus';
+      select.parentElement.hidden=part==='livery'&&!fleet||part==='cabinFabric'&&car.commercial!=='semi';
+    }
+  }
+  showroom?.setCar(car);
+}
+for(const [part,config] of Object.entries(tuneOptions)){
+  const label=document.createElement('label'),name=document.createElement('span'),select=document.createElement('select');
+  select.id='tune-'+part;
+  label.htmlFor=select.id;
+  name.textContent=config.label;
+  for(const [value,item] of Object.entries(config.choices)) select.append(new Option(item.label,value));
+  label.append(name,select);
+  $('tuning-controls').append(label);
+  select.addEventListener('change',()=>{
+    tunes[preferences.car][part]=select.value;
+    save('apex-weather-tunes',tunes);
+    updateTuning();
+  });
+}
+$('factory-reset').onclick=()=>{
+  tunes[preferences.car]={...(currentCar().defaultTune??factoryTune)};
+  save('apex-weather-tunes',tunes);
+  updateTuning();
+};
+selectCar(currentCar());
+
+function showMod(entry) {
+  const car=modVehicle(entry,cars);
+  if(!car||cars.some(c=>c.id===car.id))return null;
+  cars.push(car);tunes[car.id]=normalizeTune(storedTunes[car.id]??entry.tune);
+  addCarCard(car);
+  return car;
+}
+listMods().then(entries=>{
+  for(const entry of entries){
+    const added=showMod(entry);
+    if(added?.id===savedCar&&preferences.car===defaults.car)selectCar(added);
+  }
+  updateTuning();
+}).catch(()=>{});
+$('import-mod').onclick=()=>$('mod-files').click();
+$('mod-files').addEventListener('change',async()=>{
+  const input=$('mod-files'),files=Array.from(input.files);
+  input.value='';
+  if(!files.length)return;
+  $('import-mod').disabled=true;
+  try {
+    const entry=await readMod(files,cars);
+    await saveMod(entry);
+    const car=showMod(entry);
+    if(car)selectCar(car);
+    toast('Added '+entry.name+' to this browser’s garage');
+  } catch(error) {toast(error.message);}
+  finally {$('import-mod').disabled=false;}
+});
+$('remove-mod').onclick=async()=>{
+  const car=currentCar();
+  if(!car.isMod)return;
+  $('remove-mod').disabled=true;
+  try {
+    await deleteMod(car.id);
+    const index=cars.findIndex(c=>c.id===car.id);
+    if(index>=0)cars.splice(index,1);
+    for(const button of $('car-list').children)if(button.dataset.car===car.id){button.remove();break;}
+    delete tunes[car.id];save('apex-weather-tunes',tunes);
+    selectCar(cars[0]);
+    toast('Removed '+car.name+' from this garage');
+  } catch(error) {toast(error.message);}
+  finally {$('remove-mod').disabled=false;}
+};
+
+async function go(next) {
+  tab=next;
+  for (const el of document.querySelectorAll('.menu-page')) el.hidden=el.id!==next;
+  for (const btn of document.querySelectorAll('[data-tab]')) {
+    const active=btn.dataset.tab===next;
+    btn.classList.toggle('selected',active);
+    if (active) btn.setAttribute('aria-current','page');
+    else btn.removeAttribute('aria-current');
+  }
+  showroom?.setActive(false);
+  if (next==='garage') {
+    try {
+      const {makeShowroom}=await import('./sim.js');
+      if (tab!=='garage'||!$('game').hidden) return;
+      showroom??=makeShowroom($('showroom'),currentCar());
+      showroom.setActive(true);
+    } catch {
+      $('showroom').querySelector('.showroom-caption').textContent='3D SHOWROOM REQUIRES WEBGL 2';
+    }
+  }
+}
+for (const btn of document.querySelectorAll('[data-tab]')) btn.onclick=()=>go(btn.dataset.tab);
+$('home').onclick=()=>go('drive');
+const spawnGroups=new Map();
+for(const [i,label] of cityDistricts.entries()){
+  const id=i+1;
+  const borough=label.endsWith('Airport')?'Airports':id>=61?'Staten Island':id>=47?'Queens':
+    id===46?'Brooklyn':id>=35||id>=14&&id<=16?'The Bronx':id>=18?'Brooklyn':'Manhattan';
+  if(!spawnGroups.has(borough)){
+    const group=document.createElement('optgroup');group.label=borough;
+    spawnGroups.set(borough,group);$('spawn').append(group);
+  }
+  spawnGroups.get(borough).append(new Option(label,String(id)));
+}
+for (const name of ['quality','resolution','viewDistance','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','repair','volume','spawn','sapporoSpawn']) {
+  const el=$(name);
+  el.value=preferences[name];
+  const update=()=>{
+    preferences[name]=el.value;
+    $('volume-readout').textContent=preferences.volume+'%';
+    persist();
+    if(name==='resolution'||name==='viewDistance')session?.setGraphics(preferences);
+    if(name==='pursuit')session?.setPursuit(preferences.pursuit);
+  };
+  el.addEventListener('input',update);
+}
+$('volume-readout').textContent=preferences.volume+'%';
+$('asset-pack-picker').onchange=event=>{
+  const total=chooseAssetPack(event.target.files);
+  $('asset-pack-status').textContent=total?total+' full-quality models loaded for this tab.':'Choose the asset-pack folder from the desktop ZIP.';
+  if(total)event.target.value='';
+};
+$('fullscreen').onclick=async()=>{
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { toast('Fullscreen is unavailable in this window.'); }
+};
+const dialog=$('controls');
+const mapDialog=$('city-map');
+const cityMap=createCityMap();
+const boatDialog=$("boat-garage");
+let selectedDock=null;
+for(const boat of boats)$("boat-model").append(new Option(boat.name,boat.id));
+function describeBoat(resetPaint=false){
+  const spec=boats.find(boat=>boat.id===$("boat-model").value)??boats[0];
+  $("boat-spec").textContent=spec.length.toFixed(1)+" m · "+Math.round(spec.top*3600/1852)+" kn · "+spec.mass.toLocaleString()+" kg";
+  if(resetPaint)$("boat-paint").value=spec.color;
+}
+$("boat-model").onchange=()=>describeBoat(true);
+$('boat-apply').onclick=async()=>{
+  if(!session||!selectedDock)return;
+  const button=$('boat-apply');
+  button.disabled=true;button.textContent='Preparing berth…';
+  try{
+    if(await session.launchBoat(selectedDock,$('boat-model').value,$('boat-paint').value))boatDialog.close();
+    else $('boat-spec').textContent='Launch failed. Choose another boat or berth.';
+  }finally{button.disabled=false;button.textContent='Launch boat';}
+};
+$("boat-garage-button").onclick=()=>session?.openBoatGarage();
+$("boat-return").onclick=()=>session?.returnToCar();
+for(const button of document.querySelectorAll("[data-mount]"))button.onclick=()=>session?.adjustDisplayMount(button.dataset.mount);
+boatDialog.addEventListener("close",()=>{selectedDock=null;if(session)session.setPause(!$("paused").hidden);});
+for (const btn of document.querySelectorAll('[data-open="controls"]')) btn.onclick=()=>{ session?.clearInput(); dialog.showModal(); };
+$('close-controls').onclick=()=>dialog.close();
+dialog.addEventListener('click',event=>{ if (event.target===dialog) dialog.close(); });
+
+const minimap=$('minimap').getContext('2d');
+let mapCache=null,flightMapCache=null,mapScale,mapX,mapZ,lastMap=-Infinity,guidance=null,directions=null;
+function prepareMinimap(course) {
+  waypoint=null;
+  guidance=course.openWorld?makeGuidance(course.data):null;directions=null;
+  cityMap.reset();
+  lastMap=-Infinity;
+  if(course.openWorld) {
+    activeCity=course.data;
+    midtown=activeCity.meta.spawns.find(point=>point.name==='Midtown');
+    const image=new Image();
+    flightMapCache=null;
+    image.onload=()=>{
+      if(mapCache!==image)return;
+      const copy=document.createElement('canvas');
+      copy.height=960;copy.width=Math.round(960*image.naturalWidth/image.naturalHeight);
+      copy.getContext('2d').drawImage(image,0,0,copy.width,copy.height);
+      flightMapCache=copy;
+    };
+    mapCache=image;
+    image.src=course.data.image;
+    return;
+  }
+  activeCity=null;
+  midtown=null;
+  const xs=course.samples.map(p=>p.x),zs=course.samples.map(p=>p.z);
+  const minX=Math.min(...xs),minZ=Math.min(...zs),maxX=Math.max(...xs),maxZ=Math.max(...zs);
+  mapScale=Math.min(193/(maxX-minX),145/(maxZ-minZ));
+  mapX=120+(minX+maxX)*mapScale/2;
+  mapZ=92+(maxZ+minZ)*mapScale/2;
+  mapCache=document.createElement('canvas');
+  mapCache.width=240; mapCache.height=184;
+  const ctx=mapCache.getContext('2d');
+  ctx.beginPath();
+  course.samples.filter((_,i)=>i%4===0).forEach(p=>ctx.lineTo(mapX-p.x*mapScale,mapZ-p.z*mapScale));
+  ctx.closePath();
+  ctx.strokeStyle='#11141a';
+  ctx.lineWidth=12;
+  ctx.stroke();
+  ctx.strokeStyle='#abb1ba';
+  ctx.lineWidth=4;
+  ctx.stroke();
+  const start=course.sample(25);
+  ctx.fillStyle='#f1f1f4';
+  ctx.fillRect(mapX-start.x*mapScale-4,mapZ-start.z*mapScale-4,8,8);
+}
+function drawGpsRoads(ctx,race,route){
+  if(!activeCity||race.flying||race.boat)return false;
+  const width=ctx.canvas.width,height=ctx.canvas.height;
+  const scale=clamp(1.28-race.speed*.013,.67,1.28);
+  const toX=p=>width/2+(p.x-race.x)*scale,toY=p=>height/2+(p.z-race.z)*scale;
+  const roads=roadsInView(activeCity,race.x,race.z,width*.58/scale);
+  if(!roads.length)return false;
+  ctx.fillStyle='#14242e';ctx.fillRect(0,0,width,height);
+  ctx.beginPath();
+  for(const [a,b] of roads){ctx.moveTo(toX(a),toY(a));ctx.lineTo(toX(b),toY(b));}
+  ctx.lineCap='round';ctx.strokeStyle='#29434f';ctx.lineWidth=12;ctx.stroke();
+  ctx.strokeStyle='#57737e';ctx.lineWidth=4;ctx.stroke();
+  if(route?.points?.length>1){
+    ctx.beginPath();route.points.forEach(p=>ctx.lineTo(toX(p),toY(p)));
+    ctx.strokeStyle='#1d394b';ctx.lineWidth=14;ctx.stroke();
+    ctx.strokeStyle='#7ee7d8';ctx.lineWidth=8;ctx.stroke();
+  }
+  ctx.fillStyle='#c4d8dd';ctx.font='bold 20px system-ui';ctx.fillText('N',17,30);
+  ctx.save();ctx.translate(width/2,height/2);ctx.rotate(Math.PI-race.yaw);ctx.scale(1.65,1.65);drawMapArrow(ctx);ctx.restore();
+  return true;
+}
+
+function drawMinimap(race,now) {
+  if (now-lastMap<(race.flying?115:45)) return;
+  lastMap=now;
+  minimap.clearRect(0,0,240,184);
+  if(activeCity){
+    const meta=activeCity.meta;
+    const target=waypoint??(race.flying?midtown:null);
+    const targetDistance=target?Math.hypot(race.x-target.x,race.z-target.z):0;
+    const scale=race.flying?105/Math.max(1200,race.altitude*2.1,Math.min(13500,targetDistance)):
+      clamp(.88-race.speed*.009,.37,.88);
+    const map=race.flying&&flightMapCache?flightMapCache:mapCache;
+    const width=map.naturalWidth??map.width,height=map.naturalHeight??map.height;
+    const sx=(race.x-meta.minX)/meta.width*width;
+    const sy=(race.z-meta.minZ)/meta.depth*height;
+    const sw=240/scale*width/meta.width;
+    const sh=184/scale*height/meta.depth;
+    minimap.fillStyle='#141d27';minimap.fillRect(0,0,240,184);
+    if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
+    if(race.flying){
+      minimap.save();
+      minimap.lineWidth=1.4;
+      for(const airport of meta.airports??[])for(const runway of airport.runways){
+        const selected=sameRunway(runway,race.runway);
+        minimap.strokeStyle=selected?'#8de1cc':'#a3b1c4';
+        minimap.beginPath();
+        minimap.moveTo(120+(runway.a[0]-race.x)*scale,92+(runway.a[1]-race.z)*scale);
+        minimap.lineTo(120+(runway.b[0]-race.x)*scale,92+(runway.b[1]-race.z)*scale);
+        minimap.stroke();
+      }
+      minimap.restore();
+    }
+    if(!race.flying&&directions?.points?.length>1){
+      minimap.beginPath();
+      for(const p of directions.points)minimap.lineTo(120+(p.x-race.x)*scale,92+(p.z-race.z)*scale);
+      minimap.strokeStyle='#10243e';minimap.lineWidth=7;minimap.stroke();
+      minimap.strokeStyle='#62c9ff';minimap.lineWidth=3.4;minimap.stroke();
+    }else if(target&&targetDistance>24){
+      const edge=mapEdgePoint((target.x-race.x)*scale,(target.z-race.z)*scale,107,78);
+      const x=120+edge.x,y=92+edge.y;
+      minimap.save();
+      minimap.beginPath();minimap.moveTo(120,92);minimap.lineTo(x,y);
+      minimap.setLineDash([5,5]);minimap.strokeStyle='#f6c18b';minimap.globalAlpha=.8;minimap.lineWidth=1.4;minimap.stroke();
+      minimap.restore();
+      minimap.fillStyle='#ffd2a1';
+      minimap.beginPath();minimap.moveTo(x,y-5);minimap.lineTo(x+5,y);minimap.lineTo(x,y+5);minimap.lineTo(x-5,y);
+      minimap.closePath();minimap.fill();
+    }
+    minimap.fillStyle='#ced9e5';minimap.font='bold 11px sans-serif';minimap.fillText('N',9,16);
+    minimap.save();
+    minimap.translate(120,92);
+    minimap.rotate(Math.PI-race.yaw);
+    drawMapArrow(minimap);
+    minimap.restore();
+    return;
+  }
+  minimap.drawImage(mapCache,0,0);
+  minimap.save();
+  minimap.translate(mapX-race.x*mapScale,mapZ-race.z*mapScale);
+  minimap.rotate(-race.yaw);
+  drawMapArrow(minimap);
+  minimap.restore();
+}
+
+function drawMapArrow(ctx) {
+  ctx.beginPath();
+  ctx.moveTo(0,-10);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);ctx.closePath();
+  ctx.fillStyle='#ff654f';ctx.fill();
+}
+
+function updateHud(race) {
+  const music=session?.music,playing=music?.nowPlaying;
+  $('music-play').hidden=!music?.hasMusic;
+  const playLabel=playing&&!playing.paused&&!playing.error?'Pause music':'Play My Music';
+  if($('music-play').textContent!==playLabel)$('music-play').textContent=playLabel;
+  if($('music-track').textContent!==(playing?.title??''))$('music-track').textContent=playing?.title??'';
+  const stars=$('wanted-stars');
+  stars.hidden=!race.wanted;
+  if(race.wanted){
+    stars.textContent='★'.repeat(race.wanted)+'☆'.repeat((race.wantedLimit??5)-race.wanted);
+    stars.setAttribute('aria-label',`Wanted level ${race.wanted} of ${race.wantedLimit??5}`);
+  }
+  lastRace=race;
+  const units=preferences.units==='mph';
+  const flying=!!race.flying,boating=!!race.boat;
+  $("boat-keys").hidden=!boating;
+  $("boat-controls").hidden=!boating;
+  const deck=$("destroyer-keypad");deck.hidden=race.displayMount==null;
+  if(!deck.hidden){
+    const a=race.displayAngles,out=$("destroyer-mount-position");
+    const line=(race.displayMount===0?"Bow":"Aft")+" turret · "+Math.round(a.azimuth*180/Math.PI)+"° / "+Math.round(a.tilt*180/Math.PI)+"°";
+    if(out.value!==line)out.value=line;
+  }
+  $("boat-garage-button").disabled=!race.dock;
+  directions=boating?null:guidance?.update(race,performance.now())??null;
+  $('speed').textContent=String(Math.round(flying?race.indicated*3600/1852:race.speed*(boating?3600/1852:units?toMph:3.6))).padStart(3,'0');
+  $('speed-unit').textContent=flying?'KIAS':boating?'KN':units?'MPH':'KM/H';
+  $('gear-label').textContent=flying?'LANDING GEAR':boating?'PROPULSION':'GEAR';
+  $('gear').textContent=flying?(race.gearExtension>.96&&race.gearDown?'DOWN':race.gearExtension<.04&&!race.gearDown?'UP':'TRANSIT'):boating?(race.parked?'⚓':race.gear<0?'R':'D'):race.parked?'P':race.gear<0?'R':race.gear;
+  $('hud-mode').textContent=flying?race.plane.name:boating?race.boatName:activeCity?'Open world':activeTrial?'Time trial':'Free drive';
+  document.querySelector('.gauges').classList.toggle('flight-panel',flying);
+  $('flight-instruments').hidden=!flying;
+  $('flight-speed-band').hidden=!flying;
+  $('autoland-controls').hidden=!flying||!race.availableAutoland;
+  $('autoland-switch').disabled=!!(race.flying&&!race.airborne&&!race.autoland);
+  $('autoland-switch').textContent=race.autoland?'Cancel autoland':'Autoland (I)';
+  $('autoland-status').textContent=race.autoland?race.autoland.phase+' · '+race.autoland.airport+' '+race.autoland.runway:'';
+  $('autoland-airport').disabled=!!race.autoland;
+  $('aircraft-picker').hidden=flying||!race.canFly;
+  $('aircraft-choice').disabled=!!race.boarding;
+  if(flying){
+    const heading=(Math.round(Math.atan2(Math.sin(race.yaw),-Math.cos(race.yaw))*180/Math.PI)+360)%360;
+    const climb=Math.round(race.vertical*196.85/10)*10;
+    $('flight-heading').textContent=`HDG ${String(heading).padStart(3,'0')}°`;
+    $('flight-vspeed').textContent=`${climb>0?'+':''}${climb} ft/min`;
+    const target=flapAngles[race.flapNotch];
+    $('flight-flaps').textContent=Math.abs(race.flaps-target)<.6?`FLAPS ${target}°`:`FLAPS ${Math.round(race.flaps)}° → ${target}°`;
+    $('attitude-disc').style.transform=`rotate(${-race.bank}rad)`;
+    $('attitude-horizon').style.transform=`translateY(${clamp(race.pitch*64,-23,23)}px)`;
+    const cap=Math.min(race.plane.max,flapLimits[race.flapNotch],race.gearDown?132:Infinity);
+    $('flight-speed-band').style.setProperty('--ias',`${clamp(race.indicated/cap,0,1)*100}%`);
+    $('flight-speed-detail').textContent=`GS ${Math.round(race.speed*1.944)} kt · ${race.indicated>cap?'OVERSPEED':`Limit ${Math.round(cap*1.944)} kt`}`;
+  }
+  $('flight-keys').hidden=!race.flying;
+  $('mouse-flight-label').textContent=race.mouseFlight?'Mouse flight on · click to turn off':'Click to fly with mouse';
+  document.querySelector('.in-game-keys').hidden=flying||boating;
+  $('park-brake').hidden=flying||boating;
+  $('flight-switch').hidden=!race.canFly;
+  $('flight-switch').disabled=!!race.boarding;
+  $('flight-switch').textContent=race.flying?'Return to car (G)':race.boarding?'Loading aircraft…':race.flyover?'Scenic flight (G)':'Fly the airliner (G)';
+  $('park-brake').setAttribute('aria-pressed',String(race.parked));
+  $('park-brake').textContent=race.parked?'Release parking brake':'Set parking brake';
+  $('rpm-fill').style.transform=`scaleX(${Math.min(1,race.rpm)})`;
+  $('pedal-throttle').style.transform=`scaleX(${race.throttle})`;
+  $('pedal-brake').style.transform=`scaleX(${race.brake})`;
+  $('fuel-level').textContent=boating?(race.parked?'At anchor':'Under way'):race.flying?`ALT ${Math.round(race.altitude*3.28084)} ft`:`${(race.fuelAmount??0).toFixed(1)} ${race.fuelUnit??'gal'}`;
+  $('trip-economy').hidden=flying||boating;
+  $('trip-economy').textContent=flying||boating?'':`${race.efficiency==null?'–':race.efficiency.toFixed(1)} ${race.rateUnit??'MPG'} · ${Math.round(race.engineRPM??0)} RPM`;
+  $('damage-level').textContent=race.condition??(race.damage>.20?'Impact damage':'Normal');
+  const driver=race.driverAssist,assistStatus=$('assist-status');
+  assistStatus.hidden=!driver;
+  if(driver){
+    const warnings=[driver.left?'◀ BSM':'',driver.aeb==='Braking'?'AEB BRAKING':'',driver.route?'AUTO · '+driver.cruise.toUpperCase():driver.cruise!=='Off'?'ACC '+driver.cruise.toUpperCase():'',driver.lane==='Holding'?'LANE KEEP':'',driver.right?'BSM ▶':''].filter(Boolean);
+    if(assistStatus.textContent!==warnings.join(' · '))assistStatus.textContent=warnings.join(' · ');
+    assistStatus.dataset.warning=String(driver.left||driver.right||driver.aeb==='Braking');
+  }
+  $('vignette').style.setProperty('--impact',String(clamp(race.hit*.73,0,.58)));
+  $('hud-weather').textContent=race.weather;
+  $('hud-camera').textContent=race.flying?['Chase','Flight deck','Wing','City overview'][race.camera]:boating?(race.boatCabin?'Helm':'Chase'):cameraNames[race.camera];
+  $('hud-notice').textContent=race.notice;
+  $('signal-left').classList.toggle('lit',race.signal===-1||race.signal===2);
+  $('signal-right').classList.toggle('lit',race.signal===1||race.signal===2);
+  $('signal-hazards').classList.toggle('lit',race.signal===2);
+  for(const id of ['signal-left','signal-hazards','signal-right'])$(id).disabled=flying||boating;
+  $('vignette').style.setProperty('--flood',String(clamp((race.water??0)*.61,0,.61)));
+  $('lap-label').textContent=activeTrial?`Lap ${race.lap}`:'Session';
+  $('lap-time').textContent=formatTime(race.time);
+  if(activeCity){
+    const target=waypoint??(flying?midtown:null);
+    if(directions){
+      const divisor=units?metersPerMile:1000;
+      $('best-time').textContent=`${directions.maneuver} · ${(directions.meters/divisor).toFixed(2)} ${units?'mi':'km'} to ${directions.label}`;
+    }else if(target){
+      const heading=String(mapBearing(race,target)).padStart(3,'0');
+      const distance=Math.hypot(target.x-race.x,target.z-race.z);
+      const divisor=flying?1852:units?1609.344:1000;
+      $('best-time').textContent=`${target.name} · ${(distance/divisor).toFixed(1)} ${flying?'NM':units?'mi':'km'} · ${heading}°`;
+    }else $('best-time').textContent=`${race.district} · ${(race.travel/(units?1609.344:1000)).toFixed(1)} ${units?'mi':'km'}`;
+  }
+  $('fps').textContent=race.fps?`${race.fps} FPS`:'';
+  $('countdown').textContent=race.countdown;
+  drawMinimap(race,performance.now());
+  infotainment.render(race,directions,music);
+}
+
+function setPause(value) {
+  if (!session) return;
+  session.setPause(value);
+  if(value)infotainment.toggle(false);
+  $('paused').hidden=!value;
+  if (value) $('resume').focus();
+  else $('pause').blur();
+}
+function leaveGame() {
+  loadId++;
+  session?.dispose();
+  session=null;
+  infotainment.toggle(false);
+  activeCity=null;lastRace=null;
+  if(mapDialog.open)mapDialog.close();
+  $('game').hidden=true;
+  $('hud').hidden=true;
+  $('paused').hidden=true;
+  $('loading').hidden=true;
+  $('countdown').textContent='';
+  $('menu').hidden=false;
+  if (tab==='garage') go('garage');
+  else $('drive').querySelector('.start').focus({preventScroll:true});
+}
+async function start() {
+  if (!$('game').hidden) return;
+  const id=++loadId;
+  const chosen=preferences.track==='japan'?activeJapan():locations.find(place=>place.id===preferences.track);
+  const isJapan=preferences.track==='japan',city=chosen===manhattan||isJapan;
+  activeTrial=!city&&preferences.mode==='trial';
+  const car=currentCar();
+  const tuneKey=[car.tune.tyres,car.tune.gearbox,car.tune.chassis];
+  if(car.tune.steering!=='road'||car.tune.brakes!=='balanced')tuneKey.push(car.tune.steering,car.tune.brakes);
+  const bestKey=[car.id,chosen.id,preferences.weather,...(tuneKey.join('/')==='street/standard/road'?[]:tuneKey)].join('/');
+  $('hud-mode').textContent=city?'Open world':activeTrial?'Time trial':'Free drive';
+  $('hud-track').textContent=chosen.name;
+  $('pause-label').textContent=chosen.name+' · '+car.name;
+  $('loading-title').textContent=chosen.name;
+  $('loading-note').textContent=city?`Loading ${chosen.name} streets, terrain and your car.`:'Preparing terrain, weather and car.';
+  $('cancel-load').textContent='Back to menu';
+  document.querySelector('.loading-line').classList.remove('failed');
+  showroom?.setActive(false);
+  $('game').hidden=false;
+  $('loading').hidden=false;
+  $('menu').hidden=true;
+  $('best-time').textContent=activeTrial?`Best ${formatTime(bests[bestKey])}`:'';
+  $('map-button').disabled=!city;
+  $('map-button').setAttribute('aria-label','Open '+(isJapan?chosen.name:'New York City')+' map');
+  $('flight-switch').title=isJapan?'G to start or leave a scenic flight':'G to board normally · Shift+G for unauthorized boarding';
+  $('map-key').hidden=$('pause-map').hidden=!city;
+  const audio=makeAudio(Number(preferences.volume)/100,audioMix(preferences));
+  audio.setShuffle(preferences.shuffle==='on');
+  audio.wake();
+  try {
+    const [{makeSession},music]=await Promise.all([import('./sim.js?v=30'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
+    audio.setTracks(music);
+    infotainment.library(music);
+    if (id!==loadId){audio.dispose();return;}
+    let course;
+    if(city){
+      const {loadCityData,cityCourse}=await import('./manhattan.js?v=30');
+      const data=isJapan?await (await import('./sapporo.js?v=27')).loadJapan(chosen.id):await loadCityData();
+      course=cityCourse(data,isJapan?preferences.sapporoSpawn:preferences.spawn);
+      if(garageReturn?.track===chosen.id){course.spawn(garageReturn);garageReturn=null;}
+    } else course=courses.get(chosen.id);
+    if(id!==loadId){audio.dispose();return;}
+    try {
+      prepareMinimap(course);
+      const created=await makeSession({
+        host:$('world'),course,car,audio,options:{...preferences},updateHud,readNavigation:()=>directions,
+        requestPause:()=>{if (!dialog.open&&!mapDialog.open&&session) setPause($('paused').hidden);},
+        requestMap:openMap,requestConsole:()=>infotainment.toggle(),readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||mapDialog.open||boatDialog.open,
+        requestBoatGarage(dock){
+          if(!session||boatDialog.open)return;
+          selectedDock=dock;$("boat-garage-title").textContent=dock.name;
+          $("boat-model").value=localStorage.getItem("apex-boat")??boats[0].id;
+          describeBoat(true);$("boat-paint").value=localStorage.getItem("apex-boat-paint")??$("boat-paint").value;
+          session.setPause(true);boatDialog.showModal();
+        },
+        requestGarage(garage){
+          garageReturn={...garage,track:chosen.id};
+          leaveGame();
+          go('garage');
+          toast('Change your car or tune, then select Drive to leave this garage.');
+        },
+        bestLap(time) {
+          if (!Number.isFinite(bests[bestKey])||time<bests[bestKey]) {
+            bests[bestKey]=time;
+            save('apex-weather-bests',bests);
+            $('best-time').textContent=`Best ${formatTime(time)}`;
+          }
+        },
+        lost() {
+          leaveGame();
+          toast('The graphics context closed. Try Balanced quality and start a new session.');
+        },
+      });
+      if(id!==loadId){created.dispose();return;}
+      session=created;
+      session.selectAircraft($('aircraft-choice').value);
+    } catch (error) {
+      audio.dispose();
+      throw error;
+    }
+    $('loading').hidden=true;
+    $('hud').hidden=false;
+    $('world').querySelector('canvas').focus();
+  } catch (error) {
+    audio.dispose();
+    if(id!==loadId)return;
+    console.error('Could not start driving session',error);
+    $('loading-title').textContent='Could not start';
+    $('loading-note').textContent='Use a desktop browser with WebGL 2 and hardware acceleration. Try Balanced quality if your graphics device is under load.';
+    document.querySelector('.loading-line').classList.add('failed');
+  }
+}
+
+function openMap() {
+  if(!session||!activeCity||mapDialog.open)return;
+  const activeSession=session;
+  $('map-title').textContent=activeCity.spec?.name??manhattan.name;
+  $('japan-travel').hidden=preferences.track!=='japan';
+  $('travel-city').value=preferences.japanRegion;
+  returnToPause=!$('paused').hidden;
+  session.setPause(true);
+  cityMap.open({
+    data:activeCity,race:lastRace,units:preferences.units,waypoint,stations:session.stations,docks:session.docks,
+    previewRoute:point=>lastRace?.flying||lastRace?.boat||point.marina?null:findRoadRoute(activeCity,lastRace,point),
+    setWaypoint(point){waypoint=point;guidance?.reset(point);lastMap=-Infinity;},
+    async moveCar(point){
+      if(session!==activeSession)return false;
+      await activeSession.respawn(point);
+      return session===activeSession;
+    },
+  });
+}
+$('travel-city-button').onclick=()=>{
+  const region=$('travel-city').value;
+  if(region===preferences.japanRegion)return;
+  leaveGame();
+  preferences.japanRegion=region;preferences.sapporoSpawn='5';
+  refreshJapan();selectTrack('japan');start();
+};
+$('map-button').onclick=openMap;
+$('aircraft-choice').onchange=()=>session?.selectAircraft($('aircraft-choice').value);
+$('autoland-airport').value=preferences.landingAirport;
+$('autoland-airport').onchange=()=>{preferences.landingAirport=$('autoland-airport').value;persist();session?.selectLandingAirport(preferences.landingAirport);};
+$('autoland-switch').onclick=()=>{session?.toggleAutoland($('autoland-airport').value);$('world').querySelector('canvas')?.focus();};
+$('flight-switch').onclick=()=>{session?.selectAircraft($('aircraft-choice').value);session?.toggleFlight();$('world').querySelector('canvas')?.focus();};
+$('flight-switch').title='G to board normally · Shift+G for unauthorized boarding';
+for(const [id,side] of [['signal-left',-1],['signal-hazards',2],['signal-right',1]]){
+  $(id).onclick=()=>{session?.toggleSignal(side);$('world').querySelector('canvas')?.focus();};
+}
+$('music-play').onclick=()=>{session?.music.toggleMusic();$('world').querySelector('canvas')?.focus();};
+$('park-brake').onclick=()=>{session?.togglePark();$('world').querySelector('canvas')?.focus();};
+$('pause-map').onclick=openMap;
+mapDialog.addEventListener('close',()=>{
+  if(!session||returnToPause||!$('paused').hidden)return;
+  if(document.hidden){setPause(true);return;}
+  session.setPause(false);
+  $('world').querySelector('canvas')?.focus();
+});
+for (const btn of document.querySelectorAll('.start')) btn.onclick=start;
+$('cancel-load').onclick=leaveGame;
+$('leave').onclick=leaveGame;
+$('pause').onclick=()=>setPause(true);
+$('resume').onclick=()=>setPause(false);
+$('restart').onclick=()=>{session?.restart();setPause(false);};
+window.addEventListener('keydown',event=>{
+  if (!session||dialog.open||mapDialog.open||event.code!=='Escape'||event.repeat) return;
+  event.preventDefault();
+  setPause($('paused').hidden);
+});
+document.addEventListener('visibilitychange',()=>{ if (document.hidden&&session) setPause(true); });
