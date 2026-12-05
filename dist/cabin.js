@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-export {buildConsole} from './cabin-console.js';
+export {buildConsole} from './cabin-console.js?v=32';
 
 // Trim, gauge architecture, display proportions and wheel geometry are specified per vehicle.
 const interiors={

@@ -7,7 +7,8 @@ const tabs=[['media','MEDIA'],['navigation','MAP'],['vehicle','VEHICLE'],['audio
 export function buildConsole(style,wheel,interior){
   const [width,height,tilt]=proportions[style.consoleShape]??proportions.wide;
   const group=new THREE.Group();group.rotation.x=tilt;
-  group.position.set(wheel.x*.13,wheel.y+.036,wheel.z+.165);
+  const portrait=style.consoleShape==='portrait';
+  group.position.set(wheel.x*.13,wheel.y+(portrait?.045:.036),wheel.z+(portrait?.125:.165));
   const surround=new THREE.MeshStandardMaterial({color:style.base,roughness:.49,metalness:.16});
   const metal=new THREE.MeshStandardMaterial({color:style.premium?0xc8ad86:0x88949d,roughness:.36,metalness:.72});
   const light=new THREE.MeshBasicMaterial({color:style.accent,toneMapped:false});

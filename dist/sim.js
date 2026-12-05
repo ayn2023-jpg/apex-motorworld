@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
-import { loadVehicleVisual } from './cars.js?v=31';
+import { loadVehicleVisual } from './cars.js?v=32';
 import { createHelm } from './vehicle-cockpits.js?v=31';
 import { makeWinter } from './winter.js';
 import { makeLandscape, makeEnvironment } from './landscape.js?v=31';

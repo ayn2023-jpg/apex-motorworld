@@ -4,7 +4,7 @@ import { integrateSignals } from './model-surfaces.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { clamp } from './data.js';
 import { glassWeather } from './windscreen.js?v=17';
-import { cabinStyle, finishCabin, buildConsole } from './cabin.js?v=31';
+import { cabinStyle, finishCabin, buildConsole } from './cabin.js?v=32';
 import { steeringWheel } from './vehicle-cockpits.js?v=31';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
 import { toMph } from './economy.js';
@@ -183,6 +183,7 @@ function applyInstruments(screen,material,media,wheelX) {
     for(const a of ids) for(const b of ids) links[a].add(b);
   }
   const done=new Set(),uvs=new Float32Array(position.count*2),layout=new Uint8Array(position.count),point=new THREE.Vector3();
+  const towardDriver=new THREE.Vector3(0,.007,-.036).applyMatrix3(new THREE.Matrix3().setFromMatrix4(screen.matrixWorld).invert());
   let embedded=false;
   for(let i=0;i<position.count;i++) {
     if(done.has(i)) continue;
@@ -204,9 +205,10 @@ function applyInstruments(screen,material,media,wheelX) {
       uvs[j*2]=(r-position.getX(j))/Math.max(.001,r-l);
       uvs[j*2+1]=(position.getY(j)-b)/Math.max(.001,t-b);
       layout[j]=Number(isMedia);
-      if(isMedia){
-        position.setX(j,(l+r)*.5+(position.getX(j)-(l+r)*.5)*1.09);
-        position.setY(j,(b+t)*.5+(position.getY(j)-(b+t)*.5)*1.12);
+      if(isMedia&&media.visible){
+        position.setX(j,(l+r)*.5+(position.getX(j)-(l+r)*.5)*1.09+towardDriver.x);
+        position.setY(j,(b+t)*.5+(position.getY(j)-(b+t)*.5)*1.12+towardDriver.y);
+        position.setZ(j,position.getZ(j)+towardDriver.z);
       }
     }
   }
@@ -543,14 +545,16 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
     const screens=[];
     consoleDisplay=buildConsole(style,wheelPoint,donor?cabin:body);
     interior.traverse(o=>{if(o.isMesh&&o.material?.name==='Screens') screens.push(o);});
-    if(screens.length&&style.consoleShape!=='portrait') {
+    if(screens.length) {
+      const portrait=style.consoleShape==='portrait';
+      const inactiveScreen=portrait?new THREE.MeshBasicMaterial({visible:false}):null;
       let embedded=false;
-      for(const screen of screens)embedded=applyInstruments(screen,dashboard.display.material,consoleDisplay.screenMaterial,wheelPoint.x)||embedded;
-      if(embedded){consoleDisplay.useEmbedded();consoleSurfaces.push(...screens);}
+      for(const screen of screens)embedded=applyInstruments(screen,dashboard.display.material,inactiveScreen??consoleDisplay.screenMaterial,wheelPoint.x)||embedded;
+      if(embedded&&!portrait){consoleDisplay.useEmbedded();consoleSurfaces.push(...screens);}
       else consoleSurfaces.push(consoleDisplay.surface);
+      if(!embedded)inactiveScreen?.dispose();
       dashboard.display.geometry.dispose();
     } else {
-      for(const screen of screens)screen.visible=false;
       consoleSurfaces.push(consoleDisplay.surface);
       dashboard.display.position.set(wheelPoint.x,wheelPoint.y+.12,wheelPoint.z+.23);
       (donor?cabin:body).add(dashboard.display);
