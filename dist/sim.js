@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
-import { loadVehicleVisual } from './cars.js?v=32';
+import { loadVehicleVisual } from './cars.js?v=33';
 import { createHelm } from './vehicle-cockpits.js?v=31';
 import { makeWinter } from './winter.js';
 import { makeLandscape, makeEnvironment } from './landscape.js?v=31';
@@ -781,7 +781,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     lamps.update(position,visual.root.rotation,state,lightsOn,highBeam);
     state.headlights=lightsOn;
     const wipers=wiperMode===0?(weather.rain>.64?2:weather.rain>.15?1:0):wiperMode-1;
-    visual.update(state,cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
+    visual.update(state,cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),canOpenMap:open,trial,lap,groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
     const speed=Math.abs(state.v);
     if(cameraMode===0) {
       const length=Math.max(6.25,visual.size.length*1.48)+speed*.023;
@@ -810,7 +810,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(cameraMode===0)keepChaseClear(camera.position,anchor,cameraFloor,cameraWall);
     camera.lookAt(focus);
     const cockpitFov=Math.max(67,Math.min(89,2*Math.atan(Math.tan(.72)/Math.max(camera.aspect,.76))*180/Math.PI));
-    const fov=(cameraMode===0?54:cameraMode===1?cockpitFov:60)+speed*.10;
+    const fov=(cameraMode===0?54:cameraMode===1?cockpitFov:60)+(cameraMode===1?0:speed*.10);
     setCameraLens(fov,cameraMode===0?.14:.055,open?16000*(viewDistances[options.viewDistance]??1):2390);
     world.update(camera,position,gameTime,weather.rain,weather.fog,state,flightTime,fps);
     rain(camera.position,dt,weather.rain,speed);

@@ -1,9 +1,9 @@
-import { tracks, cars, cameraNames, cityDistricts, clamp, formatTime, manhattan, japan, japanRegions, viewDistances } from './data.js?v=30';
+import { tracks, cars, cameraNames, cityDistricts, clamp, formatTime, manhattan, japan, japanRegions, viewDistances } from './data.js?v=33';
 import { buildCourse } from './course.js';
 import { factoryTune, normalizeTune, tuneCar, tuneOptions } from './tuning.js?v=31';
 import { makeAudio } from './audio.js?v=27';
 import { addMusic,readMusic,clearMusic } from './music-library.js?v=21';
-import { deleteMod, listMods, modVehicle, readMod, saveMod } from './mods.js';
+import { deleteMod, listMods, modVehicle, readMod, saveMod } from './mods.js?v=33';
 import { fleet, flapAngles, flapLimits } from './fleet.js';
 import { createCityMap } from './city-map.js?v=23';
 import { boats } from './boats.js?v=30';
@@ -157,7 +157,7 @@ function addCarCard(car) {
   btn.className='car-card';
   btn.dataset.car=car.id;
   btn.style.setProperty('--paint',car.shade);
-  if(car.model!=='sport-car'&&!car.localAsset&&!car.commercial) {
+  if(car.model!=='sport-car'&&car.model!=='c44'&&!car.localAsset&&!car.commercial) {
     const image=document.createElement('img');image.src='assets/cars/'+car.model+'.webp';image.alt='';image.loading='lazy';btn.append(image);
   }
   const text=document.createElement('span'),title=document.createElement('strong'),label=document.createElement('small');
@@ -649,7 +649,7 @@ async function start() {
   audio.setShuffle(preferences.shuffle==='on');
   audio.wake();
   try {
-    const [{makeSession},music]=await Promise.all([import('./sim.js?v=32'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
+    const [{makeSession},music]=await Promise.all([import('./sim.js?v=33'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
     audio.setTracks(music);
     infotainment.library(music);
     if (id!==loadId){audio.dispose();return;}

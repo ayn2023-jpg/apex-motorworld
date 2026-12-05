@@ -3,6 +3,7 @@ export {buildConsole} from './cabin-console.js?v=32';
 
 // Trim, gauge architecture, display proportions and wheel geometry are specified per vehicle.
 const interiors={
+  c44:['#14171a','#262a2f','#c8ef69','sport','compact',.143,.083,2],
   vesper:['#17191e','#aa501e','#ffb15c','sport','stack',.154,.122,3],
   kestrel:['#232932','#582e35','#ff9289','touring','wide',.159,.143,3],
   solstice:['#302520','#a57951','#e9bd89','classic','wide',.166,.164,3],
@@ -21,7 +22,7 @@ const interiors={
   semi:['#292c2d','#4d4541','#bad6a8','classic','wide',.173,.171,4],
 };
 export function cabinStyle(car){
-  const [base,leather,accent,face,consoleShape,radius,flat,spokes]=interiors[car.id]??interiors.kestrel;
+  const [base,leather,accent,face,consoleShape,radius,flat,spokes]=interiors[car.id]??interiors[car.baseId]??interiors.kestrel;
   return {base,leather,accent,face,consoleShape,radius,flat,spokes,
     premium:['executive','limousine','summit','solstice'].includes(car.id),
     starlight:car.id==='limousine',badge:car.id==='vesper'?'LAMBORGHINI':car.name??'APEX'};

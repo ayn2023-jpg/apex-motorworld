@@ -72,16 +72,18 @@ export async function readMod(files,catalog) {
   if(!['+z','-z','+x','-x'].includes(front))throw new Error('Set the front axis to +z, -z, +x or -x');
   const length=manifest.length??4.55;
   if(!Number.isFinite(length)||length<2.5||length>7)throw new Error('Set the model length between 2.5 and 7 meters');
+  const cockpit=manifest.cockpit;
+  if(cockpit!==undefined&&!['left','center'].includes(cockpit))throw new Error('Set the cockpit to left or center');
   const tune=manifest.tune??{};
   for(const [part,option] of Object.entries(tune)) {
     if(!tuneOptions[part]||!Object.hasOwn(tuneOptions[part].choices,option))
       throw new Error('Unknown garage option '+part);
   }
-  return {id:'mod-'+crypto.randomUUID(),name,baseId,front,length,tune:normalizeTune(tune),file:glb??null};
+  return {id:'mod-'+crypto.randomUUID(),name,baseId,front,length,cockpit,tune:normalizeTune(tune),file:glb??null};
 }
 export function modVehicle(entry,catalog) {
   const base=catalog.find(car=>car.id===entry.baseId&&!car.isMod);
-  return base?{...base,id:entry.id,name:entry.name,isMod:true,localAsset:entry.file,
+  return base?{...base,id:entry.id,baseId:entry.baseId,name:entry.name,cockpit:entry.cockpit,isMod:true,localAsset:entry.file,
     localFront:entry.front,localLength:entry.length,defaultTune:entry.tune,
     description:entry.file?'Imported GLB with '+base.name+' driving characteristics.':'Local tuning preset for the '+base.name+'.'}:null;
 }

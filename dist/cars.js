@@ -4,12 +4,14 @@ import { integrateSignals } from './model-surfaces.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { clamp } from './data.js';
 import { glassWeather } from './windscreen.js?v=17';
-import { cabinStyle, finishCabin, buildConsole } from './cabin.js?v=32';
-import { steeringWheel } from './vehicle-cockpits.js?v=31';
+import { cabinStyle, finishCabin } from './cabin.js?v=33';
+import {createPanoramicDash} from './panoramic-dash.js';
+import {removeLegacyCowl} from './cabin-fit.js';
+import {rigC44} from './c44-wheels.js';
+import { steeringWheel } from './vehicle-cockpits.js?v=33';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
-import { toMph } from './economy.js';
 import { normalizeTune, tuneOptions } from './tuning.js?v=29';
-import {importedCommercial} from './imported-vehicles.js?v=31';
+import {importedCommercial} from './imported-vehicles.js?v=33';
 
 import {makeBodyDamage} from './body-damage.js?v=28';
 import {wheelContactRig} from './wheel-contact.js?v=28';
@@ -26,8 +28,6 @@ async function loadCarModel(loader,name){
   return loader.parseAsync(bytes,carDirectory.href);
 }
 const cockpitMaterials=/^(trim|skin|seat|carpet|headliner|belt|pedal|screen|speaker|plastic|piano|seal|frit|glass|carbon|mirror)/i;
-const black=new THREE.Color(0x17191c);
-const hudCanvasSize=[768,240];
 
 function rigWheels(gltf,custom,allowMissing=false) {
   const wheels=[];
@@ -63,82 +63,6 @@ function fitCar(scene) {
   return {width:bbox.max.x-bbox.min.x, length:bbox.max.z-bbox.min.z, height:bbox.max.y-bbox.min.y,bbox};
 }
 
-function makeDisplay(style) {
-  const bitmap=document.createElement('canvas');
-  [bitmap.width,bitmap.height]=hudCanvasSize.map(n=>n*2.5);
-  const ctx=bitmap.getContext('2d');ctx.scale(2.5,2.5);
-  const texture=new THREE.CanvasTexture(bitmap);
-  texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=8;
-  const mat=new THREE.MeshBasicMaterial({map:texture,toneMapped:false});
-  const display=new THREE.Mesh(new THREE.PlaneGeometry(style.face==='panoramic'?.362:.304,style.face==='single'?.113:.096),mat);
-  display.rotation.y=Math.PI;
-  display.rotation.x=-.12;
-  let last=-1;
-  function draw(state,redline,isMph,time) {
-    if(time>=last&&time-last<.055) return;
-    last=time;
-    const [w,h]=hudCanvasSize;
-    const gradient=ctx.createLinearGradient(0,0,0,h);
-    gradient.addColorStop(0,style.premium?'#342b3b':'#18232c');gradient.addColorStop(1,'#0a1014');
-    ctx.fillStyle=gradient;ctx.fillRect(0,0,w,h);
-    const speed=Math.round(Math.hypot(state.v,state.lateral??0)*(isMph?toMph:3.6));
-    const rpm=clamp(state.rpm/redline,0,1),gear=state.parked?'P':state.gear<0?'R':String(state.gear);
-    ctx.textAlign='center';ctx.textBaseline='middle';
-    const ink=state.rpm>redline*.89?'#ff5945':style.accent;
-    function gauge(x,y,r,value,label,number){
-      ctx.lineWidth=4;ctx.strokeStyle='#3b4851';ctx.beginPath();ctx.arc(x,y,r,Math.PI*.76,Math.PI*2.24);ctx.stroke();
-      ctx.strokeStyle=ink;ctx.lineWidth=7;ctx.beginPath();ctx.arc(x,y,r,Math.PI*.76,Math.PI*(.76+1.48*value));ctx.stroke();
-      for(let i=0;i<=12;i++){
-        const a=Math.PI*(.76+i*1.48/12);ctx.lineWidth=i%3===0?3:1;ctx.strokeStyle='#bfcbd4';
-        ctx.beginPath();ctx.moveTo(x+Math.cos(a)*(r-5),y+Math.sin(a)*(r-5));ctx.lineTo(x+Math.cos(a)*(r-16),y+Math.sin(a)*(r-16));ctx.stroke();
-      }
-      const a=Math.PI*(.76+1.48*value);ctx.strokeStyle=ink;ctx.lineWidth=4;
-      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+Math.cos(a)*(r-20),y+Math.sin(a)*(r-20));ctx.stroke();
-      ctx.font='600 19px sans-serif';ctx.fillStyle='#bec5cd';ctx.fillText(label,x,y+43);
-      ctx.font='600 39px sans-serif';ctx.fillStyle='#edf6fa';ctx.fillText(number,x,y+68);
-    }
-    if(style.face==='single'){
-      gauge(211,120,89,rpm,'×1000 RPM',(state.rpm/1000).toFixed(1));
-      ctx.fillStyle='#eef7ff';ctx.font='750 76px sans-serif';ctx.fillText(speed,573,116);
-      ctx.fillStyle='#a9bcc8';ctx.font='600 21px sans-serif';ctx.fillText(isMph?'MPH':'KM/H',573,176);
-    }else if(style.face==='classic'||style.face==='touring'){
-      gauge(190,115,82,clamp(speed/(isMph?200:320),0,1),isMph?'MPH':'KM/H',speed);
-      gauge(578,115,82,rpm,'×1000 RPM',(state.rpm/1000).toFixed(1));
-    }else{
-      ctx.fillStyle='#313f47';ctx.fillRect(90,28,588,10);
-      if(style.face==='sport'){
-        for(let i=0;i<25;i++){ctx.fillStyle=i<25*rpm?ink:'#313f47';ctx.fillRect(90+24*i,28,19,11);}
-      }else{ctx.fillStyle=ink;ctx.fillRect(90,28,588*rpm,10);}
-      ctx.fillStyle='#eef7ff';ctx.font='600 104px sans-serif';ctx.fillText(speed,225,122);
-      ctx.fillStyle='#a9bcc8';ctx.font='600 24px sans-serif';ctx.fillText(isMph?'MPH':'KM/H',225,192);
-      ctx.fillText(style.face==='digital'?'POWER':'REV / MIN',555,187);
-      ctx.font='600 56px sans-serif';ctx.fillText(style.face==='digital'?Math.round(rpm*100)+'%':Math.round(state.rpm),555,117);
-    }
-    const aids=state.driverAssist,sys=state.systems;
-    const indicators=[
-      [state.fuel<.13,'LOW FUEL',384,165,'#ffc07e'],
-      [state.snow>.12,'❄',514,31,'#a7e6ff'],
-      [state.headlights,'LIGHTS',248,31,'#8dfaca'],
-      [state.signalOn&&(state.signal===-1||state.signal===2),'◀',33,52,'#75f8ba'],
-      [state.signalOn&&(state.signal===1||state.signal===2),'▶',735,52,'#75f8ba'],
-      [aids?.left,'BSM',52,201,'#ffc07e'],[aids?.right,'BSM',716,201,'#ffc07e'],
-      [aids?.aeb==='Braking','BRAKE',384,25,'#ff715c'],
-      [aids?.cruise&&aids.cruise!=='Off','ACC',300,208,'#86e8d2'],
-      [aids?.lane==='Holding','LKA',464,208,'#86e8d2'],
-    ];
-    ctx.font='750 17px sans-serif';
-    for(const [active,icon,x,y,color] of indicators)if(active){ctx.fillStyle=color;ctx.fillText(icon,x,y);}
-    ctx.fillStyle=state.absActive?'#ffd685':ink;ctx.font='600 22px sans-serif';
-    ctx.fillText(state.absActive?'ABS':sys?.powertrain>.30?'CHECK ENGINE':sys&&Math.max(sys.frontLeft,sys.frontRight,sys.rearLeft,sys.rearRight)>.21?'SUSPENSION':'GEAR',384,70,111);
-    ctx.fillStyle='#f5f8f9';ctx.font='600 57px sans-serif';ctx.fillText(gear,384,125);
-    ctx.fillStyle='#9badb9';ctx.font='600 18px sans-serif';
-    ctx.fillText(`${(state.fuelAmount??0).toFixed(1)} ${state.fuelUnit??'gal'}`,384,201);
-    if(state.efficiency!=null)ctx.fillText(`${state.efficiency.toFixed(1)} ${state.rateUnit}`,384,225);
-    texture.needsUpdate=true;
-  }
-  return {display,draw};
-}
-
 function addCabinTrim(mount,wheel,size,style){
   const trim=new THREE.Group();trim.visible=false;mount.add(trim);
   const cabinLight=new THREE.PointLight(style.premium?0xffe1c1:0xd5e7ff,0,.94,2);
@@ -170,62 +94,6 @@ function addCabinTrim(mount,wheel,size,style){
     trim.add(new THREE.Points(geometry,new THREE.PointsMaterial({color:0xffe0ae,size:.004,toneMapped:false})));
   }
   return {trim,cabinLight};
-}
-
-function applyInstruments(screen,material,media,wheelX) {
-  const geometry=screen.geometry;
-  const position=geometry.getAttribute('position');
-  const links=Array.from({length:position.count},()=>new Set());
-  const triangles=geometry.index;
-  const count=triangles?.count??position.count;
-  for(let i=0;i<count;i+=3) {
-    const ids=[0,1,2].map(j=>triangles?triangles.getX(i+j):i+j);
-    for(const a of ids) for(const b of ids) links[a].add(b);
-  }
-  const done=new Set(),uvs=new Float32Array(position.count*2),layout=new Uint8Array(position.count),point=new THREE.Vector3();
-  const towardDriver=new THREE.Vector3(0,.007,-.036).applyMatrix3(new THREE.Matrix3().setFromMatrix4(screen.matrixWorld).invert());
-  let embedded=false;
-  for(let i=0;i<position.count;i++) {
-    if(done.has(i)) continue;
-    const island=[i];
-    done.add(i);
-    for(const v of island) for(const next of links[v]) {
-      if(!done.has(next)) {done.add(next);island.push(next);}
-    }
-    const xs=island.map(j=>position.getX(j)),ys=island.map(j=>position.getY(j));
-    const l=Math.min(...xs),r=Math.max(...xs),b=Math.min(...ys),t=Math.max(...ys);
-    point.set((l+r)/2,(b+t)/2,position.getZ(i)).applyMatrix4(screen.matrixWorld);
-    const isMedia=Math.abs(wheelX)>.12&&Math.abs(point.x)<Math.abs(wheelX)*.63;
-    embedded||=isMedia;
-    if(isMedia&&r-l>.05&&t-b>.025){
-      const worldScale=screen.getWorldScale(new THREE.Vector3());
-      media.userData.aspect=(r-l)*1.09*worldScale.x/((t-b)*1.12*worldScale.y);
-    }
-    for(const j of island) {
-      uvs[j*2]=(r-position.getX(j))/Math.max(.001,r-l);
-      uvs[j*2+1]=(position.getY(j)-b)/Math.max(.001,t-b);
-      layout[j]=Number(isMedia);
-      if(isMedia&&media.visible){
-        position.setX(j,(l+r)*.5+(position.getX(j)-(l+r)*.5)*1.09+towardDriver.x);
-        position.setY(j,(b+t)*.5+(position.getY(j)-(b+t)*.5)*1.12+towardDriver.y);
-        position.setZ(j,position.getZ(j)+towardDriver.z);
-      }
-    }
-  }
-  geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));
-  if(embedded){position.needsUpdate=true;geometry.computeBoundingSphere();}
-  for(const map of new Set([screen.material.map,screen.material.emissiveMap])) map?.dispose();
-  screen.material.dispose();
-  if(!embedded){screen.material=material;return false;}
-  geometry.clearGroups();
-  let start=0,previous=layout[triangles?triangles.getX(0):0];
-  for(let i=3;i<=count;i+=3){
-    const role=i<count?layout[triangles?triangles.getX(i):i]:-1;
-    if(role===previous)continue;
-    geometry.addGroup(start,i-start,previous);start=i;previous=role;
-  }
-  screen.material=[material,media];
-  return true;
 }
 
 function windshield(scene,eye,roof,size) {
@@ -384,7 +252,7 @@ function loadCommercialVisual(car,cockpit){
   const eyeZ=length*.5-1.45;
   const driver=new THREE.Vector3(.53,eyeY,eyeZ);
   const hood=new THREE.Vector3(0,eyeY-.18,length*.5-.28);
-  let panel,media,wheel;
+  let panel,wheel;
   if(cockpit){
     const style=cabinStyle(car);
     const dash=new THREE.MeshStandardMaterial({color:0x283236,roughness:.81});
@@ -414,14 +282,10 @@ function loadCommercialVisual(car,cockpit){
     }
     piece(.083,.12,.023,.44,eyeY-.89,eyeZ+.45,bright).rotation.x=-.28;
     piece(.104,.09,.023,.61,eyeY-.90,eyeZ+.42,bright).rotation.x=-.28;
-    wheel=steeringWheel(cabin,new THREE.Vector3(.53,eyeY-.31,eyeZ+.32),style,false);
+    const column=new THREE.Vector3(.53,eyeY-.31,eyeZ+.32);
+    wheel=steeringWheel(cabin,column,style,false);
     wheel.scale.setScalar(1.37);
-    panel=makeDisplay(style);
-    panel.display.geometry.dispose();panel.display.geometry=new THREE.PlaneGeometry(.44,.127);
-    piece(.474,.16,.059,.53,eyeY-.065,eyeZ+.646,frame);
-    panel.display.position.set(.53,eyeY-.065,eyeZ+.60);cabin.add(panel.display);
-    const mediaMount=new THREE.Group();mediaMount.position.x=.22;cabin.add(mediaMount);
-    media=buildConsole(style,new THREE.Vector3(.53,eyeY-.25,eyeZ+.60),mediaMount);
+    panel=createPanoramicDash(cabin,new THREE.Vector3(.25,eyeY-.074,eyeZ+.61),style,car,{width:1.18});
   }
   function setTune(tune){
     const selected=normalizeTune(tune),shade=tuneOptions.paint.choices[selected.paint]?.color;
@@ -443,10 +307,9 @@ function loadCommercialVisual(car,cockpit){
     for(const {spin} of wheels)spin.rotation.x+=state.v/car.radius*dt;
     if(!cabin.visible)return;
     wheel.rotation.z=-8.2*state.steer;
-    panel.draw(state,car.redline,options.units==='mph',time);
-    media.update(time,true,state,options.navigation,options.units==='mph',options.nowPlaying,options.hasMusic,options.consolePage,options.minimap);
+    panel.update(time,true,state,options);
   }
-  return {root,body,driver,hood,size:{width,height,length},update,car,setTune,mirrors:null,consoleSurfaces:media?[media.surface]:[]};
+  return {root,body,driver,hood,size:{width,height,length},update,car,setTune,mirrors:null,consoleSurfaces:panel?[panel.surface]:[]};
 }
 
 export async function loadVehicleVisual(car,{cockpit=false}={}) {
@@ -458,9 +321,10 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   const loader=new GLTFLoader();
   const local=!!car.localAsset;
   const custom=!local&&car.model==='sport-car';
+  const formula=car.model==='c44'||local&&(/\b(?:formula(?:\s*one|\s*1)?|f[ -]?1|c44)\b/i.test(car.name)||car.cockpit==='center');
   const [asset,donor]=await Promise.all([
     local?car.localAsset.arrayBuffer().then(b=>loader.parseAsync(b,'')):loadCarModel(loader,car.model),
-    cockpit&&(local||custom)?loadCarModel(loader,'mid-engine-supercar'):null,
+    cockpit&&!formula&&(local||custom)?loadCarModel(loader,'mid-engine-supercar'):null,
   ]);
   const root=new THREE.Group(),body=new THREE.Group();
   root.add(body);
@@ -468,15 +332,15 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   const remove=[];
   outer.traverse(item=>{if(item.isCamera||item.isLight)remove.push(item);});
   for(const item of remove)item.removeFromParent();
-  const wheels=rigWheels(asset,custom,local);
-  if(local) {
+  const wheels=car.model==='c44'&&!local?rigC44(asset.scene):rigWheels(asset,custom,local||formula);
+  if(local||formula) {
     const transformed=new THREE.Group();
     transformed.add(outer);
     outer=transformed;
     asset.scene.rotation.y=({'+z':0,'-z':Math.PI,'+x':-Math.PI/2,'-x':Math.PI/2})[car.localFront??'+z'];
     const initial=fitCar(outer);
     if(!Number.isFinite(initial.length)||initial.length<=0||initial.width<=0||initial.height<=0)throw new Error('The car model needs visible 3D geometry');
-    asset.scene.scale.multiplyScalar((car.localLength??4.55)/initial.length);
+    asset.scene.scale.multiplyScalar((car.localLength??(formula?5.62:4.55))/initial.length);
     const box=fitCar(outer).bbox,center=box.getCenter(new THREE.Vector3());
     asset.scene.position.add(new THREE.Vector3(-center.x,-box.min.y,-center.z));
   }
@@ -490,18 +354,18 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   const interior=donor?.scene||outer;
   const drivingWheel=interior.getObjectByName('Steering_Wheel');
   let detailedWheel;
-  const wheelPoint=drivingWheel?.getWorldPosition(new THREE.Vector3())||new THREE.Vector3(.39,.63,.37);
-  wheelPoint.x=Math.max(.28,Math.abs(wheelPoint.x));
+  const wheelPoint=drivingWheel?(formula?new THREE.Box3().setFromObject(drivingWheel).getCenter(new THREE.Vector3()):drivingWheel.getWorldPosition(new THREE.Vector3())):
+    new THREE.Vector3(formula?0:.39,formula?.66:.63,formula?.60:.37);
+  wheelPoint.x=formula?0:Math.max(.28,Math.abs(wheelPoint.x));
   const interiorSize=donor?fitCar(interior):size;
   const cabin=new THREE.Group();
-  const style=cabinStyle(car);
-  const dashboard=cockpit?makeDisplay(style):null;
+  const style=Object.assign(cabinStyle(formula?{...car,id:'c44'}:car),{formula});
   const scale=donor?new THREE.Vector3(1.07,1.05,1.09):new THREE.Vector3(1,1,1);
-  const driver=new THREE.Vector3(wheelPoint.x,Math.min(interiorSize.height-.13,wheelPoint.y+.31),wheelPoint.z-.47);
-  const mirrors=cockpit?makeMirrors(body,interior,driver,interiorSize,scale):null;
+  const driver=new THREE.Vector3(wheelPoint.x,Math.min(interiorSize.height-.13,wheelPoint.y+(formula?.29:.34)),wheelPoint.z-(formula?.51:.60));
+  const mirrors=cockpit&&!formula?makeMirrors(body,interior,driver,interiorSize,scale):null;
   const hood=new THREE.Vector3(0,Math.max(.67,interiorSize.height*.61),size.length*.355);
-  const wipers=cockpit?windshield(interior,driver,interiorSize.height,interiorSize):null;
-  const signals=cockpit?integrateSignals(outer,size):null;
+  const wipers=cockpit&&!formula?windshield(interior,driver,interiorSize.height,interiorSize):null;
+  const signals=cockpit&&!formula?integrateSignals(outer,size):null;
   const brakeLights=[],headlights=[],glass=[];
   function prepare(group) {
     group.traverse(o=>{
@@ -541,25 +405,31 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
     if(drivingWheel)drivingWheel.visible=false;
     const mount=donor?cabin:body;
     detailedWheel=steeringWheel(mount,wheelPoint,style,custom);
-    cabinTrim=addCabinTrim(mount,wheelPoint,interiorSize,style);
-    const screens=[];
-    consoleDisplay=buildConsole(style,wheelPoint,donor?cabin:body);
-    interior.traverse(o=>{if(o.isMesh&&o.material?.name==='Screens') screens.push(o);});
-    if(screens.length) {
-      const portrait=style.consoleShape==='portrait';
-      const inactiveScreen=portrait?new THREE.MeshBasicMaterial({visible:false}):null;
-      let embedded=false;
-      for(const screen of screens)embedded=applyInstruments(screen,dashboard.display.material,inactiveScreen??consoleDisplay.screenMaterial,wheelPoint.x)||embedded;
-      if(embedded&&!portrait){consoleDisplay.useEmbedded();consoleSurfaces.push(...screens);}
-      else consoleSurfaces.push(consoleDisplay.surface);
-      if(!embedded)inactiveScreen?.dispose();
-      dashboard.display.geometry.dispose();
-    } else {
-      consoleSurfaces.push(consoleDisplay.surface);
-      dashboard.display.position.set(wheelPoint.x,wheelPoint.y+.12,wheelPoint.z+.23);
-      (donor?cabin:body).add(dashboard.display);
+    if(!formula)cabinTrim=addCabinTrim(mount,wheelPoint,interiorSize,style);
+    const hidden=new THREE.MeshBasicMaterial({visible:false});
+    let used=false,nearestBezel=Infinity;
+    const oldMat=mat=>/^(?:screens?|screen.?edge|instrument.?display|infotainment)$/i.test(mat?.name??'');
+    interior.traverse(node=>{
+      if(!node.isMesh)return;
+      const previous=[].concat(node.material);
+      if(!previous.some(oldMat))return;
+      nearestBezel=Math.min(nearestBezel,new THREE.Box3().setFromObject(node).min.z);
+      const next=previous.map(mat=>oldMat(mat)?hidden:mat);
+      node.material=Array.isArray(node.material)?next:next[0];used=true;
+    });
+    if(!used)hidden.dispose();
+    if(!formula)removeLegacyCowl(interior,wheelPoint,nearestBezel);
+    const anchor=wheelPoint.clone();
+    if(formula){anchor.y+=.107;anchor.z-=.049;}
+    else {
+      anchor.x-=style.premium?.13:.15;anchor.y+=style.premium?.185:.174;
+      anchor.z=Math.min(anchor.z+.169,nearestBezel-.031);
     }
-    (donor?cabin:body).add(wipers.group);
+    consoleDisplay=createPanoramicDash(mount,anchor,style,car,{
+      formula,width:formula?.244:style.premium?.88:clamp(interiorSize.width*.46,.86,1.02),
+    });
+    consoleSurfaces.push(consoleDisplay.surface);
+    if(wipers)mount.add(wipers.group);
   }
   outer.traverse(mesh=>{
     if(!mesh.isMesh)return;
@@ -586,7 +456,7 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
         outer.visible=camera!==1;
         cabin.visible=camera===1;
       }
-      if(cockpit){dashboard.display.visible=camera===1;cabinTrim.trim.visible=camera===1;detailedWheel.visible=camera===1||!donor;}
+      if(cockpit){if(cabinTrim)cabinTrim.trim.visible=camera===1;detailedWheel.visible=camera===1||!donor;}
       for(const [m,opacity] of glass) m.opacity=camera===1?Math.min(opacity,.23):opacity;
     }
     wheelRig.update(camera,state,options.groundHeight);
@@ -596,11 +466,10 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
     }
     if(detailedWheel)detailedWheel.quaternion.setFromAxisAngle(steeringAxis,-state.steer*3.2);
     if(cockpit){
-      cabinTrim.cabinLight.intensity=options.lights?(style.premium?.42:.22):.075;
-      mirrors.visible(camera===1);
-      if(camera===1)dashboard.draw(state,car.redline,options.units==='mph',gameTime);
-      consoleDisplay.update(gameTime,camera===1,state,options.navigation,options.units==='mph',options.nowPlaying,options.hasMusic,options.consolePage,options.minimap);
-      wipers.update(dt,options.rain??0,options.wipers,Math.abs(state.v),camera===1);
+      if(cabinTrim)cabinTrim.cabinLight.intensity=options.lights?(style.premium?.42:.22):.075;
+      mirrors?.visible(camera===1);
+      consoleDisplay.update(gameTime,camera===1,state,options);
+      wipers?.update(dt,options.rain??0,options.wipers,Math.abs(state.v),camera===1);
     }
     const brake=state.gear>=0&&!state.parked?state.brake:0;
     const redLevel=((options.lights?.73:0)+brake*3.5)*(1-(state.flood??0));

@@ -21,6 +21,7 @@ const specs = [
   ['limousine','Luxury Limousine','luxury-limousine','V12 RWD',440,2440,242,640,6400,3.52,.364,.54,'#a27b7a','gt'],
   ['electric','Electric Fastback','electric-fastback','Dual-motor AWD',405,1915,245,610,12000,2.87,.35,.49,'#479c91','electric'],
   ['retro','Retro City Car','retro-city-car','Compact FWD',101,925,161,141,6650,2.32,.304,.60,'#7db6a7','gt'],
+  ['c44','C44 Formula Car','c44','Single-seat RWD',850,798,348,610,12500,3.60,.36,.45,'#abf142','super','Your imported C44 with a centered single-seat cockpit and race instruments.'],
   ['delivery-truck','Delivery Truck','commercial-truck','Diesel RWD',260,5900,124,980,3350,3.99,.43,.44,'#a9bbc5','commercial'],
   ['city-bus','Zedone City Bus','commercial-bus','Transit diesel RWD',305,12600,100,1500,2750,7.49,.48,.43,'#16647c','commercial'],
   ['semi','DAF XF 2013','commercial-semi','Heavy diesel RWD',550,24100,146,2790,2600,8.40,.49,.34,'#39657b','commercial'],

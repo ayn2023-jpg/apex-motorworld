@@ -4,15 +4,19 @@ import {clamp} from './data.js';
 
 export function steeringWheel(parent,origin,style,sport){
   const wheel=new THREE.Group();
-  const leather=new THREE.MeshStandardMaterial({color:style.premium?style.leather:style.base,roughness:style.premium?.57:.84});
+  const leather=new THREE.MeshPhysicalMaterial({color:style.premium?style.leather:style.base,roughness:style.premium?.57:.78,sheen:.65,sheenRoughness:.76,sheenColor:new THREE.Color(style.premium?0x666362:0x343940)});
   const alloy=new THREE.MeshStandardMaterial({color:style.starlight?0xb18c58:0x879399,metalness:.67,roughness:.32});
   const trim=new THREE.MeshStandardMaterial({color:0x2c3237,roughness:.55});
   const radius=style.radius??.155,flat=style.flat??.151;
-  const points=Array.from({length:48},(_,i)=>{
-    const a=i/48*Math.PI*2;
-    return new THREE.Vector3(Math.cos(a)*radius,Math.max(-flat,Math.sin(a)*radius),0);
+  const points=Array.from({length:72},(_,i)=>{
+    const a=i/72*Math.PI*2;
+    const x=Math.cos(a),y=Math.sin(a);
+    if(style.formula)return new THREE.Vector3(Math.sign(x)*Math.abs(x)**.52*radius,Math.sign(y)*Math.abs(y)**.53*.081,0);
+    const floor=-flat,k=.022;
+    const curve=(y*radius+floor+Math.sqrt((y*radius-floor)**2+k*k))*.5;
+    return new THREE.Vector3(x*radius,curve,0);
   });
-  const rim=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points,true),72,style.premium?.019:.017,10,true),leather);
+  const rim=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points,true),120,style.premium?.020:.016,16,true),leather);
   wheel.add(rim);
   function panel(x,y,width,height,depth,angle,material,z=0){
     const m=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);
@@ -27,7 +31,7 @@ export function steeringWheel(parent,origin,style,sport){
     for(const side of [-1,1])panel(side*.060,-.060,.035,.11,.022,-side*.56,alloy);
   }else if(style.spokes!==2)panel(0,-.071,.043,.109,.021,0,alloy);
   if(flat<.13)panel(0,radius-.002,.014,.025,.010,0,alloy,-.015);
-  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.057,.074,.034,flat<.13?7:24).rotateX(Math.PI/2).rotateZ(Math.PI/6),trim);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.057,.074,.034,56).rotateX(Math.PI/2).rotateZ(Math.PI/6),trim);
   hub.position.z=-.01;wheel.add(hub);
   const canvas=document.createElement('canvas');canvas.width=256;canvas.height=96;
   const c=canvas.getContext('2d');c.fillStyle='#202429';c.fillRect(0,0,256,96);
@@ -38,8 +42,8 @@ export function steeringWheel(parent,origin,style,sport){
   plate.position.z=-.028;plate.rotation.y=Math.PI;wheel.add(plate);
   const stitch=new THREE.MeshBasicMaterial({color:style.accent});
   const mark=new THREE.BoxGeometry(.004,.006,.002);
-  for(let i=0;i<36;i++){
-    const a=i/36*Math.PI*2,m=new THREE.Mesh(mark,stitch);
+  for(let i=0;i<(style.formula?0:48);i++){
+    const a=i/48*Math.PI*2,m=new THREE.Mesh(mark,stitch);
     m.position.set(Math.cos(a)*(radius-.012),Math.max(-flat+.006,Math.sin(a)*(radius-.012)),-.012);
     m.rotation.z=a;wheel.add(m);
   }
