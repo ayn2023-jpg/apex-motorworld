@@ -4,8 +4,8 @@ import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from './vendor/meshopt_decoder.module.js';
 import {wheelContactRig} from './wheel-contact.js?v=28';
 import {makeBodyDamage} from './body-damage.js?v=28';
-import {buildConsole,cabinStyle} from './cabin.js?v=27';
-import {steeringWheel} from './vehicle-cockpits.js';
+import {buildConsole,cabinStyle} from './cabin.js?v=31';
+import {steeringWheel} from './vehicle-cockpits.js?v=31';
 import {glassWeather} from './windscreen.js?v=29';
 import {makeMirrors} from './mirrors.js?v=29';
 import {normalizeTune,tuneOptions} from './tuning.js?v=29';
@@ -66,8 +66,9 @@ function wheelParts(body,lookup,groups) {
 const textStyle={ink:'#09131c',accent:'#9ee2d9'};
 function makeCluster(position,parent,compact=false){
   const canvas=document.createElement('canvas');
-  canvas.width=808;canvas.height=270;
-  const ctx=canvas.getContext('2d'),texture=new THREE.CanvasTexture(canvas);
+  canvas.width=1616;canvas.height=540;
+  const ctx=canvas.getContext('2d');ctx.scale(2,2);
+  const texture=new THREE.CanvasTexture(canvas);
   texture.colorSpace=THREE.SRGBColorSpace;
   const screen=new THREE.Mesh(new THREE.PlaneGeometry(compact?.129:.297,compact?.043:.099),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));
   screen.position.copy(position);screen.rotation.set(-.11,Math.PI,0);parent.add(screen);
@@ -84,6 +85,11 @@ function makeCluster(position,parent,compact=false){
     ctx.font='600 40px system-ui';ctx.fillText((state.fuelAmount??0).toFixed(0)+' '+(state.fuelUnit??'gal'),535,153);
     ctx.font='600 29px system-ui';ctx.fillStyle=textStyle.accent;
     ctx.fillText(state.driverAssist?.aeb==='Braking'?'EMERGENCY BRAKE':state.driverAssist?.lane==='Holding'?'LANE ASSIST ACTIVE':'',45,248);
+    ctx.fillStyle='#82ffc2';ctx.font='750 34px system-ui';
+    if(state.signalOn&&(state.signal===-1||state.signal===2))ctx.fillText('◀',55,78);
+    if(state.signalOn&&(state.signal===1||state.signal===2))ctx.fillText('▶',717,78);
+    ctx.fillStyle='#ffc87b';ctx.font='700 24px system-ui';
+    ctx.fillText(state.absActive?'ABS':state.systems?.powertrain>.3?'ENGINE':state.fuel<.13?'LOW FUEL':state.snow>.12?'WINTER':'',541,239);
     texture.needsUpdate=true;
   }
   return {draw,screen};

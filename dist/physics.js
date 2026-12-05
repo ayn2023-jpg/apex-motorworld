@@ -30,7 +30,7 @@ export function createVehicle(car,course,traffic=null) {
     const next=clamp(state.gear+delta,1,car.gears.length);
     if (next!==state.gear) { state.gear=next; state.shift=.18; }
   }
-  function update(dt,input,wet,manual,assist,autoRepair=true,absEnabled=true) {
+  function update(dt,input,wet,manual,assist,autoRepair=true,absEnabled=true,snow=0) {
     const s=state,p=s.road;
     s.absActive=false;
     const speed=Math.abs(s.v);
@@ -109,7 +109,7 @@ export function createVehicle(car,course,traffic=null) {
     const rainTyres=car.tune?.tyres==='wet';
     const aquaplaning=Math.max(0,speed-16)*wet**2*(rainTyres?.0013:.0041);
     const surfaceGrip=offroad?(open?loose:.66):p.surface==='sidewalk'?.84:1;
-    const mu=car.grip*surfaceGrip*(1-wet*(car.gripWet??.19))*clamp(1-aquaplaning,.64,1)*mix(1,.26,clamp(depth*.62,0,1));
+    const mu=car.grip*surfaceGrip*mix(1,car.gripSnow??.46,snow)*(1-wet*(car.gripWet??.19))*clamp(1-aquaplaning,.64,1)*mix(1,.26,clamp(depth*.62,0,1));
     const downforce=speed*speed*(car.profile==='super'?.83:car.profile==='touring'?.5:.36);
     const weight=car.mass*gravity+downforce;
     const transfer=car.mass*s.load*.48/car.wheelbase;

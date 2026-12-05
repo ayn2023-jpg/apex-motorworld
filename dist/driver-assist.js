@@ -29,6 +29,7 @@ export function driverAssistance(settings){
     const dt=clamp(now-lastTime,0,.12);lastTime=now;
     const speed=Math.max(0,state.v),lane=scan?.lane;
     const onRoad=roadSurface(state.surface);
+    const winterGrip=1-(state.snow??0)*(1-(state.snowGrip??.46));
     const usable=!locked&&!state.parked&&!state.road?.waterDepth&&state.gear>=1;
     let {steer,throttle,brake,hand}=input;
     status.event='';
@@ -68,12 +69,12 @@ export function driverAssistance(settings){
     status.target=target;
     if(!target&&!routeActive||throttle>.16)speedTrim=0;
     if((cruiseSpeed||routeActive)&&throttle<.16){
-      const curve=lane?.curveSpeed??Infinity;
+      const curve=(lane?.curveSpeed??Infinity)*Math.sqrt(winterGrip);
       const limit=!routeActive&&lane&&!lane.highway?Math.max(8,lane.limit*1.22):Infinity;
       const fallback=scan&&!lane&&!routeActive?Math.min(target,Math.max(0,speed-.8)):Infinity;
-      const following=lead?Math.max(0,Math.min(lead.speed+Math.sqrt(Math.max(0,lead.gap-(lead.signal?1.6:3.8))*5.0),
-        lead.speed+(lead.gap-(lead.signal?1.7:4.3)-speed*(lead.signal?.45:1.02))*.63)):Infinity;
-      const destination=routeActive&&trip?Math.sqrt(Math.max(0,trip.meters-3.2)*5.0):Infinity;
+      const following=lead?Math.max(0,Math.min(lead.speed+Math.sqrt(Math.max(0,lead.gap-(lead.signal?1.6:3.8))*5.0*winterGrip),
+        lead.speed+(lead.gap-(lead.signal?1.7:4.3)-speed*(lead.signal?.45:1.02)/winterGrip)*.63)):Infinity;
+      const destination=routeActive&&trip?Math.sqrt(Math.max(0,trip.meters-3.2)*5.0*winterGrip):Infinity;
       const goal=Math.min(target,following,curve,limit,destination,fallback);
       const error=goal-speed;
       const demand=error*.18+.13+speedTrim;
@@ -84,7 +85,7 @@ export function driverAssistance(settings){
       if(goal<.55){brake=Math.max(brake,.46);throttle=0;speedTrim=0;}
     }
     const closing=lead?speed-lead.speed:0;
-    if(settings.aeb!=='off'&&usable&&lead&&closing>1.6&&lead.gap<Math.max(3,closing*1.08,closing**2/13.5)&&speed>2.8){
+    if(settings.aeb!=='off'&&usable&&lead&&closing>1.6&&lead.gap<Math.max(3,closing*1.08,closing**2/(13.5*winterGrip))&&speed>2.8){
       brakeHold=now+.31;
     }
     if(brakeHold>now&&settings.aeb!=='off'&&usable){

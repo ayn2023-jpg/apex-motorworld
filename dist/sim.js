@@ -1,18 +1,19 @@
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
-import { loadVehicleVisual } from './cars.js?v=29';
-import { createHelm } from './vehicle-cockpits.js';
-import { makeLandscape, makeEnvironment } from './landscape.js?v=27';
-import { makeCityLandscape,waterLevel } from './manhattan.js?v=28';
+import { loadVehicleVisual } from './cars.js?v=31';
+import { createHelm } from './vehicle-cockpits.js?v=31';
+import { makeWinter } from './winter.js';
+import { makeLandscape, makeEnvironment } from './landscape.js?v=31';
+import { makeCityLandscape,waterLevel } from './manhattan.js?v=31';
 import {boats,marinas,createBoat,boatVisual,replaceBoatModel,waterWave} from './boats.js?v=30';
-import { createVehicle } from './physics.js?v=30';
+import { createVehicle } from './physics.js?v=31';
 import { createPlaneFlight } from './flight.js?v=29';
 import { fleet } from './fleet.js';
-import { loadTrafficModels, makeTraffic } from './traffic.js?v=30';
+import { loadTrafficModels, makeTraffic } from './traffic.js?v=31';
 import { makeVehicleEffects } from './vehicle-effects.js?v=28';
 import { keepChaseClear, lookAround, mouseFlightAxis, orbitCamera } from './camera-rig.js';
 
-import { driverAssistance } from './driver-assist.js?v=30';
+import { driverAssistance } from './driver-assist.js?v=31';
 
 const HANDLED=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','KeyR','KeyQ','KeyE','KeyH','KeyV','KeyM','KeyF','KeyB','KeyZ','KeyX','KeyK','KeyJ','KeyP','KeyL','KeyI','KeyU','KeyO','Comma','Period','KeyG','KeyT','KeyY','KeyN','Home']);
 const PHYSICS_STEP=1/120;
@@ -233,6 +234,7 @@ function makeTyreParticles(scene,quality) {
 
 function raceWeather(mode,trackWeather,time) {
   const choice=mode==='circuit'?trackWeather:mode;
+  if (choice==='snow') return {rain:0,snow:.88,fog:.24,label:'Snow'};
   if (choice==='rain') return {rain:.88,fog:.12,label:'Rain'};
   if (choice==='fog') return {rain:.05,fog:.89,label:'Fog'};
   if (choice==='clear') return {rain:0,fog:0,label:'Clear'};
@@ -294,7 +296,7 @@ function contactShadow() {
   return new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,opacity:.78,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
 }
 
-export async function makeSession({host,course,car,audio,options,updateHud,readNavigation=()=>null,readConsole=()=>undefined,readMinimap=()=>null,requestConsole,requestPause,requestMap,requestGarage,requestBoatGarage,isDialogOpen,bestLap,lost}) {
+export async function makeSession({host,course,car,audio,options,updateHud,readNavigation=()=>null,readConsole=()=>undefined,readMinimap=()=>null,requestConsole,consoleControl,requestPause,requestMap,requestGarage,requestBoatGarage,isDialogOpen,bestLap,lost}) {
   const drawHud=updateHud;
   const quality=qualityLevels[options.quality];
   const [visual,trafficModels]=await Promise.all([
@@ -315,11 +317,16 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   scene.add(visual.root,contact);
   let world;
   try {
-    world=open?await makeCityLandscape(scene,renderer,course,quality,options):makeLandscape(scene,renderer,course,quality);
+    world=open?await makeCityLandscape(scene,renderer,course,quality,options):makeLandscape(scene,renderer,course,quality,options);
   } catch(error) {
     disposeScene(scene);renderer.dispose();renderer.forceContextLoss();canvas.remove();
     throw error;
   }
+  const winter=makeWinter(scene,quality,course.data?.getHeight??world.surfaceHeight,(x,z)=>{
+    if(open){const type=course.data.getCell(x,z);return type>0&&type<8&&type!==5&&!course.data.waterDepth?.(x,z);}
+    return true;
+  });
+  world.setSnow(winter.amount);
   const rain=rainEffect(scene,quality.rain);
   const tyreParticles=makeTyreParticles(scene,quality);
   const effects=makeVehicleEffects(scene,quality,visual.size.length);
@@ -401,13 +408,15 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function pointerDown(e) {
     if(paused||isDialogOpen())return;
-    if(e.button===0&&!flight&&!boat&&cameraMode===1&&visual.consoleSurfaces?.length){
+    const screens=flight?(flightCamera===1&&flightDeck.consoleSurfaces):boat?(boatCabin&&boatDeck.consoleSurfaces):cameraMode===1&&visual.consoleSurfaces;
+    if(e.button===0&&screens?.length){
       const rect=canvas.getBoundingClientRect();
       screenPointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
       screenRay.setFromCamera(screenPointer,camera);
-      if(screenRay.intersectObjects(visual.consoleSurfaces,false).some(({object,face})=>
-        (Array.isArray(object.material)?object.material[face.materialIndex]:object.material)?.userData.console)){
-        requestConsole?.();return;
+      for(const {object,face,uv} of screenRay.intersectObjects(screens,false)){
+        const mat=Array.isArray(object.material)?object.material[face.materialIndex]:object.material;
+        if(!mat?.userData.console)continue;
+        consoleControl?.(mat.userData.control?.(uv)??'open');return;
       }
     }
     if(e.button===2||(!flight&&e.button===0)){
@@ -439,7 +448,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     camera.updateProjectionMatrix();
   }
   function resetCar() {
-    recenter();disarmMouse();
+    recenter();disarmMouse();winter.breakTrail();
     if(flight){flight.reset();keys.clear();effects.reset();message('Aircraft reset on '+flight.runway.name.split('/')[0]);return;}
     const s=open?undefined:state.road.s;
     vehicle.reset(s);
@@ -706,11 +715,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(flightCamera!==1)keepChaseClear(camera.position,anchor,cameraFloor,cameraWall,1.2,4);
     camera.lookAt(focus);
     setCameraLens(63,flightCamera===1?.16:3.2,Math.max(52000,66000*range));
-    if(flightCamera===1)flightDeck.update(camera,p,gameTime,audio);
+    if(flightCamera===1)flightDeck.update(camera,p,gameTime,audio,readConsole(),readMinimap());
     world.update(camera,position,gameTime,weather.rain,weather.fog,p,flightTime);
     rain(camera.position,dt,weather.rain,p.v);
     effects.update(position,p,dt,{wet:world.wetness??weather.rain,electric:true,aircraft:true});
-    traffic?.render(p);
+    traffic?.render(p,world.night);
   }
   function setBoatVisual(dt,weather){
     const b=boat.state,fx=Math.sin(b.yaw),fz=Math.cos(b.yaw);
@@ -736,10 +745,10 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(cameraFresh||boatCabin||drag){camera.position.copy(eye);focus.copy(target);cameraFresh=false;}
     else{camera.position.lerp(eye,1-Math.exp(-7*dt));focus.lerp(target,1-Math.exp(-8*dt));}
     camera.lookAt(focus);setCameraLens(boatCabin?65:59,.12,13500);
-    if(boatCabin)boatDeck.update(camera,b,gameTime,audio);
+    if(boatCabin)boatDeck.update(camera,b,gameTime,audio,readConsole(),readMinimap());
     world.update(camera,position,gameTime,weather.rain,weather.fog,b,flightTime);
     rain(camera.position,dt,weather.rain,b.v);
-    traffic?.render(b);
+    traffic?.render(b,world.night);
   }
   function setVisual(dt,weather) {
     if(flightDeck)flightDeck.cockpit.visible=false;
@@ -770,6 +779,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     visual.body.rotation.set(state.pitch,0,state.roll);
     const lightsOn=state.flood<.94&&(lampsForced??(world.night||weather.fog>.32||weather.rain>.4));
     lamps.update(position,visual.root.rotation,state,lightsOn,highBeam);
+    state.headlights=lightsOn;
     const wipers=wiperMode===0?(weather.rain>.64?2:weather.rain>.15?1:0):wiperMode-1;
     visual.update(state,cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
     const speed=Math.abs(state.v);
@@ -799,13 +809,14 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }
     if(cameraMode===0)keepChaseClear(camera.position,anchor,cameraFloor,cameraWall);
     camera.lookAt(focus);
-    const fov=(cameraMode===0?54:cameraMode===1?67:60)+speed*.10;
+    const cockpitFov=Math.max(67,Math.min(89,2*Math.atan(Math.tan(.72)/Math.max(camera.aspect,.76))*180/Math.PI));
+    const fov=(cameraMode===0?54:cameraMode===1?cockpitFov:60)+speed*.10;
     setCameraLens(fov,cameraMode===0?.14:.055,open?16000*(viewDistances[options.viewDistance]??1):2390);
     world.update(camera,position,gameTime,weather.rain,weather.fog,state,flightTime,fps);
     rain(camera.position,dt,weather.rain,speed);
     tyreParticles.update(position,state,dt,world.wetness??weather.rain);
     effects.update(position,state,dt,{wet:world.wetness??weather.rain,electric:car.profile==='electric'});
-    traffic?.render(state);
+    traffic?.render(state,world.night);
   }
   function scheduleFrame(start=performance.now()) {
     frame=requestAnimationFrame(now=>{
@@ -833,6 +844,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     gameTime+=dt;
     if(!paused)flightTime+=Math.min(measured,1.5);
     const weather=raceWeather(options.weather,course.spec.weather,gameTime);
+    state.snow=winter.amount.value;state.snowGrip=car.gripSnow??.46;
     if(dt>0&&open){
       const targetState=flight?.state??boat?.state??state;
       const airResponse=world.airports?.updateResponse(targetState,gameTime,options.pursuit==='six'&&wantedHeat>5);
@@ -857,7 +869,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(dt>0&&traffic){
       if(traffic.crossedRed(state,gameTime,!!flight||!!boat))addHeat(1);
       if(gameTime-lastOffense>24&&!traffic.inSight(state))wantedHeat=Math.max(0,wantedHeat-dt*.16);
-      traffic.update(dt,flight?{...flight.state,airborne:true}:boat?{...boat.state,airborne:true}:state,gameTime,Math.ceil(wantedHeat),world.wetness??weather.rain);
+      traffic.update(dt,flight?{...flight.state,airborne:true}:boat?{...boat.state,airborne:true}:state,gameTime,Math.ceil(wantedHeat),Math.max(world.wetness??weather.rain,winter.amount.value*.70));
     }
     if(dt>0){
       if(cruisePressed!==null&&keys.has('KeyN')&&performance.now()-cruisePressed>=3000){
@@ -895,7 +907,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
           accumulator-=PHYSICS_STEP;continue;
         }
         const gripWet=world.wetness===undefined?weather.rain:clamp(world.wetness*.82+weather.rain*.18,0,1);
-        vehicle.update(PHYSICS_STEP,input,gripWet,manual,assist,options.repair!=='off'&&!trial,options.abs!=='off');
+        vehicle.update(PHYSICS_STEP,input,gripWet,manual,assist,options.repair!=='off'&&!trial,options.abs!=='off',winter.amount.value);
         if(state.submergedFor>6.2){
           vehicle.recover();cameraFresh=true;wasInWater=false;signal=0;signalYaw=null;
           driver.clear();radar=null;nextScan=0;keys.clear();padNeutralRequired=true;effects.reset();message('Recovered to dry ground',2.8);
@@ -925,6 +937,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(!paused||!viewportWidth) {
       resize();
       setVisual(dt,weather);
+      winter.update(camera.position,dt,weather,flight||boat?null:state);
       const jet=world.airports?.sound(position)??0;
       if(flight){
         const p=flight.state;

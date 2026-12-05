@@ -1,3 +1,4 @@
+import {cycleLight} from './winter.js';
 import {orientRoadSpawn} from './road-navigation.js?v=30';
 import * as THREE from './vendor/three.module.js';
 import { clamp, manhattan, mix, random, viewDistances } from './data.js?v=16';
@@ -13,7 +14,7 @@ import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
 import { cityServices, makeBridgeProps } from './urban.js?v=16';
 import { makeDebris } from './debris.js';
 import { makeAirports } from './airports.js?v=25';
-import { loadAerialTexture, makeAerialTerrain } from './aerial.js?v=28';
+import { loadAerialTexture, makeAerialTerrain } from './aerial.js?v=31';
 import {roadGridDivisions, triangulatedSurface} from './nyc-road-surface.js?v=28';
 
 export const waterLevel=.42;
@@ -347,10 +348,10 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
   });
   mat.userData.terrainMask=mask;
   mat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{zone:{value:mask},asphalt:{value:textures.grain},walk:{value:textures.sidewalk},sod:{value:textures.grass},sand:{value:textures.sand},wetness:weather.wet,
+    Object.assign(shader.uniforms,{zone:{value:mask},asphalt:{value:textures.grain},walk:{value:textures.sidewalk},sod:{value:textures.grass},sand:{value:textures.sand},wetness:weather.wet,snowCover:weather.snow,
       zoneFrame:{value:new THREE.Vector3(originX,originZ,detail)},flightView,waterClock:weather.clock,
       aerialAtlas:{value:aerial??textures.grain},
-      aerialTint:{value:new THREE.Color(weather.night.value>.5?0x5a6579:0xffffff)},
+      aerialDark:weather.night,
       aerialBounds:{value:new THREE.Vector4(data.meta.minX,data.meta.minZ,data.meta.width,data.meta.depth)}});
     shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+terrainVertex+'\nuniform vec3 zoneFrame;')
       .replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -359,10 +360,11 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
       `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+terrainFragment+`
       uniform float flightView;
+      uniform float snowCover;
       uniform float waterClock;
       uniform sampler2D aerialAtlas;
       uniform vec4 aerialBounds;
-      uniform vec3 aerialTint;
+      uniform float aerialDark;
     `)
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec4 zones=texture2D(zone,vMapMask);
@@ -392,12 +394,15 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
         float river=1.-smoothstep(.034,.20,abs(zones.a-.51));
         float current=sin(groundUV.x*.48+groundUV.y*.36+waterClock*1.4)*sin(groundUV.y*.71-waterClock*.91);
         bed=mix(bed,vec3(.028,.108,.134)*(1.+current*.19),river);
-        diffuseColor.rgb*=bed;
+        float drift=.53+.13*sin(dot(groundUV,vec2(.43,.12))+.8*sin(groundUV.y*.34))*sin(groundUV.y*.52)+.10*sin(dot(groundUV,vec2(-.16,.70)))+.15*(aggregate-.43);
+        float ice=smoothstep(0.,.54,snowCover*(.32+drift)+snowCover*zones.g*.34)*(1.-river);
+        vec3 powder=vec3(.76,.85,.94)*(.89+.19*aggregate);
+        diffuseColor.rgb*=mix(bed,powder,ice);
         vec2 atlasUV=(vStreet.xz-aerialBounds.xy)/aerialBounds.zw;
         vec4 photo=texture2D(aerialAtlas,vec2(atlasUV.x,1.-atlasUV.y));
         float aerialBlend=max(smoothstep(105.,455.,length(cameraPosition.xz-vStreet.xz)),
           smoothstep(21.,89.,cameraPosition.y-vStreet.y));
-        float photoMix=${aerial?'1.':'0.'}*smoothstep(.32,.73,photo.a)*flightView*aerialBlend;
+        float photoMix=${aerial?'1.':'0.'}*smoothstep(.32,.73,photo.a)*flightView*aerialBlend*(1.-ice*.98);
         diffuseColor.rgb=mix(diffuseColor.rgb,photo.rgb*(.84-wetness*.22),photoMix);
       `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         roughnessFactor=mix(mix(.93,.83-wetness*.16,zones.r),.93,photoMix);
@@ -405,7 +410,7 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
         material.clearcoat=(.035+wetness*.06)*zones.r*(1.-photoMix*.98);
         material.clearcoatRoughness=.49;
       `).replace('#include <opaque_fragment>',`
-        outgoingLight=mix(outgoingLight,photo.rgb*aerialTint*(1.-wetness*.28),photoMix);
+        outgoingLight=mix(outgoingLight,photo.rgb*mix(vec3(1.),vec3(.14,.19,.27),aerialDark)*(1.-wetness*.28),photoMix);
         #include <opaque_fragment>
       `);
   };
@@ -438,6 +443,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
   wall.onBeforeCompile=shader=>{
     shader.uniforms.nightAmount=environment.night;
     shader.uniforms.wetness=environment.wet;
+    shader.uniforms.roofSnow=environment.snow;
     shader.uniforms.bricks={value:textures.masonry};
     shader.uniforms.curtainWall={value:textures.curtainWall};
     shader.uniforms.surveyRoof={value:aerial??textures.curtainWall};
@@ -548,6 +554,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       vec2 roofUV=(p.xz-roofFrame.xy)/roofFrame.zw;
       vec4 realRoof=texture2D(surveyRoof,vec2(roofUV.x,1.-roofUV.y));
       roof=mix(roof,realRoof.rgb,${aerial?'1.':'0.'}*realRoof.a*.83*(1.-vertical));
+      roof=mix(roof,vec3(.71,.79,.85),smoothstep(.08,.80,roofSnow)*(1.-.11*grain));
       diffuseColor.rgb*=mix(roof,mix(masonry,glassCol,useGlass),vertical);
       float lamp=max(step(.76,facadeRandom(floor(cell)+vec2(seed*26.,46.))),stores*.55)*(.71+.25*darkGlass);
       vec3 lampColor=mix(vec3(1.,.56,.23),vec3(.68,.83,1.),step(.60,darkGlass));
@@ -556,7 +563,8 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
     `).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
       metalnessFactor=mix(.05,mix(.47,.72,curtain),useGlass);
     `).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-      totalEmissiveRadiance+=nightAmount*lamp*useGlass*mix(vec3(.88,.77,.61),lampColor,.18)*.15*(1.-curtain*.33);
+      float pane=max(glass,curtain*vertical*(1.-max(mullion,spandrel))*step(.22,f.y));
+      totalEmissiveRadiance+=nightAmount*lamp*pane*mix(vec3(1.,.82,.62),lampColor,.39)*1.33;
     `);
   };
   return wall;
@@ -835,7 +843,7 @@ function makeSkyline(scene,data,quality,environment) {
   };
   const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),shell,capacity);
   let illumination;
-  if(environment.night.value>0){
+  if(environment.night.value>0||environment.cycling){
     const positions=[],brightness=[];
     for(const bucket of buckets.values()){
       const cells=new Set();
@@ -852,13 +860,13 @@ function makeSkyline(scene,data,quality,environment) {
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
     geometry.setAttribute('brightness',new THREE.Float32BufferAttribute(brightness,1));
-    const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-      vertexShader:`attribute float brightness; varying float light;
+    const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{cityNight:environment.night},
+      vertexShader:`uniform float cityNight; attribute float brightness; varying float light;
         void main(){
           vec4 view=modelViewMatrix*vec4(position,1.);
           gl_Position=projectionMatrix*view;
           gl_PointSize=clamp(2.8*pow(10000./max(2000.,-view.z),.26),1.6,4.);
-          light=brightness*smoothstep(80.,420.,-view.z);
+          light=cityNight*brightness*smoothstep(80.,420.,-view.z);
         }`,
       fragmentShader:`varying float light;
         void main(){
@@ -1077,6 +1085,7 @@ function makeRiver(mood,env,data) {
       uniform float clock;
       uniform vec3 horizon;
       uniform float wetness;
+      uniform float roofSnow;
       uniform float nightAmount;
       uniform sampler2D shoreMap;
       uniform vec4 shoreFrame;
@@ -1254,19 +1263,24 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   const day=options.daylight==='day';
   const mood=night?{sky:[0x101e39,0x456580,0xb4d3f5],sun:[.34,.40,-.75]}:day?
     {sky:[0x457fae,0xb0c8d7,0xffebcb],sun:[-.55,.68,.48]}:{sky:[0x48698c,0xb9a9a0,0xffc798],sun:[-.64,.37,.62]};
-  const environment={wet:{value:0},night:{value:night?1:0},clock:{value:0}};
+  const cycling=options.daylight==='cycle';
+  const environment={wet:{value:0},snow:{value:0},night:{value:night?1:0},clock:{value:0},cycling};
   const aerial=data.aerial?await loadAerialTexture(data.aerial,renderer).catch(error=>{
     console.warn('Could not load the New York aerial image',error);
     return null;
   }):null;
   const overview=data.overview?await loadAerialTexture(data.overview,renderer).catch(()=>null):null;
   const flightView={value:0};
+  let snowSource=null;
   const reflections=makeEnvironment(renderer,mood.sky,night);
   scene.environment=reflections.texture;
   const baseFog=new THREE.Color(mood.sky[1]),wetFog=new THREE.Color(night?0x334c60:0x8c999f),denseFog=new THREE.Color(night?0x64717c:0xb1bbc2);
   scene.background=baseFog.clone();
   scene.fog=new THREE.Fog(baseFog,40,2450);
   const {sky,uni}=makeSky(mood,quality,night,14300);
+  const dayHorizon=new THREE.Color(0xb0c8d7),duskHorizon=new THREE.Color(0xc28570),nightHorizon=new THREE.Color(0x29394f);
+  const daySky=new THREE.Color(0x457fae),nightSky=new THREE.Color(0x0b142c);
+  const noonSun=new THREE.Color(0xffebcb),eveningSun=new THREE.Color(0xffa269);
   const river=makeRiver(mood,environment,data);
   river.visible=!data.readBuildings||data.edgeCoast;
   const debris=makeDebris(scene,data.getHeight);
@@ -1287,7 +1301,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     coverage.texture=new THREE.DataTexture(coverage.pixels,coverage.columns,coverage.rows,THREE.RedFormat);
     coverage.texture.needsUpdate=true;
   }
-  const distant=makeAerialTerrain(data,aerial??overview,environment.wet,night,waterLevel,coverage);
+  const distant=makeAerialTerrain(data,aerial??overview,environment.wet,environment.night,waterLevel,coverage,environment.snow);
   if(data.edgeCoast)distant.add(coastOverview(data,night));
   scene.add(sky,river,sun,sun.target,fill,distant);
   const textures=cityRoadTextures(renderer);
@@ -1427,16 +1441,29 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     if(flying!==lastFlightMode){lastFlightMode=flying;pumpTime=-1;}
     flightView.value=flying?1:0;
     environment.clock.value=clock;
+    environment.snow.value=snowSource?.value??0;
     sky.position.copy(camera.position);
     sky.scale.setScalar(flying?3.85:1);
     sky.visible=!surveyView;
     uni.clock.value=clock;
+    if(cycling){
+      const light=cycleLight(clock);
+      environment.night.value=1-light.day;
+      baseFog.copy(nightHorizon).lerp(dayHorizon,light.day).lerp(duskHorizon,light.twilight*.62);
+      uni.night.value=environment.night.value;
+      uni.sunDir.value.set(Math.cos(light.angle),Math.max(.06,Math.sin(light.angle)),.36).normalize();
+      sunlight.copy(uni.sunDir.value).multiplyScalar(490);
+      sun.color.copy(noonSun).lerp(eveningSun,light.twilight);
+      uni.lightColor.value.copy(sun.color);
+    }
     uni.storm.value=clamp(rain*.95+fog*.44,0,1);
     const lowFog=clamp(fog*1.10,0,1);
     const airFog=lowFog*(1-THREE.MathUtils.smoothstep(camera.position.y,160,970));
     uni.mist.value=airFog;
     uni.horizon.value.copy(baseFog).lerp(wetFog,rain*.78).lerp(denseFog,airFog*.91);
-    uni.zenith.value.set(mood.sky[0]).lerp(wetFog,rain*.45).lerp(denseFog,airFog*.46);
+    if(cycling)uni.zenith.value.copy(nightSky).lerp(daySky,1-environment.night.value);
+    else uni.zenith.value.set(mood.sky[0]);
+    uni.zenith.value.lerp(wetFog,rain*.45).lerp(denseFog,airFog*.46);
     scene.background.copy(surveyView?wetFog:uni.horizon.value);
     const haze=clamp(rain*.55+airFog*.94,0,1);
     scene.fog.near=mix(flying?mix(4500,680,haze):mix(210,12,haze),8,airFog);
@@ -1446,8 +1473,10 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     scene.fog.far=mix(scene.fog.far,flying?560:240,airFog**.72);
     if(surveyView){scene.fog.near=camera.position.y*.96;scene.fog.far=camera.far*1.46;}
     scene.fog.color.copy(uni.horizon.value);
-    sun.intensity=(night?.80:day?3.25:2.77)*(1-rain*.69-fog*.23);
-    fill.intensity=(night?.76:1.27)*(1-rain*.29);
+    const darkness=environment.night.value;
+    sun.intensity=mix(day||cycling?3.25:2.77,.49,darkness)*(1-rain*.69-fog*.23);
+    fill.intensity=mix(1.27,.60,darkness)*(1-rain*.29);
+    structures.light.emissiveIntensity=mix(.05,1.55,darkness);
     sun.target.position.copy(carPosition);
     sun.position.copy(carPosition).add(sunlight);
     river.update(camera.position,carPosition,clock,uni.horizon.value,vehicle,scene.fog.far);
@@ -1544,6 +1573,6 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     if(!neighbors[0]?.group)throw new Error('Could not load the requested district');
     pumpTime=-1;
   }
-  return {update,dispose,prepare,night,services,airports,get wetness(){return environment.wet.value;},
+  return {update,dispose,prepare,services,airports,setSnow(amount){snowSource=amount;},get night(){return environment.night.value>.48;},get wetness(){return environment.wet.value;},
     get missing(){return failedTiles;},get loaded(){return resident.size;}};
 }

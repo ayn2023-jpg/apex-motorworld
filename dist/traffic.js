@@ -41,8 +41,51 @@ export function loadTrafficModels() {
   return modelsPromise;
 }
 
+const roadAxles={
+  'sport-sedan':[.356,.825,-1.36,1.50],
+  'executive-sedan':[.362,.820,-1.36,1.62],
+  'luxury-suv':[.393,.885,-1.45,1.52],
+  'hot-hatchback':[.340,.793,-1.30,1.31],
+  'muscle-coupe':[.365,.842,-1.36,1.50],
+  'electric-fastback':[.360,.824,-1.39,1.53],
+  'boxy-off-roader':[.414,.808,-1.39,1.48],
+  'grand-tourer':[.366,.823,-1.33,1.51],
+};
+
+function setWheelAttributes(geometry,asset,capacity){
+  const hubs=new Float32Array(asset.position.length/3*4);
+  const layout=roadAxles[asset.name];
+  if(layout){
+    const [radius,track,rear,front]=layout;
+    for(let i=0,j=0;i<asset.position.length;i+=3,j+=4){
+      const x=asset.position[i],y=asset.position[i+1],z=asset.position[i+2];
+      const axle=z>0?front:rear;
+      if(Math.abs(Math.abs(x)-track)>.193||Math.hypot(y-radius,z-axle)>radius+.023)continue;
+      hubs.set([Math.sign(x)*track,radius,axle,axle>0?1:-1],j);
+    }
+  }
+  geometry.setAttribute('wheelHub',new THREE.BufferAttribute(hubs,4));
+  geometry.setAttribute('wheelMotion',new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2).setUsage(THREE.DynamicDrawUsage));
+}
+
 function drawPool(scene,capacity,night,assets) {
   const paint=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.34,roughness:.47,envMapIntensity:.96});
+  paint.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
+      attribute vec4 wheelHub;
+      attribute vec2 wheelMotion;
+      vec3 turnWheel(vec3 p){
+        float spin=wheelMotion.x;
+        float steer=wheelHub.w>0.?wheelMotion.y:0.;
+        vec3 spun=vec3(p.x,cos(spin)*p.y-sin(spin)*p.z,sin(spin)*p.y+cos(spin)*p.z);
+        return vec3(cos(steer)*spun.x+sin(steer)*spun.z,spun.y,-sin(steer)*spun.x+cos(steer)*spun.z);
+      }
+    `).replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+      if(abs(wheelHub.w)>.5)objectNormal=turnWheel(objectNormal);
+    `).replace('#include <begin_vertex>',`#include <begin_vertex>
+      if(abs(wheelHub.w)>.5)transformed=wheelHub.xyz+turnWheel(transformed-wheelHub.xyz);
+    `);
+  };
   const white=new THREE.MeshStandardMaterial({color:0xb4bec9,emissive:0xdcecff,emissiveIntensity:night?2.0:.04});
   const red=new THREE.MeshStandardMaterial({color:0x8d180e,emissive:0xe22210,emissiveIntensity:.75});
   const amber=new THREE.MeshStandardMaterial({color:0xf6a021,emissive:0xff7f0e,emissiveIntensity:1.54});
@@ -53,6 +96,7 @@ function drawPool(scene,capacity,night,assets) {
     g.setAttribute('position',new THREE.BufferAttribute(asset.position,3));
     g.setAttribute('normal',new THREE.BufferAttribute(asset.normal,3,true));
     g.setAttribute('color',new THREE.BufferAttribute(asset.color,3,true));g.setIndex(new THREE.BufferAttribute(asset.index,1));
+    setWheelAttributes(g,asset,capacity);
     const mesh=new THREE.InstancedMesh(g,paint,capacity);
     mesh.castShadow=false;mesh.receiveShadow=true;return mesh;
   });
@@ -75,7 +119,8 @@ function drawPool(scene,capacity,night,assets) {
     part.position.set(x,y,z);part.updateMatrix();
     mesh.setMatrixAt(index,matrix.multiplyMatrices(root.matrix,part.matrix));
   }
-  function render(cars,course,player,blend=1) {
+  function render(cars,course,player,blend=1,dark=night) {
+    white.emissiveIntensity=dark?2.0:.04;
     for(const mesh of instances)mesh.count=0;
     for(const npc of cars){
       if(Math.hypot(npc.x-player.x,npc.z-player.z)>390)continue;
@@ -89,6 +134,9 @@ function drawPool(scene,capacity,night,assets) {
       root.rotation.set(-Math.atan2(slope,2.8),yaw,npc.lean??0,'YXZ');
       root.updateMatrix();
       shell.setMatrixAt(shell.count,root.matrix);
+      const radius=roadAxles[asset.name]?.[0]??.36;
+      const turn=clamp(wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*24/Math.max(2,npc.speed),-.48,.48);
+      shell.geometry.attributes.wheelMotion.setXY(shell.count,((npc.wheelMeters??0)-(1-blend)*(npc.stepMeters??0))/radius,turn);
       const scale=1-npc.damage*.24;
       shell.setColorAt(shell.count++,npc.police?tint.setRGB(.56,.69,.85):tint.setRGB(scale*(1+.14*npc.tint),scale,scale*(1-.18*npc.tint)));
       if(npc.police){
@@ -107,6 +155,7 @@ function drawPool(scene,capacity,night,assets) {
       }
     }
     for(const mesh of instances){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+    for(const shell of shells)if(shell.count)shell.geometry.attributes.wheelMotion.needsUpdate=true;
   }
   return render;
 }
@@ -709,6 +758,10 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         n.lightPhase=Math.floor(time*7+n.id)%2;
         n.oldX=n.x;n.oldZ=n.z;n.oldYaw=n.yaw;
         if(Math.hypot(n.x-player.x,n.z-player.z)>510||n.retired!==undefined&&time-n.retired>8||!drive(n,interval,player,time)||airside(n.x,n.z))npcs.splice(i,1);
+        else{
+          n.stepMeters=Math.hypot(n.x-n.oldX,n.z-n.oldZ);
+          n.wheelMeters=(n.wheelMeters??0)+n.stepMeters;
+        }
       }
       acc-=interval;
     }
@@ -865,6 +918,6 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};
     return {lead,left,right,lane};
   }
-  return {update,crossedRed,inSight,scan,render(player){renderPool(npcs,course,player,Math.min(1,acc/interval));renderSignals(player,clock);},contact,
+  return {update,crossedRed,inSight,scan,render(player,dark){renderPool(npcs,course,player,Math.min(1,acc/interval),dark);renderSignals(player,clock);},contact,
     reset(){npcs.length=0;ready=false;acc=0;refresh=.4;previousPosition=null;lastLane=null;lastRed=dispatchTime=-Infinity;pursuitCosts.clear();},get count(){return npcs.length;}};
 }

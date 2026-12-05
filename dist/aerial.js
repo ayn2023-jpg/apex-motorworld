@@ -7,14 +7,16 @@ export async function loadAerialTexture(url,renderer) {
   return map;
 }
 
-export function makeAerialTerrain(data,map,wetness,night,waterLevel,coverage=null) {
+export function makeAerialTerrain(data,map,wetness,night,waterLevel,coverage=null,snow={value:0}) {
   const {minX,minZ,width,depth}=data.meta;
   const terrain=new THREE.Group();
   if(!map)return terrain;
-  const material=new THREE.MeshBasicMaterial({map,alphaTest:.42,color:night?0x5a6579:0xffffff,
+  const material=new THREE.MeshBasicMaterial({map,alphaTest:.42,color:0xffffff,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-3});
   material.onBeforeCompile=shader=>{
     shader.uniforms.aerialWetness=wetness;
+    shader.uniforms.aerialNight=typeof night==='boolean'?{value:Number(night)}:night;
+    shader.uniforms.aerialSnow=snow;
     if(coverage){
       shader.uniforms.aerialCover={value:coverage.texture};
       shader.uniforms.aerialGrid={value:new THREE.Vector2(coverage.columns,coverage.rows)};
@@ -29,7 +31,7 @@ export function makeAerialTerrain(data,map,wetness,night,waterLevel,coverage=nul
     }
     shader.uniforms.beachOffset={value:new THREE.Vector2(12/width,12/depth)};
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nuniform float aerialWetness;\nuniform vec2 beachOffset;')
+      .replace('#include <common>','#include <common>\nuniform float aerialWetness;\nuniform float aerialNight;\nuniform float aerialSnow;\nuniform vec2 beachOffset;')
       .replace('#include <color_fragment>',`#include <color_fragment>
         float inland=min(min(texture2D(map,vMapUv+vec2(beachOffset.x,0.)).a,
           texture2D(map,vMapUv-vec2(beachOffset.x,0.)).a),
@@ -37,7 +39,8 @@ export function makeAerialTerrain(data,map,wetness,night,waterLevel,coverage=nul
           texture2D(map,vMapUv-vec2(0.,beachOffset.y)).a));
         float beach=(1.-smoothstep(.13,.74,inland))*smoothstep(.36,.77,diffuseColor.a);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.32,.20),beach*.52);
-        diffuseColor.rgb*=1.-aerialWetness*.28;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.61,.72,.80),(1.-beach)*smoothstep(.02,.9,aerialSnow)*.84);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.14,.19,.27),aerialNight)*(1.-aerialWetness*.28);
       `);
   };
   material.customProgramCacheKey=()=>coverage?'aerial-covered-tiles':'aerial-overview';

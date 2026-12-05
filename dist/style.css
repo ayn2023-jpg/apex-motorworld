@@ -147,6 +147,7 @@ dialog{width:min(550px,calc(100% - 32px));max-height:90vh;overflow:auto;backgrou
 #flight-speed-band{margin:-1px 0 6px;color:#c2d8e8;font-size:.70rem;font-variant-numeric:tabular-nums}
 #flight-speed-band i{display:block;height:4px;margin-bottom:3px;background:linear-gradient(90deg,#d4a34e 16%,#569d87 16% 78%,#c47765 78%);position:relative}
 #flight-speed-band i::before{content:"";position:absolute;left:var(--ias,0%);width:2px;inset-block:-2px;background:white}
+.gauges.cockpit-instruments{background:none;border:0;padding:0;width:auto}.gauges.cockpit-instruments > :not(#boat-controls):not(#autoland-controls){display:none!important}
 .gauges.flight-panel #gear{font-size:1.16rem;letter-spacing:.04em;white-space:nowrap}
 @media(max-width:600px){.flight-keys{right:154px;gap:5px 8px;font-size:.69rem}}
 

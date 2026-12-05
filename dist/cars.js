@@ -4,12 +4,12 @@ import { integrateSignals } from './model-surfaces.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { clamp } from './data.js';
 import { glassWeather } from './windscreen.js?v=17';
-import { cabinStyle, finishCabin, buildConsole } from './cabin.js?v=27';
-import { steeringWheel } from './vehicle-cockpits.js';
+import { cabinStyle, finishCabin, buildConsole } from './cabin.js?v=31';
+import { steeringWheel } from './vehicle-cockpits.js?v=31';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
 import { toMph } from './economy.js';
 import { normalizeTune, tuneOptions } from './tuning.js?v=29';
-import {importedCommercial} from './imported-vehicles.js?v=29';
+import {importedCommercial} from './imported-vehicles.js?v=31';
 
 import {makeBodyDamage} from './body-damage.js?v=28';
 import {wheelContactRig} from './wheel-contact.js?v=28';
@@ -65,12 +65,12 @@ function fitCar(scene) {
 
 function makeDisplay(style) {
   const bitmap=document.createElement('canvas');
-  [bitmap.width,bitmap.height]=hudCanvasSize.map(n=>n*2);
-  const ctx=bitmap.getContext('2d');ctx.scale(2,2);
+  [bitmap.width,bitmap.height]=hudCanvasSize.map(n=>n*2.5);
+  const ctx=bitmap.getContext('2d');ctx.scale(2.5,2.5);
   const texture=new THREE.CanvasTexture(bitmap);
   texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=8;
   const mat=new THREE.MeshBasicMaterial({map:texture,toneMapped:false});
-  const display=new THREE.Mesh(new THREE.PlaneGeometry(.304,.087),mat);
+  const display=new THREE.Mesh(new THREE.PlaneGeometry(style.face==='panoramic'?.362:.304,style.face==='single'?.113:.096),mat);
   display.rotation.y=Math.PI;
   display.rotation.x=-.12;
   let last=-1;
@@ -79,7 +79,7 @@ function makeDisplay(style) {
     last=time;
     const [w,h]=hudCanvasSize;
     const gradient=ctx.createLinearGradient(0,0,0,h);
-    gradient.addColorStop(0,'#17262f');gradient.addColorStop(1,'#0a1014');
+    gradient.addColorStop(0,style.premium?'#342b3b':'#18232c');gradient.addColorStop(1,'#0a1014');
     ctx.fillStyle=gradient;ctx.fillRect(0,0,w,h);
     const speed=Math.round(Math.hypot(state.v,state.lateral??0)*(isMph?toMph:3.6));
     const rpm=clamp(state.rpm/redline,0,1),gear=state.parked?'P':state.gear<0?'R':String(state.gear);
@@ -97,12 +97,18 @@ function makeDisplay(style) {
       ctx.font='600 19px sans-serif';ctx.fillStyle='#bec5cd';ctx.fillText(label,x,y+43);
       ctx.font='600 39px sans-serif';ctx.fillStyle='#edf6fa';ctx.fillText(number,x,y+68);
     }
-    if(style.face==='classic'||style.face==='touring'){
+    if(style.face==='single'){
+      gauge(211,120,89,rpm,'×1000 RPM',(state.rpm/1000).toFixed(1));
+      ctx.fillStyle='#eef7ff';ctx.font='750 76px sans-serif';ctx.fillText(speed,573,116);
+      ctx.fillStyle='#a9bcc8';ctx.font='600 21px sans-serif';ctx.fillText(isMph?'MPH':'KM/H',573,176);
+    }else if(style.face==='classic'||style.face==='touring'){
       gauge(190,115,82,clamp(speed/(isMph?200:320),0,1),isMph?'MPH':'KM/H',speed);
       gauge(578,115,82,rpm,'×1000 RPM',(state.rpm/1000).toFixed(1));
     }else{
-      ctx.fillStyle='#313f47';ctx.fillRect(33,27,702,10);
-      ctx.fillStyle=ink;ctx.fillRect(33,27,702*rpm,10);
+      ctx.fillStyle='#313f47';ctx.fillRect(90,28,588,10);
+      if(style.face==='sport'){
+        for(let i=0;i<25;i++){ctx.fillStyle=i<25*rpm?ink:'#313f47';ctx.fillRect(90+24*i,28,19,11);}
+      }else{ctx.fillStyle=ink;ctx.fillRect(90,28,588*rpm,10);}
       ctx.fillStyle='#eef7ff';ctx.font='600 104px sans-serif';ctx.fillText(speed,225,122);
       ctx.fillStyle='#a9bcc8';ctx.font='600 24px sans-serif';ctx.fillText(isMph?'MPH':'KM/H',225,192);
       ctx.fillText(style.face==='digital'?'POWER':'REV / MIN',555,187);
@@ -110,6 +116,9 @@ function makeDisplay(style) {
     }
     const aids=state.driverAssist,sys=state.systems;
     const indicators=[
+      [state.fuel<.13,'LOW FUEL',384,165,'#ffc07e'],
+      [state.snow>.12,'❄',514,31,'#a7e6ff'],
+      [state.headlights,'LIGHTS',248,31,'#8dfaca'],
       [state.signalOn&&(state.signal===-1||state.signal===2),'◀',33,52,'#75f8ba'],
       [state.signalOn&&(state.signal===1||state.signal===2),'▶',735,52,'#75f8ba'],
       [aids?.left,'BSM',52,201,'#ffc07e'],[aids?.right,'BSM',716,201,'#ffc07e'],
@@ -128,6 +137,39 @@ function makeDisplay(style) {
     texture.needsUpdate=true;
   }
   return {display,draw};
+}
+
+function addCabinTrim(mount,wheel,size,style){
+  const trim=new THREE.Group();trim.visible=false;mount.add(trim);
+  const cabinLight=new THREE.PointLight(style.premium?0xffe1c1:0xd5e7ff,0,.94,2);
+  cabinLight.position.set(wheel.x*.50,Math.min(size.height-.11,wheel.y+.43),wheel.z-.31);trim.add(cabinLight);
+  const bright=new THREE.MeshBasicMaterial({color:style.accent,toneMapped:false});
+  const metal=new THREE.MeshStandardMaterial({color:style.starlight?0x9e7c5d:0x828f96,roughness:.29,metalness:.66});
+  const leather=new THREE.MeshStandardMaterial({color:style.leather,roughness:.60});
+  function piece(w,h,d,x,y,z,material){
+    const part=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);part.position.set(x,y,z);trim.add(part);return part;
+  }
+  const x=-size.width*.235,y=wheel.y+.008,z=wheel.z+.29;
+  if(style.premium){
+    piece(size.width*.31,.047,.037,x,y,z,leather);
+    piece(size.width*.32,.008,.027,x,y+.023,z-.008,metal);
+    piece(size.width*.32,.003,.004,x,y+.016,z-.026,bright);
+  }else{
+    const bezel=new THREE.Mesh(new THREE.TorusGeometry(.033,.0036,7,20),metal);
+    bezel.position.set(x,y-.01,z);trim.add(bezel);
+    for(let i=0;i<3;i++)piece(.048,.003,.009,x,y-.025+i*.011,z,metal);
+  }
+  if(style.starlight){
+    const stars=[];
+    for(let i=0;i<172;i++){
+      const u=(i*.61803398875)%1,v=(i*.41421356237)%1;
+      stars.push((u-.5)*size.width*.68,size.height-.10-Math.abs(u-.5)*.085,wheel.z+.18-v*1.48);
+    }
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(stars,3));
+    trim.add(new THREE.Points(geometry,new THREE.PointsMaterial({color:0xffe0ae,size:.004,toneMapped:false})));
+  }
+  return {trim,cabinLight};
 }
 
 function applyInstruments(screen,material,media,wheelX) {
@@ -342,7 +384,7 @@ function loadCommercialVisual(car,cockpit){
   const hood=new THREE.Vector3(0,eyeY-.18,length*.5-.28);
   let panel,media,wheel;
   if(cockpit){
-    const style={base:'#272d32',leather:'#2e393f',accent:'#9ed7cb',face:'touring'};
+    const style=cabinStyle(car);
     const dash=new THREE.MeshStandardMaterial({color:0x283236,roughness:.81});
     const frame=new THREE.MeshStandardMaterial({color:0x383d41,roughness:.70});
     const seat=new THREE.MeshStandardMaterial({color:car.commercial==='bus'?0x365261:0x3a4246,roughness:.92});
@@ -447,6 +489,7 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   const drivingWheel=interior.getObjectByName('Steering_Wheel');
   let detailedWheel;
   const wheelPoint=drivingWheel?.getWorldPosition(new THREE.Vector3())||new THREE.Vector3(.39,.63,.37);
+  wheelPoint.x=Math.max(.28,Math.abs(wheelPoint.x));
   const interiorSize=donor?fitCar(interior):size;
   const cabin=new THREE.Group();
   const style=cabinStyle(car);
@@ -490,19 +533,24 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   }
   let consoleDisplay;
   const consoleSurfaces=[];
+  let cabinTrim;
   if(cockpit) {
     finishCabin(interior,style);
-    if(drivingWheel){drivingWheel.visible=false;detailedWheel=steeringWheel(donor?cabin:body,wheelPoint,style,custom);}
+    if(drivingWheel)drivingWheel.visible=false;
+    const mount=donor?cabin:body;
+    detailedWheel=steeringWheel(mount,wheelPoint,style,custom);
+    cabinTrim=addCabinTrim(mount,wheelPoint,interiorSize,style);
     const screens=[];
     consoleDisplay=buildConsole(style,wheelPoint,donor?cabin:body);
     interior.traverse(o=>{if(o.isMesh&&o.material?.name==='Screens') screens.push(o);});
-    if(screens.length) {
+    if(screens.length&&style.consoleShape!=='portrait') {
       let embedded=false;
       for(const screen of screens)embedded=applyInstruments(screen,dashboard.display.material,consoleDisplay.screenMaterial,wheelPoint.x)||embedded;
       if(embedded){consoleDisplay.useEmbedded();consoleSurfaces.push(...screens);}
       else consoleSurfaces.push(consoleDisplay.surface);
       dashboard.display.geometry.dispose();
     } else {
+      for(const screen of screens)screen.visible=false;
       consoleSurfaces.push(consoleDisplay.surface);
       dashboard.display.position.set(wheelPoint.x,wheelPoint.y+.12,wheelPoint.z+.23);
       (donor?cabin:body).add(dashboard.display);
@@ -534,7 +582,7 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
         outer.visible=camera!==1;
         cabin.visible=camera===1;
       }
-      if(cockpit) dashboard.display.visible=camera===1;
+      if(cockpit){dashboard.display.visible=camera===1;cabinTrim.trim.visible=camera===1;detailedWheel.visible=camera===1||!donor;}
       for(const [m,opacity] of glass) m.opacity=camera===1?Math.min(opacity,.23):opacity;
     }
     wheelRig.update(camera,state,options.groundHeight);
@@ -544,6 +592,7 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
     }
     if(detailedWheel)detailedWheel.quaternion.setFromAxisAngle(steeringAxis,-state.steer*3.2);
     if(cockpit){
+      cabinTrim.cabinLight.intensity=options.lights?(style.premium?.42:.22):.075;
       mirrors.visible(camera===1);
       if(camera===1)dashboard.draw(state,car.redline,options.units==='mph',gameTime);
       consoleDisplay.update(gameTime,camera===1,state,options.navigation,options.units==='mph',options.nowPlaying,options.hasMusic,options.consolePage,options.minimap);

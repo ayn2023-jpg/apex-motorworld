@@ -1,3 +1,4 @@
+import {cycleLight} from './winter.js';
 import { makeSky } from './atmosphere.js?v=27';
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, random } from './data.js';
@@ -409,8 +410,10 @@ function makeStartingLine(scene,course) {
   scene.add(stand);
 }
 
-export function makeLandscape(scene,renderer,course,quality) {
-  const style=landscape[course.spec.id],night=course.spec.id==='coast';
+export function makeLandscape(scene,renderer,course,quality,options={}) {
+  const style=landscape[course.spec.id],night=options.daylight==='night'||(course.spec.id==='coast'&&options.daylight!=='day');
+  const cycling=options.daylight==='cycle';
+  let snow={value:0},darkness=night?1:0;
   const env=makeEnvironment(renderer,style.sky,night);
   const texture={
     soil:surfaceTexture(renderer,course.spec.id==='canyon'?'sand-color.webp':'grass-color.webp'),
@@ -422,7 +425,20 @@ export function makeLandscape(scene,renderer,course,quality) {
   };
   scene.environment=env.texture;
   scene.fog=new THREE.Fog(style.fog,38,1050);
-  scene.add(makeTerrain(course,style,quality,texture));
+  const terrain=makeTerrain(course,style,quality,texture);
+  scene.add(terrain);
+  const icy=new THREE.Color(0xa3b1c1),asphalt=new THREE.Color();
+  terrain.traverse(mesh=>{
+    if(!mesh.isMesh||!mesh.material?.color)return;
+    const mat=mesh.material;
+    const compile=mat.onBeforeCompile;
+    mat.onBeforeCompile=function(shader){
+      compile.call(this,shader);
+      shader.uniforms.snowCover=snow;
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform float snowCover;')
+        .replace('#include <opaque_fragment>','outgoingLight=mix(outgoingLight,vec3(.58,.66,.75)*clamp(length(outgoingLight)+.14,.18,1.),smoothstep(0.,.74,snowCover));\n#include <opaque_fragment>');
+    };
+  });
   const road=makeRoad(scene,course,style,texture);
   makeScenery(scene,course,style,quality,texture);
   makeStartingLine(scene,course);
@@ -440,7 +456,14 @@ export function makeLandscape(scene,renderer,course,quality) {
   const fogClear=new THREE.Color(style.fog);
   const fogWet=new THREE.Color(night?0x455671:0x84949d);
   const fogHeavy=new THREE.Color(night?0x5e697c:0xaab4bb);
+  const nightSky=new THREE.Color(0x13243b),sunset=new THREE.Color(0xbb7967);
   function update(camera,carPosition,time,rain,fog) {
+    const light=cycling?cycleLight(time):null;
+    if(light){
+      darkness=1-light.day;uni.night.value=darkness;
+      uni.sunDir.value.set(Math.cos(light.angle),Math.max(.08,Math.sin(light.angle)),.38).normalize();
+      sunDirection.copy(uni.sunDir.value).multiplyScalar(96);
+    }
     sky.position.copy(camera.position);
     uni.clock.value=time;
     uni.mist.value=clamp(fog*1.1,0,1);
@@ -449,15 +472,16 @@ export function makeLandscape(scene,renderer,course,quality) {
     uni.horizon.value.copy(fogClear).lerp(fogWet,rain*.83).lerp(fogHeavy,fog*.87);
     sun.target.position.set(carPosition.x,carPosition.y,carPosition.z+10);
     sun.position.copy(sun.target.position).add(sunDirection);
-    sun.intensity=(night?1.30:3.2)*(1-rain*.75-fog*.28);
-    fill.intensity=(night?1.21:1.49)*(1-rain*.20);
+    if(light){uni.zenith.value.lerp(nightSky,darkness);uni.horizon.value.lerp(nightSky,darkness*.86).lerp(sunset,light.twilight*.61);}
+    sun.intensity=mix(3.2,cycling?.48:1.30,darkness)*(1-rain*.75-fog*.28);
+    fill.intensity=mix(1.49,cycling?.65:1.21,darkness)*(1-rain*.20);
     scene.fog.near=mix(night?43:105,11,clamp(rain*.48+fog,0,1));
     scene.fog.far=mix(night?920:1120,108,clamp(rain*.43+fog*.91,0,1));
-    scene.fog.color.copy(fogClear).lerp(fogWet,rain*.80).lerp(fogHeavy,fog*.84);
+    scene.fog.color.copy(uni.horizon.value);
     road.roughness=mix(.91,.61,rain);
     road.clearcoat=mix(.04,.53,rain);
     road.envMapIntensity=mix(.43,.58,rain);
-    road.color.setScalar(mix(.63,.37,rain));
+    road.color.copy(asphalt.setScalar(mix(.63,.37,rain))).lerp(icy,THREE.MathUtils.smoothstep(snow.value,.03,.65));
     if(ocean) ocean.uniforms.clock.value=time;
   }
   function surfaceHeight(x,z) {
@@ -465,5 +489,5 @@ export function makeLandscape(scene,renderer,course,quality) {
     const natural=terrainHeight(course,style,x,z);
     return Math.abs(road.offset)<course.spec.width+1?Math.max(natural,road.y+road.bank*road.offset):natural;
   }
-  return {update,env,night,surfaceHeight,dispose(){env.dispose();for(const t of Object.values(texture)) t.dispose();}};
+  return {update,env,get night(){return darkness>.48;},setSnow(amount){snow=amount;},surfaceHeight,dispose(){env.dispose();for(const t of Object.values(texture)) t.dispose();}};
 }

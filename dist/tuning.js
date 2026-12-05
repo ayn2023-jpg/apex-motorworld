@@ -24,6 +24,7 @@ export const tuneOptions={
   }},
   tyres:{label:'Tire compound',choices:{
     street:{label:'Street',grip:1,wet:.19,loose:.77}, sport:{label:'Sport',grip:1.12,wet:.29,loose:.66},
+    winter:{label:'Winter tires',grip:.95,wet:.05,loose:.84,snow:.76},
     wet:{label:'Rain tires',grip:.98,wet:-.075,loose:.79}, allterrain:{label:'All-terrain',grip:.92,wet:.16,loose:.93},
   }},
   gearbox:{label:'Final drive',choices:{
@@ -52,7 +53,7 @@ export function tuneCar(car,selection) {
   const compound=tuneOptions.tyres.choices[tune.tyres];
   const gears=tuneOptions.gearbox.choices[tune.gearbox];
   const setup=tuneOptions.chassis.choices[tune.chassis];
-  return {...car,tune,grip:car.grip*compound.grip,gripWet:compound.wet,gripLoose:compound.loose,
+  return {...car,tune,grip:car.grip*compound.grip,gripWet:compound.wet,gripLoose:compound.loose,gripSnow:compound.snow??(tune.tyres==='allterrain'?.60:tune.tyres==='sport'?.35:.46),
     final:car.final*gears.factor,top:Math.round(car.top*clamp(1/gears.factor,.94,1.045)),
     steerResponse:(car.steerResponse??1)*tuneOptions.steering.choices[tune.steering].factor,brakeBias:tuneOptions.brakes.choices[tune.brakes].bias,
     tint:tuneOptions.tint.choices[tune.tint].darken,exhaust:tuneOptions.exhaust.choices[tune.exhaust].tone,

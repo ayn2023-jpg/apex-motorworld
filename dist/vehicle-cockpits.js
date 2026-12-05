@@ -1,17 +1,18 @@
 import * as THREE from './vendor/three.module.js';
-import {buildConsole} from './cabin.js?v=24';
+import {buildConsole} from './cabin.js?v=31';
 import {clamp} from './data.js';
 
 export function steeringWheel(parent,origin,style,sport){
   const wheel=new THREE.Group();
-  const leather=new THREE.MeshStandardMaterial({color:0x17191c,roughness:.84});
-  const alloy=new THREE.MeshStandardMaterial({color:0x71787c,metalness:.67,roughness:.43});
+  const leather=new THREE.MeshStandardMaterial({color:style.premium?style.leather:style.base,roughness:style.premium?.57:.84});
+  const alloy=new THREE.MeshStandardMaterial({color:style.starlight?0xb18c58:0x879399,metalness:.67,roughness:.32});
   const trim=new THREE.MeshStandardMaterial({color:0x2c3237,roughness:.55});
+  const radius=style.radius??.155,flat=style.flat??.151;
   const points=Array.from({length:48},(_,i)=>{
     const a=i/48*Math.PI*2;
-    return new THREE.Vector3(Math.cos(a)*.155,Math.max(sport?-.124:-.151,Math.sin(a)*.155),0);
+    return new THREE.Vector3(Math.cos(a)*radius,Math.max(-flat,Math.sin(a)*radius),0);
   });
-  const rim=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points,true),72,.017,10,true),leather);
+  const rim=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points,true),72,style.premium?.019:.017,10,true),leather);
   wheel.add(rim);
   function panel(x,y,width,height,depth,angle,material,z=0){
     const m=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);
@@ -22,13 +23,16 @@ export function steeringWheel(parent,origin,style,sport){
     panel(side*.10,.018,.041,.030,.012,side*.11,trim,-.016);
     for(let i=0;i<3;i++)panel(side*(.085+i*.012),.019,.004,.014,.003,0,alloy,-.023);
   }
-  panel(0,-.071,.045,.12,.021,0,alloy);
-  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.057,.074,.034,sport?6:10).rotateX(Math.PI/2).rotateZ(Math.PI/6),trim);
+  if(style.spokes===4){
+    for(const side of [-1,1])panel(side*.060,-.060,.035,.11,.022,-side*.56,alloy);
+  }else if(style.spokes!==2)panel(0,-.071,.043,.109,.021,0,alloy);
+  if(flat<.13)panel(0,radius-.002,.014,.025,.010,0,alloy,-.015);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.057,.074,.034,flat<.13?7:24).rotateX(Math.PI/2).rotateZ(Math.PI/6),trim);
   hub.position.z=-.01;wheel.add(hub);
   const canvas=document.createElement('canvas');canvas.width=256;canvas.height=96;
   const c=canvas.getContext('2d');c.fillStyle='#202429';c.fillRect(0,0,256,96);
   c.fillStyle=sport?'#e5bb76':style.accent;c.font='bold 31px sans-serif';c.textAlign='center';
-  c.fillText(sport?'Lamborghini':'Apex',128,61);
+  c.fillText(style.badge??'APEX',128,61,228);
   const badge=new THREE.CanvasTexture(canvas);badge.colorSpace=THREE.SRGBColorSpace;
   const plate=new THREE.Mesh(new THREE.PlaneGeometry(.083,.031),new THREE.MeshBasicMaterial({map:badge}));
   plate.position.z=-.028;plate.rotation.y=Math.PI;wheel.add(plate);
@@ -36,7 +40,7 @@ export function steeringWheel(parent,origin,style,sport){
   const mark=new THREE.BoxGeometry(.004,.006,.002);
   for(let i=0;i<36;i++){
     const a=i/36*Math.PI*2,m=new THREE.Mesh(mark,stitch);
-    m.position.set(Math.cos(a)*.142,Math.max(sport?-.122:-.142,Math.sin(a)*.142),-.012);
+    m.position.set(Math.cos(a)*(radius-.012),Math.max(-flat+.006,Math.sin(a)*(radius-.012)),-.012);
     m.rotation.z=a;wheel.add(m);
   }
   wheel.position.copy(origin);parent.add(wheel);return wheel;
@@ -44,7 +48,7 @@ export function steeringWheel(parent,origin,style,sport){
 
 export function createHelm(scene,aircraft){
   const cockpit=new THREE.Group();cockpit.visible=false;scene.add(cockpit);
-  const style={base:aircraft?'#25292c':'#19252a',accent:aircraft?'#93d7c4':'#8cd5f4'};
+  const style={base:aircraft?'#25292c':'#19252a',accent:aircraft?'#93d7c4':'#8cd5f4',knots:true};
   // The two screens share the camera-relative instrument panel so pitch and roll remain readable.
   const panel=new THREE.Mesh(new THREE.BoxGeometry(2.25,.45,.18),new THREE.MeshStandardMaterial({color:style.base,roughness:.88}));
   panel.position.set(0,-.52,-1.72);cockpit.add(panel);
@@ -63,10 +67,10 @@ export function createHelm(scene,aircraft){
     }
   }
   let next=-Infinity;
-  function update(camera,state,time,audio){
+  function update(camera,state,time,audio,page,minimap){
     cockpit.visible=true;
     cockpit.position.copy(camera.position);cockpit.quaternion.copy(camera.quaternion);
-    media.update(time,true,state,null,false,audio.nowPlaying,audio.hasMusic);
+    media.update(time,true,state,null,false,audio.nowPlaying,audio.hasMusic,page,minimap);
     if(time<next&&time>=next-.12)return;
     next=time+.09;
     const speed=Math.round((aircraft?state.indicated:Math.hypot(state.v,state.lateral))*3600/1852);
@@ -89,7 +93,9 @@ export function createHelm(scene,aircraft){
     read(aircraft?'ALT · FT':'ENGINE',aircraft?Math.round(state.y*3.28084):Math.round(state.throttle*100)+'%',756,88);
     read(aircraft?'VERT · FPM':'STATUS',aircraft?Math.round(state.vertical*196.85/10)*10:state.parked?'ANCHOR':'UNDER WAY',756,250);
     ctx.font='600 25px sans-serif';ctx.fillStyle='#b0cbc7';ctx.fillText(aircraft?(state.gearDown?'GEAR DOWN':'GEAR UP')+'   ·   FLAPS '+state.flapNotch:'HELM',34,407);
+    const warning=aircraft?(state.crashed?'AIRFRAME DAMAGE':state.stall?'STALL':state.grounded?'ON GROUND':''):state.hit>.15?'SHALLOW WATER':'';
+    ctx.fillStyle='#ff9b7f';ctx.fillText(warning,655,407);
     texture.needsUpdate=true;
   }
-  return {cockpit,update};
+  return {cockpit,update,consoleSurfaces:[media.surface]};
 }

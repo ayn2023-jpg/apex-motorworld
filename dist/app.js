@@ -1,6 +1,6 @@
 import { tracks, cars, cameraNames, cityDistricts, clamp, formatTime, manhattan, japan, japanRegions, viewDistances } from './data.js?v=30';
 import { buildCourse } from './course.js';
-import { factoryTune, normalizeTune, tuneCar, tuneOptions } from './tuning.js?v=29';
+import { factoryTune, normalizeTune, tuneCar, tuneOptions } from './tuning.js?v=31';
 import { makeAudio } from './audio.js?v=27';
 import { addMusic,readMusic,clearMusic } from './music-library.js?v=21';
 import { deleteMod, listMods, modVehicle, readMod, saveMod } from './mods.js';
@@ -19,7 +19,7 @@ for(const plane of fleet)$('aircraft-choice').add(new Option(plane.name,plane.id
 const settingsKey='apex-weather-settings-v2';
 const defaults={quality:'high',camera:'0',units:'kmh',weather:'circuit',daylight:'golden',traffic:'normal',transmission:'auto',assist:'on',repair:'on',volume:'62',track:'manhattan',car:'vesper',mode:'free',spawn:'5'};
 const locations=[manhattan,japan,...tracks];
-const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog'],daylight:['golden','day','night'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free','trial'],spawn:cityDistricts.map((_,i)=>String(i+1))};
+const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free','trial'],spawn:cityDistricts.map((_,i)=>String(i+1))};
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key))||{}; }
   catch { return {}; }
@@ -518,7 +518,9 @@ function updateHud(race) {
   $('gear-label').textContent=flying?'LANDING GEAR':boating?'PROPULSION':'GEAR';
   $('gear').textContent=flying?(race.gearExtension>.96&&race.gearDown?'DOWN':race.gearExtension<.04&&!race.gearDown?'UP':'TRANSIT'):boating?(race.parked?'⚓':race.gear<0?'R':'D'):race.parked?'P':race.gear<0?'R':race.gear;
   $('hud-mode').textContent=flying?race.plane.name:boating?race.boatName:activeCity?'Open world':activeTrial?'Time trial':'Free drive';
-  document.querySelector('.gauges').classList.toggle('flight-panel',flying);
+  const gauges=document.querySelector('.gauges');
+  gauges.classList.toggle('flight-panel',flying);
+  gauges.classList.toggle('cockpit-instruments',boating?race.boatCabin:race.camera===1);
   $('flight-instruments').hidden=!flying;
   $('flight-speed-band').hidden=!flying;
   $('autoland-controls').hidden=!flying||!race.availableAutoland;
@@ -647,13 +649,13 @@ async function start() {
   audio.setShuffle(preferences.shuffle==='on');
   audio.wake();
   try {
-    const [{makeSession},music]=await Promise.all([import('./sim.js?v=30'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
+    const [{makeSession},music]=await Promise.all([import('./sim.js?v=31'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
     audio.setTracks(music);
     infotainment.library(music);
     if (id!==loadId){audio.dispose();return;}
     let course;
     if(city){
-      const {loadCityData,cityCourse}=await import('./manhattan.js?v=30');
+      const {loadCityData,cityCourse}=await import('./manhattan.js?v=31');
       const data=isJapan?await (await import('./sapporo.js?v=27')).loadJapan(chosen.id):await loadCityData();
       course=cityCourse(data,isJapan?preferences.sapporoSpawn:preferences.spawn);
       if(garageReturn?.track===chosen.id){course.spawn(garageReturn);garageReturn=null;}
@@ -664,7 +666,14 @@ async function start() {
       const created=await makeSession({
         host:$('world'),course,car,audio,options:{...preferences},updateHud,readNavigation:()=>directions,
         requestPause:()=>{if (!dialog.open&&!mapDialog.open&&session) setPause($('paused').hidden);},
-        requestMap:openMap,requestConsole:()=>infotainment.toggle(),readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||mapDialog.open||boatDialog.open,
+        requestMap:openMap,requestConsole:()=>infotainment.toggle(),consoleControl(action){
+          if(action==='open')infotainment.toggle(true);
+          else if(action==='map')openMap();
+          else if(action==='play')audio.toggleMusic();
+          else if(action==='next'||action==='prev')audio.skipTrack(action==='next'?1:-1);
+          else if(action==='shuffle'){preferences.shuffle=audio.shuffle?'off':'on';audio.setShuffle(preferences.shuffle==='on');persist();}
+          else infotainment.choose(action);
+        },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||mapDialog.open||boatDialog.open,
         requestBoatGarage(dock){
           if(!session||boatDialog.open)return;
           selectedDock=dock;$("boat-garage-title").textContent=dock.name;
