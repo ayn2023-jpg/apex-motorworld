@@ -5,13 +5,14 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { clamp } from './data.js';
 import { glassWeather } from './windscreen.js?v=17';
 import { cabinStyle, finishCabin } from './cabin.js?v=33';
-import {createPanoramicDash} from './panoramic-dash.js';
+import {createPanoramicDash} from './panoramic-dash.js?v=34';
+import {cockpitLayout,createSeparateDash} from './cockpit-layouts.js?v=34';
 import {removeLegacyCowl} from './cabin-fit.js';
 import {rigC44} from './c44-wheels.js';
 import { steeringWheel } from './vehicle-cockpits.js?v=33';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
 import { normalizeTune, tuneOptions } from './tuning.js?v=29';
-import {importedCommercial} from './imported-vehicles.js?v=33';
+import {importedCommercial} from './imported-vehicles.js?v=35';
 
 import {makeBodyDamage} from './body-damage.js?v=28';
 import {wheelContactRig} from './wheel-contact.js?v=28';
@@ -67,21 +68,16 @@ function addCabinTrim(mount,wheel,size,style){
   const trim=new THREE.Group();trim.visible=false;mount.add(trim);
   const cabinLight=new THREE.PointLight(style.premium?0xffe1c1:0xd5e7ff,0,.94,2);
   cabinLight.position.set(wheel.x*.50,Math.min(size.height-.11,wheel.y+.43),wheel.z-.31);trim.add(cabinLight);
-  const bright=new THREE.MeshBasicMaterial({color:style.accent,toneMapped:false});
-  const metal=new THREE.MeshStandardMaterial({color:style.starlight?0x9e7c5d:0x828f96,roughness:.29,metalness:.66});
-  const leather=new THREE.MeshStandardMaterial({color:style.leather,roughness:.60});
-  function piece(w,h,d,x,y,z,material){
-    const part=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);part.position.set(x,y,z);trim.add(part);return part;
-  }
-  const x=-size.width*.235,y=wheel.y+.008,z=wheel.z+.29;
   if(style.premium){
-    piece(size.width*.31,.047,.037,x,y,z,leather);
-    piece(size.width*.32,.008,.027,x,y+.023,z-.008,metal);
-    piece(size.width*.32,.003,.004,x,y+.016,z-.026,bright);
-  }else{
-    const bezel=new THREE.Mesh(new THREE.TorusGeometry(.033,.0036,7,20),metal);
-    bezel.position.set(x,y-.01,z);trim.add(bezel);
-    for(let i=0;i<3;i++)piece(.048,.003,.009,x,y-.025+i*.011,z,metal);
+    const glow=new THREE.MeshStandardMaterial({color:style.accent,emissive:style.accent,emissiveIntensity:.46,roughness:.39});
+    for(const side of [-1,1]){
+      const x=side*size.width*.363,y=wheel.y+.044,z=wheel.z-.18;
+      const seam=new THREE.CatmullRomCurve3([
+        new THREE.Vector3(x,y-.039,z-.36),new THREE.Vector3(x,y-.021,z-.16),
+        new THREE.Vector3(x*.994,y+.009,z+.10),new THREE.Vector3(x*.980,y+.023,z+.27),
+      ]);
+      trim.add(new THREE.Mesh(new THREE.TubeGeometry(seam,30,.00155,6),glow));
+    }
   }
   if(style.starlight){
     const stars=[];
@@ -285,7 +281,7 @@ function loadCommercialVisual(car,cockpit){
     const column=new THREE.Vector3(.53,eyeY-.31,eyeZ+.32);
     wheel=steeringWheel(cabin,column,style,false);
     wheel.scale.setScalar(1.37);
-    panel=createPanoramicDash(cabin,new THREE.Vector3(.25,eyeY-.074,eyeZ+.61),style,car,{width:1.18});
+    panel=createSeparateDash(cabin,column,new THREE.Vector3(.25,eyeY-.074,eyeZ+.57),style,car,{scale:1.18,details:false});
   }
   function setTune(tune){
     const selected=normalizeTune(tune),shade=tuneOptions.paint.choices[selected.paint]?.color;
@@ -425,9 +421,10 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
       anchor.x-=style.premium?.13:.15;anchor.y+=style.premium?.185:.174;
       anchor.z=Math.min(anchor.z+.169,nearestBezel-.031);
     }
-    consoleDisplay=createPanoramicDash(mount,anchor,style,car,{
+    const layout=cockpitLayout(car);
+    consoleDisplay=formula||layout==='glass'?createPanoramicDash(mount,anchor,style,car,{
       formula,width:formula?.244:style.premium?.88:clamp(interiorSize.width*.46,.86,1.02),
-    });
+    }):createSeparateDash(mount,wheelPoint,anchor,style,car);
     consoleSurfaces.push(consoleDisplay.surface);
     if(wipers)mount.add(wipers.group);
   }

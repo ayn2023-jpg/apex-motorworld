@@ -5,7 +5,7 @@ import {MeshoptDecoder} from './vendor/meshopt_decoder.module.js';
 import {wheelContactRig} from './wheel-contact.js?v=28';
 import {makeBodyDamage} from './body-damage.js?v=28';
 import {cabinStyle} from './cabin.js?v=33';
-import {createPanoramicDash} from './panoramic-dash.js';
+import {createSeparateDash} from './cockpit-layouts.js?v=34';
 import {steeringWheel} from './vehicle-cockpits.js?v=33';
 import {glassWeather} from './windscreen.js?v=29';
 import {makeMirrors} from './mirrors.js?v=29';
@@ -114,7 +114,7 @@ export async function importedCommercial(car,cockpit){
   if(cockpit){
     const style=cabinStyle(car);
     if(!steering){steering=steeringWheel(body,wheelSpot,style,false);steering.scale.setScalar(1.35);}
-    panel=createPanoramicDash(body,wheelSpot.clone().add(new THREE.Vector3(-.28,truck?.19:.20,.34)),style,car,{width:1.10,keepTrim:false});
+    panel=createSeparateDash(body,wheelSpot,wheelSpot.clone().add(new THREE.Vector3(0,truck?.19:.20,.33)),style,car,{scale:1.17,details:false});
     const windscreen=lookup.get(truck?'glassf':'frontglass002')?.[0];
     if(windscreen){
       const pane=new THREE.Box3().setFromObject(windscreen),center=pane.getCenter(new THREE.Vector3());

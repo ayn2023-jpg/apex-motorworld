@@ -649,7 +649,7 @@ async function start() {
   audio.setShuffle(preferences.shuffle==='on');
   audio.wake();
   try {
-    const [{makeSession},music]=await Promise.all([import('./sim.js?v=33'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
+    const [{makeSession},music]=await Promise.all([import('./sim.js?v=35'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
     audio.setTracks(music);
     infotainment.library(music);
     if (id!==loadId){audio.dispose();return;}

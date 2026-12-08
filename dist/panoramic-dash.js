@@ -10,11 +10,11 @@ function outline(w,h,r){
   return s;
 }
 
-function bezel(w,h,r,depth,bevel){
+export function bezel(w,h,r,depth,bevel){
   return new THREE.ExtrudeGeometry(outline(w,h,r),{depth,bevelEnabled:true,bevelSize:bevel,bevelThickness:bevel,bevelSegments:4,curveSegments:14});
 }
 
-function screenShape(w,h,r){
+export function screenShape(w,h,r){
   const geometry=new THREE.ShapeGeometry(outline(w,h,r),20);
   const p=geometry.attributes.position,uv=geometry.attributes.uv;
   for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/w+.5,p.getY(i)/h+.5);
@@ -39,7 +39,7 @@ function materialGrain(sport){
   const t=new THREE.CanvasTexture(bitmap);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(4,1);t.anisotropy=8;return t;
 }
 
-function trimDetails(group,style,w,h,sport){
+export function trimDetails(group,style,w,h,sport){
   const metal=new THREE.MeshStandardMaterial({color:style.premium?0xc4b6a3:0x98a7b1,metalness:.85,roughness:style.premium?.29:.38});
   const grain=materialGrain(sport);
   const decor=new THREE.MeshPhysicalMaterial({color:sport?0x25292e:style.premium?0x765039:0x424a51,
