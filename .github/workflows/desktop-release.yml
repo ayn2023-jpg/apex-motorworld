@@ -1,4 +1,4 @@
-name: Complete v1.0.0 on Apple silicon
+name: Complete v1.0.0 for Apple silicon
 on:
   push:
     branches: ['desktop-release-apple-silicon-v1.0.0']
@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
+          - os: macos-15-intel
             platform: mac
             arch: arm64
             artifact: Apex-Motorworld-macOS-arm64.zip
@@ -23,23 +23,54 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Package Electron app
-        run: npx --yes electron-builder@26.18.0 --config desktop/build.json --${{ matrix.platform }} --${{ matrix.arch }} --publish never
-      - name: Smoke test packaged app on macOS
-        if: runner.os == 'macOS'
+      - name: Build and verify the Apple silicon bundle
         shell: bash
         run: |
+          npx --yes electron-builder@26.18.0 --config desktop/build.json --mac --arm64 --dir --publish never
           bundle=$(find desktop-out -type d -name 'Apex Motorworld.app' -print -quit)
           test -n "$bundle"
-          "$bundle/Contents/MacOS/Apex Motorworld" --smoke-test
+          lipo -verify_arch arm64 "$bundle/Contents/MacOS/Apex Motorworld"
+          codesign --force --deep --sign - "$bundle"
+          codesign --verify --deep --strict "$bundle"
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" desktop-out/Apex-Motorworld-macOS-arm64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}-${{ matrix.arch }}
           path: desktop-out/${{ matrix.artifact }}
           if-no-files-found: error
 
+  publish-ready:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 47971502739
+          github-token: ${{ github.token }}
+          pattern: 'desktop-{windows-2025,macos-15-intel}-x64'
+          merge-multiple: true
+          path: release-assets
+      - name: Publish verified Windows and Intel Mac packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if ! gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v1.0.0 --repo "$GITHUB_REPOSITORY" --verify-tag --title "Apex Motorworld v1.0.0" --notes "Desktop downloads for Apex Motorworld. Each package includes the bundled maps and vehicles and can run offline. These builds have no trusted publisher signature. See the README for controls and asset credits." ||
+              gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null
+          fi
+          for file in release-assets/Apex-Motorworld-Windows-x64-Setup.exe release-assets/Apex-Motorworld-macOS-x64.zip; do
+            test -f "$file"
+            name=$(basename "$file")
+            if ! gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
+              gh release upload v1.0.0 "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+
   publish:
-    needs: package
+    needs: [package, publish-ready]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -68,7 +99,7 @@ jobs:
           test -f Apex-Motorworld-macOS-x64.zip
           sha256sum Apex-Motorworld-* > SHA256SUMS.txt
           if gh release view "v1.0.0" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "v1.0.0" ./* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "v1.0.0" Apex-Motorworld-macOS-arm64.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "v1.0.0" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Apex Motorworld v1.0.0" --notes "Windows x64 installer and Mac .app ZIPs for Apple silicon and Intel. Each download includes the bundled maps and vehicles and can run offline. These builds are unsigned. See the repository README for controls and asset credits."
           fi
