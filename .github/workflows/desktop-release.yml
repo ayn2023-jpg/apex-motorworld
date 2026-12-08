@@ -1,7 +1,7 @@
-name: Build desktop release
+name: Complete the Linux release
 on:
   push:
-    tags: ['v*']
+    branches: ['desktop-release-linux-v1.1.1']
 permissions:
   contents: read
 
@@ -37,7 +37,7 @@ jobs:
           node-version: '24'
       - name: Check release version
         shell: bash
-        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+        run: test "v1.1.1" = "v$(node -p 'require("./package.json").version')"
       - name: Package Electron app
         shell: bash
         run: |
@@ -95,10 +95,18 @@ jobs:
     timeout-minutes: 12
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
+          merge-multiple: true
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 47975421634
+          github-token: ${{ github.token }}
+          pattern: 'desktop-{mac,win}-*'
           merge-multiple: true
           path: release-assets
       - name: Publish downloads and checksums
@@ -115,10 +123,10 @@ jobs:
             fi
           done
           sha256sum Apex-Motorworld-* > SHA256SUMS.txt
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "Apex Motorworld ${GITHUB_REF_NAME}" \
+          if ! gh release view "v1.1.1" >/dev/null 2>&1; then
+            gh release create "v1.1.1" --draft --verify-tag \
+              --title "Apex Motorworld v1.1.1" \
               --notes "Public offline downloads for Windows x64, Apple silicon and Intel Macs, and x64 Linux. Choose the Linux .deb for Debian or Ubuntu, or the AppImage for portable use. Windows and Mac builds have no trusted publisher signature. See the README for setup, controls, map data, and asset credits."
           fi
-          gh release upload "$GITHUB_REF_NAME" ./* --clobber
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release upload "v1.1.1" ./* --clobber
+          gh release edit "v1.1.1" --draft=false --latest
