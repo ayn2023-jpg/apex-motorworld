@@ -47,10 +47,10 @@
     "synopsis": "Open-world driving, flight, and boating simulator"
   },
   "appImage": {
-    "artifactName": "Apex-Motorworld-Linux-${arch}.AppImage"
+    "artifactName": "Apex-Motorworld-Linux-x64.AppImage"
   },
   "deb": {
-    "artifactName": "Apex-Motorworld-Linux-${arch}.deb"
+    "artifactName": "Apex-Motorworld-Linux-x64.deb"
   },
   "nsis": {
     "oneClick": false,
