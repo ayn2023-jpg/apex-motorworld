@@ -11,18 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2025
-            platform: win
-            arch: x64
-            artifact: Apex-Motorworld-Windows-x64-Setup.exe
-          - os: macos-15-intel
-            platform: mac
-            arch: arm64
-            artifact: Apex-Motorworld-macOS-arm64.zip
-          - os: macos-15-intel
-            platform: mac
-            arch: x64
-            artifact: Apex-Motorworld-macOS-x64.zip
           - os: ubuntu-24.04
             platform: linux
             arch: x64
@@ -44,28 +32,6 @@ jobs:
           targets=()
           if [[ "${{ matrix.platform }}" == mac ]]; then targets+=(--dir); fi
           npx --yes electron-builder@26.18.0 --config desktop/build.json --${{ matrix.platform }} --${{ matrix.arch }} "${targets[@]}" --publish never
-      - name: Smoke test packaged app on Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $proc = Start-Process -FilePath './desktop-out/win-unpacked/Apex Motorworld.exe' -ArgumentList '--smoke-test' -PassThru -Wait -WindowStyle Hidden
-          exit $proc.ExitCode
-      - name: Verify and archive the Mac bundle
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          bundle=$(find desktop-out -type d -name 'Apex Motorworld.app' -print -quit)
-          test -n "$bundle"
-          executable="$bundle/Contents/MacOS/Apex Motorworld"
-          if [[ "${{ matrix.arch }}" == arm64 ]]; then
-            lipo "$executable" -verify_arch arm64
-          else
-            lipo "$executable" -verify_arch x86_64
-          fi
-          codesign --force --deep --sign - "$bundle"
-          codesign --verify --deep --strict "$bundle"
-          if [[ "${{ matrix.arch }}" == x64 ]]; then "$executable" --smoke-test; fi
-          ditto -c -k --sequesterRsrc --keepParent "$bundle" "desktop-out/${{ matrix.artifact }}"
       - name: Smoke test the installed Debian package and portable AppImage
         if: runner.os == 'Linux'
         shell: bash
@@ -74,12 +40,6 @@ jobs:
           sudo apt-get install -y xvfb xauth "./desktop-out/Apex-Motorworld-Linux-x64.deb"
           xvfb-run -a /usr/bin/apex-motorworld --smoke-test
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a ./desktop-out/Apex-Motorworld-Linux-x64.AppImage --smoke-test
-      - uses: actions/upload-artifact@v4
-        if: runner.os != 'Linux'
-        with:
-          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
-          path: desktop-out/${{ matrix.artifact }}
-          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
