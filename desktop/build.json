@@ -1,0 +1,45 @@
+{
+  "appId": "com.narayanyadav.apexmotorworld",
+  "productName": "Apex Motorworld",
+  "copyright": "Copyright © 2026 Narayan Yadav and contributors",
+  "electronVersion": "45.6.1",
+  "directories": {
+    "output": "desktop-out"
+  },
+  "files": [
+    "desktop/main.cjs",
+    "package.json",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "extraResources": [
+    {
+      "from": "dist",
+      "to": "game"
+    },
+    {
+      "from": "LICENSE",
+      "to": "LICENSE"
+    },
+    {
+      "from": "NOTICE",
+      "to": "NOTICE"
+    }
+  ],
+  "win": {
+    "target": "nsis",
+    "artifactName": "Apex-Motorworld-Windows-x64-Setup.exe"
+  },
+  "mac": {
+    "target": "zip",
+    "identity": null,
+    "category": "public.app-category.games",
+    "artifactName": "Apex-Motorworld-macOS-${arch}.zip"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "license": "LICENSE"
+  }
+}

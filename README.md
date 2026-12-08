@@ -1,28 +1,52 @@
 # Apex Motorworld
 
-A WebGL driving, flight and boating game with an NYC open world and seven Japan maps. The source and runtime assets are included in this archive.
+A desktop and browser driving, flight, and boating simulator by **Narayan Yadav and contributors**.
 
-## Run locally
+[Play in your browser](https://ayn2023-jpg.github.io/apex-motorworld/) · [Download the desktop app](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest) · [View contributors](https://github.com/ayn2023-jpg/apex-motorworld/graphs/contributors)
 
-Install Node.js 22 or newer. From the extracted folder run `node tools/serve.mjs`, then open `http://127.0.0.1:4138`. No package install, API key, or internet connection is required for the bundled game. Set the `APEX_PORT` environment variable if the port is busy.
+## Desktop downloads
 
-For a desktop wrapper, serve `dist/` from a local HTTP origin or an app protocol that supports fetch, ES modules, and IndexedDB. Load its root page in the wrapper. Keep the same origin across updates so settings, mods, and imported radio music remain available. The user’s music is saved in the browser or desktop app profile. Import it using **Add music**.
+| Platform | Download | How to open |
+|---|---|---|
+| Windows x64 | [Setup.exe](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Windows-x64-Setup.exe) | Run the installer and launch Apex Motorworld from Start. |
+| Mac with Apple silicon | [.app ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-macOS-arm64.zip) | Unzip, then move Apex Motorworld.app to Applications. |
+| Intel Mac | [.app ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-macOS-x64.zip) | Unzip, then move Apex Motorworld.app to Applications. |
 
-## NYC boats
+See the release for SHA-256 checksums. The desktop builds bundle the game files, require WebGL 2, and can play offline. They use their own local profile for settings, imported tracks, and mods. The installers and app bundles are unsigned, so Windows SmartScreen or macOS Gatekeeper may flag them.
 
-1. Start a New York drive and open the map with **M**.
-2. Select an anchor pin at the Hudson River, East River, or Jamaica Bay boat garage, then choose **Launch boat here**.
-3. Use **W** for throttle, **S** for reverse, **A/D** to steer, **Space** to slow, **P** to anchor at low speed, and **C** to switch cameras.
-4. Stop near a marina and press **T** to switch boats or change hull paint. **Return to car** restores the previous car position.
+## Map atlas
 
-## Lane cruise and autoland
+| Region | Explore | Data and in-game details |
+|---|---|---|
+| New York City | Manhattan, Brooklyn, Queens, the Bronx, and Staten Island | NYC building surveys and street centerlines, USGS elevation, harbor shorelines, bridges, and a section of the elevated 7 line in Queens. |
+| New York airports | JFK and LaGuardia | Runways, taxiways, terminals, simulated gate traffic, and player autoland. |
+| New York waterways | Hudson River, East River, Jamaica Bay | Three launch points and garages for runabouts, yachts, and larger vessels. |
+| Japan · Hokkaidō | Sapporo, Muroran, Sarabetsu | Project PLATEAU surveys span an urban grid, a port city, and rural roads. |
+| Japan · Aomori | Mutsu and Ajigasawa | Two northern Honshū maps with city and coastal routes. |
+| Japan · Iwate | Morioka and Miyako | Inland city blocks and Pacific coastal terrain. |
+| Standalone circuits | Alpine Pass, Redline Canyon, Midnight Coast | Fictional courses for free driving and time trials. |
 
-Set the target speed in Console → Vehicle. Press **N** while moving to engage lane cruise. The maximum setting is 120 mph. Traffic, road geometry and red lights can lower the actual speed. Brake, use the handbrake, or press **N** to cancel. Set a waypoint on the city map, then hold **N** for three seconds to follow it. Route autopilot targets 40 mph on city streets, 60 mph on connecting roads, and 70 mph on highways. It brakes for bends, traffic, red lights, and the destination.
+The atlas reflects the game world. Terrain, shorelines, and road clearances include gameplay adjustments. See [map and asset credits](dist/assets/credits.txt) for source datasets and acknowledgments.
 
-After takeoff, choose JFK or LaGuardia under Landing airport and press **I** or select **Autoland**. The aircraft lines up, descends, flares and brakes on the runway. Moving the flight controls cancels autoland.
+## Playing
 
-## GitHub
+- **W / S** accelerate and brake, **A / D** steer, and **C** cycles cameras.
+- **M** opens the city map. Set a waypoint, close the map, and hold **N** for three seconds for route autopilot. Tap **N** while moving for lane cruise.
+- At JFK or LaGuardia, stop and press **G** to board. In flight, **I** arms autoland at the selected airport.
+- For boats, select a marina pin and choose **Launch boat here**. Press **T** near a marina to open the boat garage.
+- **Y** opens infotainment. Import your own tracks with **Add music**. Garage settings include tire compounds and vehicle customization.
 
-Extract the archive, initialize a repository in the extracted folder, commit the files, and push them to your GitHub repository. Preserve the directory structure. The hosted build uses compact assets. The full desktop ZIP also includes "asset-pack/assets/imported/" with the higher-detail vehicle models. The local server uses this folder automatically, or you can set "APEX_ASSET_PACK" to another pack directory. Assets stream individually with byte-range support. A 2 GiB collection can be served from disk without loading it all at startup. In the hosted game, Settings → Full-quality vehicle pack lets you select the extracted asset-pack folder for the current tab. Your files stay local.
+## Edit and contribute
 
-See [asset credits](dist/assets/credits.txt) for original data and model sources.
+Use **Fork** on GitHub, clone your fork, and create a branch. With Node.js 22 or newer, run `node tools/serve.mjs` and open `http://127.0.0.1:4138`. Submit a pull request with what changed and how you checked it.
+
+- `dist/` contains the playable web build and bundled runtime assets.
+- `desktop/main.cjs` runs the game in Electron, and `desktop/build.json` configures the installer and app bundles.
+- GitHub Pages publishes `dist/` from `main`. The desktop workflow builds and publishes downloads when a version tag is pushed.
+- The in-game **Full-quality vehicle pack** option can load higher-detail models from your local asset folder.
+
+## License and ownership
+
+**Copyright © 2026 Narayan Yadav and contributors.** The original source code is licensed under the [Apache License 2.0](LICENSE), which allows editing and redistribution under its terms. Keep the license, attribution, and applicable notices when redistributing.
+
+Project branding, uploaded models and textures, and third-party data and assets retain their separate rights and terms. See [NOTICE](NOTICE) and the [asset credits](dist/assets/credits.txt). The repository's [contributors page](https://github.com/ayn2023-jpg/apex-motorworld/graphs/contributors) lists publicly recorded contributions.

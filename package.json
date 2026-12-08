@@ -1,1 +1,13 @@
-{"name":"apex-motorworld","private":true,"type":"module","scripts":{"start":"node tools/serve.mjs"}}
+{
+  "name": "apex-motorworld",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "description": "Apex Motorworld driving, flight, and boating simulator",
+  "author": "Narayan Yadav",
+  "license": "Apache-2.0",
+  "scripts": {
+    "start": "node tools/serve.mjs"
+  }
+}
