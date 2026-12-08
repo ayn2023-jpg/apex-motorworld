@@ -11,8 +11,12 @@ A desktop and browser driving, flight, and boating simulator by **Narayan Yadav 
 | Windows x64 | [Setup.exe](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Windows-x64-Setup.exe) | Run the installer and launch Apex Motorworld from Start. |
 | Mac with Apple silicon | [.app ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-macOS-arm64.zip) | Unzip, then move Apex Motorworld.app to Applications. |
 | Intel Mac | [.app ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-macOS-x64.zip) | Unzip, then move Apex Motorworld.app to Applications. |
+| Linux x64, Debian and Ubuntu | [.deb installer](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Linux-x64.deb) | Open with your package installer or run `sudo apt install ./Apex-Motorworld-Linux-x64.deb` in the download folder. |
+| Linux x64, portable | [AppImage](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Linux-x64.AppImage) | Mark it executable in file properties and open it, or run `chmod +x Apex-Motorworld-Linux-x64.AppImage` followed by `./Apex-Motorworld-Linux-x64.AppImage`. |
 
-See the release for SHA-256 checksums. The desktop builds bundle the game files, require WebGL 2, and can play offline. They use their own local profile for settings, imported tracks, and mods. The installers and app bundles are unsigned, so Windows SmartScreen or macOS Gatekeeper may flag them.
+The downloads and browser game are public and require no GitHub account. The desktop builds bundle the game files, require WebGL 2, and can play offline. They use their own local profile for settings, imported tracks, and mods. Windows and macOS may show a publisher warning because the builds lack a trusted publisher signature.
+
+Use the [browser version](https://ayn2023-jpg.github.io/apex-motorworld/) if your platform has no installer or you prefer to play without installing anything. Each desktop release includes SHA-256 checksums. For a launch problem, [open a GitHub issue](https://github.com/ayn2023-jpg/apex-motorworld/issues) with your operating system, CPU architecture, and the exact error.
 
 ## Map atlas
 

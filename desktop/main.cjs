@@ -1,10 +1,13 @@
-const { app, BrowserWindow, net, protocol } = require('electron');
+const { app, BrowserWindow, dialog, net, protocol, session, shell } = require('electron');
 const { join, resolve, relative, isAbsolute, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const scheme = 'apex';
 const origin = 'apex://game';
+const releases = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/latest';
+const assetCredits = origin + '/assets/credits.txt';
 const smoke = process.argv.includes('--smoke-test');
+let gameWindow;
 
 protocol.registerSchemesAsPrivileged([{
   scheme,
@@ -46,11 +49,16 @@ async function openGame() {
     show: !smoke,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  gameWindow = window;
+  window.once('closed', () => { gameWindow = null; });
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === assetCredits) return { action: 'allow' };
+    if (url === releases) shell.openExternal(releases).catch(console.error);
+    return { action: 'deny' };
+  });
   window.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith(origin + '/')) event.preventDefault();
   });
-  window.webContents.session.setPermissionRequestHandler((_contents, _name, reply) => reply(false));
   await window.loadURL(origin + '/');
   if (smoke) {
     const result = await window.webContents.executeJavaScript(`
@@ -59,7 +67,8 @@ async function openGame() {
         import('/data.js'),
       ]).then(([map, data]) => {
         const bytes = new Uint8Array(map);
-        return document.title.includes('Apex Motorworld') &&
+        document.querySelector('[data-tab="settings"]').click();
+        return document.title.includes('Apex Motorworld') && !document.getElementById('settings').hidden &&
           bytes[0] === 31 && bytes[1] === 139 && data.cars.some(car => car.id === 'c44');
       })
     `);
@@ -67,13 +76,32 @@ async function openGame() {
   }
 }
 
-app.whenReady().then(async () => {
-  protocol.handle(scheme, serveGame);
-  await openGame();
-  app.on('activate', () => {
-    if (!BrowserWindow.getAllWindows().length) openGame().catch(console.error);
+function startupFailed(error) {
+  console.error(error);
+  if (!smoke) dialog.showErrorBox('Apex Motorworld could not open', error.message);
+  app.exit(1);
+}
+
+if (smoke || app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    if (!gameWindow) return;
+    if (gameWindow.isMinimized()) gameWindow.restore();
+    gameWindow.focus();
   });
-}).catch(error => { console.error(error); app.exit(1); });
+  app.whenReady().then(async () => {
+    protocol.handle(scheme, serveGame);
+    session.defaultSession.setPermissionRequestHandler((contents, permission, reply, details) => {
+      reply(permission === 'fullscreen' && contents === gameWindow?.webContents &&
+        details.isMainFrame && details.requestingUrl?.startsWith(origin + '/') === true);
+    });
+    await openGame();
+    app.on('activate', () => {
+      if (!gameWindow) openGame().catch(startupFailed);
+    });
+  }).catch(startupFailed);
+} else {
+  app.quit();
+}
 
 if (smoke) setTimeout(() => app.exit(1), 25000).unref();
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

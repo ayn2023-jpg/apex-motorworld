@@ -15,7 +15,7 @@ jobs:
             platform: win
             arch: x64
             artifact: Apex-Motorworld-Windows-x64-Setup.exe
-          - os: macos-15
+          - os: macos-15-intel
             platform: mac
             arch: arm64
             artifact: Apex-Motorworld-macOS-arm64.zip
@@ -23,7 +23,14 @@ jobs:
             platform: mac
             arch: x64
             artifact: Apex-Motorworld-macOS-x64.zip
+          - os: ubuntu-24.04
+            platform: linux
+            arch: x64
+            artifact: |
+              Apex-Motorworld-Linux-x64.AppImage
+              Apex-Motorworld-Linux-x64.deb
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -31,30 +38,55 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Check release version
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - name: Package Electron app
-        run: npx --yes electron-builder@26.18.0 --config desktop/build.json --${{ matrix.platform }} --${{ matrix.arch }} --publish never
+        shell: bash
+        run: |
+          targets=()
+          if [[ "${{ matrix.platform }}" == mac ]]; then targets+=(--dir); fi
+          npx --yes electron-builder@26.18.0 --config desktop/build.json --${{ matrix.platform }} --${{ matrix.arch }} "${targets[@]}" --publish never
       - name: Smoke test packaged app on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $proc = Start-Process -FilePath './desktop-out/win-unpacked/Apex Motorworld.exe' -ArgumentList '--smoke-test' -PassThru -Wait -WindowStyle Hidden
           exit $proc.ExitCode
-      - name: Smoke test packaged app on macOS
+      - name: Verify and archive the Mac bundle
         if: runner.os == 'macOS'
         shell: bash
         run: |
           bundle=$(find desktop-out -type d -name 'Apex Motorworld.app' -print -quit)
           test -n "$bundle"
-          "$bundle/Contents/MacOS/Apex Motorworld" --smoke-test
+          executable="$bundle/Contents/MacOS/Apex Motorworld"
+          if [[ "${{ matrix.arch }}" == arm64 ]]; then
+            lipo "$executable" -verify_arch arm64
+          else
+            lipo "$executable" -verify_arch x86_64
+          fi
+          codesign --force --deep --sign - "$bundle"
+          codesign --verify --deep --strict "$bundle"
+          if [[ "${{ matrix.arch }}" == x64 ]]; then "$executable" --smoke-test; fi
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "desktop-out/${{ matrix.artifact }}"
+      - name: Smoke test the installed Debian package and portable AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth "./desktop-out/Apex-Motorworld-Linux-x64.deb"
+          xvfb-run -a /usr/bin/apex-motorworld --smoke-test
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a ./desktop-out/Apex-Motorworld-Linux-x64.AppImage --smoke-test
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
           path: desktop-out/${{ matrix.artifact }}
           if-no-files-found: error
 
   publish:
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     permissions:
       contents: write
     steps:
@@ -66,15 +98,20 @@ jobs:
       - name: Publish downloads and checksums
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           cd release-assets
           test -f Apex-Motorworld-Windows-x64-Setup.exe
           test -f Apex-Motorworld-macOS-arm64.zip
           test -f Apex-Motorworld-macOS-x64.zip
+          test -f Apex-Motorworld-Linux-x64.AppImage
+          test -f Apex-Motorworld-Linux-x64.deb
           sha256sum Apex-Motorworld-* > SHA256SUMS.txt
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Apex Motorworld ${GITHUB_REF_NAME}" --notes "Windows x64 installer and Mac .app ZIPs for Apple silicon and Intel. Each download includes the bundled maps and vehicles and can run offline. These builds are unsigned. See the repository README for controls and asset credits."
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "Apex Motorworld ${GITHUB_REF_NAME}" \
+              --notes "Public offline downloads for Windows x64, Apple silicon and Intel Macs, and x64 Linux. Choose the Linux .deb for Debian or Ubuntu, or the AppImage for portable use. Windows and Mac builds have no trusted publisher signature. See the README for setup, controls, map data, and asset credits."
           fi
+          gh release upload "$GITHUB_REF_NAME" ./* --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

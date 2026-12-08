@@ -3,6 +3,9 @@
   "productName": "Apex Motorworld",
   "copyright": "Copyright © 2026 Narayan Yadav and contributors",
   "electronVersion": "45.6.1",
+  "toolsets": {
+    "appimage": "1.0.3"
+  },
   "directories": {
     "output": "desktop-out"
   },
@@ -35,6 +38,19 @@
     "identity": null,
     "category": "public.app-category.games",
     "artifactName": "Apex-Motorworld-macOS-${arch}.zip"
+  },
+  "linux": {
+    "target": ["AppImage", "deb"],
+    "category": "Game",
+    "executableName": "apex-motorworld",
+    "maintainer": "Narayan Yadav <ayn2023-jpg@users.noreply.github.com>",
+    "synopsis": "Open-world driving, flight, and boating simulator"
+  },
+  "appImage": {
+    "artifactName": "Apex-Motorworld-Linux-${arch}.AppImage"
+  },
+  "deb": {
+    "artifactName": "Apex-Motorworld-Linux-${arch}.deb"
   },
   "nsis": {
     "oneClick": false,
