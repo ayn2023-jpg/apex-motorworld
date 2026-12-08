@@ -26,9 +26,6 @@ jobs:
           - os: ubuntu-24.04
             platform: linux
             arch: x64
-            artifact: |
-              Apex-Motorworld-Linux-x64.AppImage
-              Apex-Motorworld-Linux-x64.deb
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -78,9 +75,18 @@ jobs:
           xvfb-run -a /usr/bin/apex-motorworld --smoke-test
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a ./desktop-out/Apex-Motorworld-Linux-x64.AppImage --smoke-test
       - uses: actions/upload-artifact@v4
+        if: runner.os != 'Linux'
         with:
           name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
           path: desktop-out/${{ matrix.artifact }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: desktop-linux-x64
+          path: |
+            desktop-out/Apex-Motorworld-Linux-x64.AppImage
+            desktop-out/Apex-Motorworld-Linux-x64.deb
           if-no-files-found: error
 
   publish:
@@ -102,11 +108,12 @@ jobs:
         shell: bash
         run: |
           cd release-assets
-          test -f Apex-Motorworld-Windows-x64-Setup.exe
-          test -f Apex-Motorworld-macOS-arm64.zip
-          test -f Apex-Motorworld-macOS-x64.zip
-          test -f Apex-Motorworld-Linux-x64.AppImage
-          test -f Apex-Motorworld-Linux-x64.deb
+          for package in Apex-Motorworld-Windows-x64-Setup.exe Apex-Motorworld-macOS-{arm64,x64}.zip Apex-Motorworld-Linux-x64.{AppImage,deb}; do
+            if [[ ! -s "$package" ]]; then
+              echo "::error::Missing release asset $package"
+              exit 1
+            fi
+          done
           sha256sum Apex-Motorworld-* > SHA256SUMS.txt
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
