@@ -29,7 +29,7 @@ jobs:
           npx --yes electron-builder@26.18.0 --config desktop/build.json --mac --arm64 --dir --publish never
           bundle=$(find desktop-out -type d -name 'Apex Motorworld.app' -print -quit)
           test -n "$bundle"
-          lipo -verify_arch arm64 "$bundle/Contents/MacOS/Apex Motorworld"
+          lipo "$bundle/Contents/MacOS/Apex Motorworld" -verify_arch arm64
           codesign --force --deep --sign - "$bundle"
           codesign --verify --deep --strict "$bundle"
           ditto -c -k --sequesterRsrc --keepParent "$bundle" desktop-out/Apex-Motorworld-macOS-arm64.zip
