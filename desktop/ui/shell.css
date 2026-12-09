@@ -1,0 +1,377 @@
+.windows-shell {
+  --desktop-bg: #111821;
+  --desktop-panel: #18232f;
+  --desktop-line: #314051;
+  --desktop-text: #eef4f8;
+  --desktop-muted: #a7b6c6;
+  --desktop-accent: #72e1c4;
+  --desktop-radius: 9px;
+  --desktop-space: clamp(14px, 2vw, 29px);
+}
+
+.windows-shell body { overflow: hidden; background: var(--desktop-bg); }
+.windows-shell #menu {
+  display: grid;
+  grid-template: 54px minmax(0, 1fr) / clamp(132px, 13vw, 190px) minmax(0, 1fr);
+  height: 100dvh;
+  color: var(--desktop-text);
+  background: var(--desktop-bg);
+}
+.desktop-sidebar {
+  grid-area: 1 / 1 / -1 / 2;
+  display: flex;
+  flex-direction: column;
+  padding: 19px 12px 13px;
+  gap: 26px;
+  background: #0c131b;
+  border-right: 1px solid var(--desktop-line);
+}
+.desktop-sidebar .brand {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 2px 4px;
+  font-size: 1.42rem;
+  text-align: left;
+}
+.desktop-sidebar .brandmark { flex-shrink: 0; width: 28px; }
+.desktop-sidebar .brand small { font-size: .59rem; letter-spacing: .08em; }
+.desktop-sidebar nav { display: grid; gap: 5px; }
+.desktop-sidebar .nav-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 45px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--desktop-muted);
+  text-transform: none;
+  text-align: left;
+  font-size: 1rem;
+  letter-spacing: .015em;
+}
+.desktop-sidebar .nav-tab::before {
+  content: "";
+  width: 5px;
+  height: 15px;
+  border-radius: 2px;
+  background: #586b7f;
+}
+.desktop-sidebar .nav-tab.selected {
+  background: #192e37;
+  border-color: #2b4c55;
+  color: #e7fffa;
+}
+.desktop-sidebar .nav-tab.selected::before { background: var(--desktop-accent); }
+.desktop-sidebar-footer { display: grid; gap: 12px; margin-top: auto; }
+.desktop-local { color: var(--desktop-muted); font-size: .85rem; }
+.desktop-local::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 8px 1px 3px;
+  border-radius: 50%;
+  background: var(--desktop-accent);
+}
+.desktop-header {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--desktop-space);
+  border-bottom: 1px solid var(--desktop-line);
+  background: #121d28;
+  font-size: 1.06rem;
+  font-weight: 600;
+}
+.desktop-header .system { position: static; }
+.desktop-header .system-label { color: var(--desktop-muted); }
+.desktop-header .system-label i { display: none; }
+.windows-shell #menu > main {
+  grid-area: 2 / 2;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.desktop-secondary {
+  padding: 8px 11px;
+  min-height: 34px;
+  color: var(--desktop-text);
+  background: #202e3b;
+  border: 1px solid #3b4d5f;
+  border-radius: 5px;
+  font-weight: 600;
+}
+.windows-shell #menu .primary.start {
+  justify-content: center;
+  min-height: 45px;
+  background: var(--desktop-accent);
+  color: #10241f;
+  border: 0;
+  border-radius: 5px;
+  font-style: normal;
+}
+.windows-shell #menu .primary.start .play-icon { border-left-color: currentColor; }
+.desktop-kicker {
+  color: var(--desktop-accent);
+  font-size: .78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .13em;
+}
+
+.windows-shell #drive {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(222px, .41fr);
+  gap: 16px;
+  padding: var(--desktop-space);
+}
+.windows-shell .city-hero {
+  align-items: end;
+  height: auto;
+  min-height: clamp(300px, 46vh, 480px);
+  padding: clamp(18px, 3vw, 38px);
+  background: #152638 var(--desktop-location) center / cover no-repeat;
+  border-radius: var(--desktop-radius);
+  border: 1px solid var(--desktop-line);
+}
+.windows-shell .city-hero[data-map-type="map"] { background-position: right center; }
+.windows-shell .city-hero:before {
+  background: linear-gradient(95deg, #102032da, #0d182352 68%, #0d182314),
+    linear-gradient(0deg, #101923 1%, #10192386 37%, transparent 86%);
+}
+.windows-shell .hero .eyebrow { color: var(--desktop-accent); font-size: .76rem; }
+.windows-shell .hero .eyebrow i { background: var(--desktop-accent); }
+.windows-shell .city-hero h1 {
+  margin: 8px 0 13px;
+  font-size: clamp(2.8rem, 6.6vw, 6.7rem);
+  font-style: normal;
+  text-transform: uppercase;
+  letter-spacing: -.025em;
+  line-height: .91;
+}
+.windows-shell .city-hero h1 span { color: var(--desktop-text); }
+.windows-shell .hero .intro { max-width: 410px; color: #dde6ed; font-size: 1.06rem; }
+.windows-shell .hero-actions { margin-top: 16px; }
+.windows-shell .hero-actions .secondary { min-height: 38px; padding: 6px 12px; }
+.windows-shell .city-coordinate { display: none; }
+
+.desktop-session {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 13px;
+  padding: clamp(13px, 1.5vw, 23px);
+  border-radius: var(--desktop-radius);
+  border: 1px solid var(--desktop-line);
+  background: var(--desktop-panel);
+}
+.desktop-session h2 { font: 600 1.27rem Barlow, sans-serif; }
+.desktop-session .mode-picker { display: flex; gap: 3px; }
+.desktop-session .mode-picker button {
+  flex: 1;
+  white-space: nowrap;
+  padding: 7px;
+  font-size: .88rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.desktop-session .mode-picker button.selected { background: #2b474b; border-color: #517c79; color: #d6fff4; }
+.desktop-session .city-options { display: grid; gap: 4px; margin-top: 10px; }
+.desktop-session .city-options label { font-size: .88rem; color: var(--desktop-muted); }
+.desktop-session .city-options select {
+  width: 100%;
+  min-height: 34px;
+  padding-left: 7px;
+  color: var(--desktop-text);
+  background-color: #121d28;
+  border-color: #435569;
+  border-radius: 4px;
+}
+.desktop-vehicle { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.desktop-vehicle div { min-width: 0; }
+.desktop-vehicle span, .desktop-conditions dt { display: block; color: var(--desktop-muted); font-size: .81rem; }
+.desktop-vehicle strong { display: block; overflow-wrap: anywhere; font-size: 1.02rem; }
+.desktop-conditions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin: 0; }
+.desktop-conditions div { padding: 7px 0; border-top: 1px solid var(--desktop-line); }
+.desktop-conditions dd { margin: 3px 0 0; font-size: .94rem; font-weight: 600; }
+.desktop-session .start { margin-top: auto; }
+
+.windows-shell .circuits { grid-column: 1 / -1; padding: 0; }
+.windows-shell .circuits .section-bar { margin: 3px 0 10px; }
+.windows-shell .circuits h2 { font: 600 1.28rem Barlow, sans-serif; }
+.windows-shell .track-list {
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 9px;
+}
+.windows-shell .track-card {
+  min-height: 117px;
+  padding: 10px 8px;
+  border-radius: 6px;
+  border-color: var(--desktop-line);
+}
+.windows-shell .track-card.selected { border-color: var(--desktop-accent); }
+.windows-shell .track-card strong { font-size: 1.35rem; }
+.windows-shell .track-card em { display: none; }
+.windows-shell .track-card small { color: #e5edf5; }
+.desktop-shortcuts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  list-style: none;
+  margin: 1px 0 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--desktop-line);
+  color: var(--desktop-muted);
+  font-size: .88rem;
+}
+.desktop-shortcuts kbd { margin-right: 4px; color: var(--desktop-text); }
+
+.windows-shell .interior {
+  padding: var(--desktop-space);
+  min-height: 100%;
+  background: radial-gradient(ellipse at top left, #192838, var(--desktop-bg) 56%);
+}
+.windows-shell .interior-heading h1 { font-size: clamp(2.65rem, 5vw, 4.65rem); font-style: normal; }
+.windows-shell .interior-heading .eyebrow { display: none; }
+.desktop-garage-workspace {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(150px, 211px) minmax(0, 1fr);
+  gap: 12px;
+}
+.desktop-inventory { padding: 10px; border: 1px solid var(--desktop-line); border-radius: 7px; background: var(--desktop-panel); }
+.desktop-inventory label { display: block; margin-bottom: 5px; color: var(--desktop-muted); }
+.desktop-inventory input {
+  width: 100%;
+  min-height: 34px;
+  margin-bottom: 9px;
+  padding: 5px 8px;
+  color: var(--desktop-text);
+  background: #101a25;
+  border: 1px solid #46596c;
+  border-radius: 4px;
+}
+.desktop-inventory p { padding: 8px 0; color: var(--desktop-muted); }
+.windows-shell .desktop-inventory .car-list { grid-template-columns: 1fr; max-height: 61vh; overflow: auto; gap: 5px; }
+.windows-shell .desktop-inventory .car-card { min-height: 49px; padding: 7px; border-radius: 4px; flex-wrap: wrap; }
+.windows-shell .desktop-inventory .car-card strong { font-size: 1.08rem; }
+.windows-shell .desktop-inventory .car-card img { width: 42px; }
+.windows-shell .garage-layout { min-width: 0; grid-template-columns: minmax(0, 1.4fr) minmax(215px, 1fr); border-radius: 7px; overflow: clip; }
+.windows-shell .garage-layout #showroom { top: 0; min-height: 330px; }
+.windows-shell .garage-info { min-width: 0; }
+.windows-shell .desktop-settings { gap: 12px; }
+.windows-shell .setting-panel { min-width: 0; background: var(--desktop-panel); border-color: var(--desktop-line); border-radius: 7px; }
+.desktop-audio details { margin: 9px 0; }
+
+.desktop-splash {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(320px, .76fr) minmax(0, 1fr);
+  background: linear-gradient(90deg, #101720 4%, #101720ef 30%, #10172012 74%),
+    linear-gradient(0deg, #0b111bec, transparent 42%), #101720 url(/assets/hero.jpg) 65% 52% / cover;
+}
+.desktop-splash-content {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 25px 8vw;
+}
+.desktop-splash h1 {
+  color: var(--desktop-text);
+  font-size: clamp(3.3rem, 7.5vw, 8rem);
+  line-height: .9;
+  font-style: normal;
+  text-transform: uppercase;
+}
+.desktop-splash p { color: #c9d7e5; font-size: 1.04rem; }
+.desktop-boot-indicator {
+  width: min(220px, 100%);
+  height: 3px;
+  margin-top: 12px;
+  background: linear-gradient(90deg, transparent, var(--desktop-accent), transparent) 0 0 / 55% 100% no-repeat, #304451;
+  animation: desktop-boot 1.5s ease-in-out infinite alternate;
+}
+@keyframes desktop-boot { to { background-position: 100% 0, 0 0; } }
+.desktop-boot-failed .desktop-boot-indicator { display: none; }
+
+.windows-shell #loading {
+  grid-template-columns: minmax(350px, .77fr) minmax(0, 1fr);
+  gap: 0;
+  place-items: stretch;
+  background: #0d1722;
+  backdrop-filter: none;
+}
+.desktop-load-art {
+  grid-area: 1 / 1 / 2 / -1;
+  background: #1d2b38 center / cover no-repeat;
+}
+.desktop-load-art::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #101923 6%, #101923d9 39%, #10192316 91%),
+    linear-gradient(0deg, #101923e0, transparent 58%);
+}
+.windows-shell #loading .overlay-card {
+  z-index: 1;
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-self: stretch;
+  width: auto;
+  max-width: 545px;
+  margin: 20px clamp(20px, 5vw, 70px);
+  padding: clamp(16px, 2.7vw, 34px);
+  gap: 11px;
+  background: #101a26eb;
+  border: 1px solid #465c70;
+  border-radius: var(--desktop-radius);
+}
+.desktop-load-identity { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; }
+#desktop-load-vehicle { color: var(--desktop-muted); font-size: .87rem; }
+.windows-shell #loading h2 {
+  color: var(--desktop-text);
+  font-size: clamp(2.5rem, 5.1vw, 4.55rem);
+  line-height: .91;
+  text-transform: uppercase;
+  font-style: normal;
+}
+.windows-shell #loading-note { color: #c4d1df; font-size: 1rem; }
+.windows-shell #loading .loading-line { display: none; }
+.desktop-load-stages { display: grid; gap: 4px; list-style-type: none; padding: 0; margin: 5px 0; }
+.desktop-load-stages li { display: flex; align-items: center; gap: 9px; padding: 6px; color: var(--desktop-muted); font-size: .94rem; }
+.desktop-load-stages li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1px solid #8195a8; }
+.desktop-load-stages [data-state="active"] {
+  color: #ecfffc;
+  background: #25423c;
+  border-radius: 4px;
+}
+.desktop-load-stages [data-state="active"]::before, .desktop-load-stages [data-state="done"]::before {
+  border-color: var(--desktop-accent);
+  background: var(--desktop-accent);
+}
+.desktop-load-stages [data-state="failed"] { color: #ffb6aa; }
+.desktop-load-stages [data-state="failed"]::before { border-color: #ff9b8a; background: #ff9b8a; }
+.windows-shell #cancel-load { justify-self: start; min-height: 36px; padding: 7px 12px; }
+
+@media (max-width: 1080px) {
+  .windows-shell .garage-layout { grid-template-columns: minmax(0, 1fr); }
+  .windows-shell .garage-layout #showroom { position: relative; }
+}
+@media (max-width: 900px) {
+  .windows-shell .desktop-settings { grid-template-columns: minmax(0, 1fr); }
+  .windows-shell .city-hero { min-height: 285px; }
+  .windows-shell #loading { grid-template-columns: minmax(330px, 1fr) minmax(0, .7fr); }
+}
+@media (max-height: 640px) {
+  .windows-shell #loading .overlay-card { margin-top: 9px; margin-bottom: 9px; gap: 7px; }
+  .desktop-load-stages li { padding: 3px 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-boot-indicator { animation: none; background-position: center; }
+}

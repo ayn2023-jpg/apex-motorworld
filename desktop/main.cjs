@@ -1,12 +1,14 @@
 const { app, BrowserWindow, dialog, net, protocol, session, shell } = require('electron');
-const { join, resolve, relative, isAbsolute, sep } = require('node:path');
+const { join, resolve, relative, isAbsolute, extname, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { readFile } = require('node:fs/promises');
 
 const scheme = 'apex';
 const origin = 'apex://game';
 const releases = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/latest';
 const assetCredits = origin + '/assets/credits.txt';
 const smoke = process.argv.includes('--smoke-test');
+const windowsLayout = process.platform === 'win32';
 let gameWindow;
 
 protocol.registerSchemesAsPrivileged([{
@@ -14,19 +16,43 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
 }]);
 
-function serveGame(request) {
+async function serveGame(request) {
   const url = new URL(request.url);
   if (url.protocol !== scheme + ':' || url.host !== 'game') return new Response(null, { status: 404 });
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
   try {
-    const root = app.isPackaged ? join(process.resourcesPath, 'game') : join(__dirname, '..', 'dist');
     const pathname = decodeURIComponent(url.pathname);
-    const file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+    const gameRoot = app.isPackaged ? join(process.resourcesPath, 'game') : join(__dirname, '..', 'dist');
+    const desktopRoot = join(__dirname, 'ui');
+    const desktopAsset = windowsLayout && pathname.startsWith('/_desktop/');
+    const root = desktopAsset ? desktopRoot : gameRoot;
+    if (windowsLayout && (pathname === '/' || pathname === '/index.html')) {
+      const headers = { 'Content-Type': 'text/html; charset=utf-8' };
+      if (request.method === 'HEAD') return new Response(null, { headers });
+      const [page, splash] = await Promise.all([
+        readFile(join(gameRoot, 'index.html'), 'utf8'),
+        readFile(join(desktopRoot, 'splash.html'), 'utf8'),
+      ]);
+      return new Response(page
+        .replace('<html ', '<html class="windows-shell" ')
+        .replace('</head>', '<link rel="stylesheet" href="/_desktop/shell.css"><script defer src="/_desktop/shell.js"></script></head>')
+        .replace('<body>', '<body>' + splash), { headers });
+    }
+    const resource = desktopAsset ? pathname.slice('/_desktop'.length) : pathname;
+    const file = resolve(root, '.' + (resource === '/' ? '/index.html' : resource));
     const inside = relative(root, file);
     if (!inside || inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside)) {
       return new Response(null, { status: 404 });
+    }
+    if (desktopAsset) {
+      const mime = { '.css': 'text/css', '.js': 'text/javascript' }[extname(file)];
+      if (!mime) return new Response(null, { status: 404 });
+      const content = await readFile(file).catch(() => null);
+      return content ? new Response(request.method === 'HEAD' ? null : content, {
+        headers: { 'Content-Type': mime + '; charset=utf-8' },
+      }) : new Response(null, { status: 404 });
     }
     return net.fetch(pathToFileURL(file).href, {
       method: request.method,
@@ -68,7 +94,12 @@ async function openGame() {
       ]).then(([map, data]) => {
         const bytes = new Uint8Array(map);
         document.querySelector('[data-tab="settings"]').click();
-        return document.title.includes('Apex Motorworld') && !document.getElementById('settings').hidden &&
+        const desktopReady = !${windowsLayout} || (
+          document.querySelector('#desktop-splash').hidden &&
+          document.querySelector('.desktop-sidebar') &&
+          document.querySelector('.desktop-settings .desktop-audio')
+        );
+        return desktopReady && document.title.includes('Apex Motorworld') && !document.getElementById('settings').hidden &&
           bytes[0] === 31 && bytes[1] === 139 && data.cars.some(car => car.id === 'c44');
       })
     `);

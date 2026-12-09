@@ -55,6 +55,11 @@ const infotainment=setupInfotainment({get:$,session:()=>session,openMap,drawRoad
   session?.setDrivingOptions(settings);
 }});
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+function reportSessionLoad(stage) {
+  if (document.documentElement.classList.contains('windows-shell')) {
+    document.dispatchEvent(new CustomEvent('apex-session-load', {detail: stage}));
+  }
+}
 
 function toast(message) {
   $('toast').textContent=message;
@@ -640,19 +645,22 @@ async function start() {
   $('game').hidden=false;
   $('loading').hidden=false;
   $('menu').hidden=true;
+  reportSessionLoad('engine');
   $('best-time').textContent=activeTrial?`Best ${formatTime(bests[bestKey])}`:'';
   $('map-button').disabled=!city;
   $('map-button').setAttribute('aria-label','Open '+(isJapan?chosen.name:'New York City')+' map');
   $('flight-switch').title=isJapan?'G to start or leave a scenic flight':'G to board normally · Shift+G for unauthorized boarding';
   $('map-key').hidden=$('pause-map').hidden=!city;
-  const audio=makeAudio(Number(preferences.volume)/100,audioMix(preferences));
-  audio.setShuffle(preferences.shuffle==='on');
-  audio.wake();
+  let audio;
   try {
+    audio=makeAudio(Number(preferences.volume)/100,audioMix(preferences));
+    audio.setShuffle(preferences.shuffle==='on');
+    audio.wake();
     const [{makeSession},music]=await Promise.all([import('./sim.js?v=35'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
     audio.setTracks(music);
     infotainment.library(music);
     if (id!==loadId){audio.dispose();return;}
+    reportSessionLoad('world');
     let course;
     if(city){
       const {loadCityData,cityCourse}=await import('./manhattan.js?v=31');
@@ -661,6 +669,7 @@ async function start() {
       if(garageReturn?.track===chosen.id){course.spawn(garageReturn);garageReturn=null;}
     } else course=courses.get(chosen.id);
     if(id!==loadId){audio.dispose();return;}
+    reportSessionLoad('vehicle');
     try {
       prepareMinimap(course);
       const created=await makeSession({
@@ -710,12 +719,13 @@ async function start() {
     $('hud').hidden=false;
     $('world').querySelector('canvas').focus();
   } catch (error) {
-    audio.dispose();
+    audio?.dispose();
     if(id!==loadId)return;
     console.error('Could not start driving session',error);
     $('loading-title').textContent='Could not start';
     $('loading-note').textContent='Use a desktop browser with WebGL 2 and hardware acceleration. Try Balanced quality if your graphics device is under load.';
     document.querySelector('.loading-line').classList.add('failed');
+    reportSessionLoad('failed');
   }
 }
 

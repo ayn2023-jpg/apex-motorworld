@@ -18,6 +18,8 @@ The downloads and browser game are public and require no GitHub account. The des
 
 Use the [browser version](https://ayn2023-jpg.github.io/apex-motorworld/) if your platform has no installer or you prefer to play without installing anything. Each desktop release includes SHA-256 checksums. For a launch problem, [open a GitHub issue](https://github.com/ayn2023-jpg/apex-motorworld/issues) with your operating system, CPU architecture, and the exact error.
 
+The Windows app has a dedicated launcher. Use the left sidebar for Drive, Garage, and Settings. Session setup shows the selected car, weather, and resolution before you launch. The Garage can filter vehicles by name or type, and the session loading screen shows which step is running.
+
 ## Map atlas
 
 | Region | Explore | Data and in-game details |
