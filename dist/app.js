@@ -1,3 +1,5 @@
+import {usa,liveData} from './worldStreamer.js';
+import {openAtlas} from './live-atlas.js';
 import { tracks, cars, cameraNames, cityDistricts, clamp, formatTime, manhattan, japan, japanRegions, viewDistances } from './data.js?v=33';
 import { buildCourse } from './course.js';
 import { factoryTune, normalizeTune, tuneCar, tuneOptions } from './tuning.js?v=31';
@@ -18,8 +20,8 @@ import { controllerMenus } from './controller.js';
 const $=id=>document.getElementById(id);
 for(const plane of fleet)$('aircraft-choice').add(new Option(plane.name,plane.id));
 const settingsKey='apex-weather-settings-v2';
-const defaults={quality:'high',camera:'0',units:'kmh',weather:'circuit',daylight:'golden',traffic:'normal',transmission:'auto',assist:'on',repair:'on',volume:'62',track:'manhattan',car:'vesper',mode:'free',spawn:'5'};
-const locations=[manhattan,japan,...tracks];
+const defaults={quality:'high',camera:'0',units:'kmh',weather:'circuit',daylight:'golden',traffic:'normal',transmission:'auto',assist:'on',repair:'on',volume:'62',track:'usa',car:'vesper',mode:'free',spawn:'5'};
+const locations=[usa,manhattan,japan,...tracks];
 const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free','trial'],spawn:cityDistricts.map((_,i)=>String(i+1))};
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key))||{}; }
@@ -32,14 +34,14 @@ function save(key,value) {
 const old=read('apex-weather-settings');
 Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursuit:'on',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruiseMph:'65',landingAirport:'KJFK'});
 Object.assign(choices,{resolution:['720','1080','1440','2160'],viewDistance:Object.keys(viewDistances),abs:['on','off'],pursuit:['on','six','off'],sapporoSpawn:['5','12','19','25'],japanRegion:japanRegions.map(r=>r.id),consolePage:['media','navigation','vehicle','audio']});
-Object.assign(defaults,{frameLimit:'60',adaptiveResolution:'on'});
-Object.assign(choices,{frameLimit:['30','60','120','display'],adaptiveResolution:['on','off']});
+Object.assign(defaults,{ultraFx:'off',frameLimit:'60',adaptiveResolution:'on'});
+Object.assign(choices,{ultraFx:['off','on'],frameLimit:['30','60','120','display'],adaptiveResolution:['on','off']});
 if (/\bXbox\b/i.test(navigator.userAgent)) {
   Object.assign(defaults,{quality:'balanced',resolution:'720',viewDistance:'compact',frameLimit:'30'});
 }
 choices.landingAirport=['KJFK','KLGA'];
 for(const key of ['shuffle','aeb','laneAssist','blindSpot','damageModel','ducking'])choices[key]=['on','off'];
-const preferences={...defaults,...old,track:'manhattan',...read(settingsKey)};
+const preferences={...defaults,...old,...read(settingsKey)};
 if(preferences.track==='sapporo')preferences.track='japan';
 const savedCar=preferences.car;
 for (const [key,values] of Object.entries(choices)) if (!values.includes(preferences[key])) preferences[key]=defaults[key];
@@ -125,7 +127,7 @@ function refreshJapan(){
 }
 function selectTrack(id) {
   preferences.track=id;
-  const city=id==='manhattan'||id==='japan';
+  const city=id==='manhattan'||id==='japan'||id==='usa';
   $('city-options').hidden=id!=='manhattan';
   $('sapporo-options').hidden=id!=='japan';
   const selection=id==='japan'?activeJapan():locations.find(place=>place.id===id);
@@ -151,10 +153,10 @@ for (const spec of locations) {
   const btn=document.createElement('button');
   btn.className='track-card';
   btn.dataset.track=spec.id;
-  const city=spec===manhattan||spec===japan;
+  const city=spec===manhattan||spec===japan||spec===usa;
   btn.style.setProperty('--art',spec===japan?'url(assets/sapporo/map.png)':city?'url(assets/manhattan/map.webp)':`url(assets/${spec.id}.jpg)`);
   if(city)btn.classList.add('city-card');
-  const description=spec===japan?'Sapporo and six more locations':city?'Five boroughs · JFK · LaGuardia':`${(courses.get(spec.id).length/1000).toFixed(2)} km · ${spec.tag}`;
+  const description=spec===usa?'Stream terrain, streets and buildings by GPS':spec===japan?'Sapporo and six more locations':city?'Five boroughs · JFK · LaGuardia':`${(courses.get(spec.id).length/1000).toFixed(2)} km · ${spec.tag}`;
   btn.innerHTML=`<span><span class="track-kind">${spec.kind}</span><strong>${spec.name}</strong><small>${description}</small></span><em></em>`;
   btn.addEventListener('click',()=>selectTrack(spec.id));
   $('track-list').append(btn);
@@ -325,14 +327,14 @@ for(const [i,label] of cityDistricts.entries()){
   }
   spawnGroups.get(borough).append(new Option(label,String(id)));
 }
-for (const name of ['quality','resolution','viewDistance','frameLimit','adaptiveResolution','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','repair','volume','spawn','sapporoSpawn']) {
+for (const name of ['ultraFx','quality','resolution','viewDistance','frameLimit','adaptiveResolution','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','repair','volume','spawn','sapporoSpawn']) {
   const el=$(name);
   el.value=preferences[name];
   const update=()=>{
     preferences[name]=el.value;
     $('volume-readout').textContent=preferences.volume+'%';
     persist();
-    if(['resolution','viewDistance','frameLimit','adaptiveResolution'].includes(name))session?.setGraphics({...preferences,refreshHint});
+    if(['ultraFx','resolution','viewDistance','frameLimit','adaptiveResolution'].includes(name))session?.setGraphics({...preferences,refreshHint});
     if(name==='pursuit')session?.setPursuit(preferences.pursuit);
   };
   el.addEventListener('input',update);
@@ -398,7 +400,7 @@ function prepareMinimap(course) {
       flightMapCache=copy;
     };
     mapCache=image;
-    image.src=course.data.image;
+    if(course.data.image)image.src=course.data.image;
     return;
   }
   activeCity=null;
@@ -463,7 +465,8 @@ function drawMinimap(race,now) {
     const sw=240/scale*width/meta.width;
     const sh=184/scale*height/meta.depth;
     minimap.fillStyle='#141d27';minimap.fillRect(0,0,240,184);
-    if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
+    if(activeCity.live){for(const tile of activeCity.images.values())if(tile.z===15&&tile.texture?.image){const s=tile.size*scale;minimap.save();minimap.translate(120+(tile.ox-race.x)*scale,92+(tile.oz-race.z)*scale+s);minimap.scale(1,-1);minimap.drawImage(tile.texture.image,0,0,s,s);minimap.restore();}}
+    else if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
     if(race.flying){
       minimap.save();
       minimap.lineWidth=1.4;
@@ -650,7 +653,7 @@ async function start() {
   if (!$('game').hidden) return;
   const id=++loadId;
   const chosen=preferences.track==='japan'?activeJapan():locations.find(place=>place.id===preferences.track);
-  const isJapan=preferences.track==='japan',city=chosen===manhattan||isJapan;
+  const isJapan=preferences.track==='japan',city=chosen===manhattan||isJapan||chosen===usa;
   activeTrial=!city&&preferences.mode==='trial';
   const car=currentCar();
   const tuneKey=[car.tune.tyres,car.tune.gearbox,car.tune.chassis];
@@ -670,7 +673,7 @@ async function start() {
   reportSessionLoad('engine');
   $('best-time').textContent=activeTrial?`Best ${formatTime(bests[bestKey])}`:'';
   $('map-button').disabled=!city;
-  $('map-button').setAttribute('aria-label','Open '+(isJapan?chosen.name:'New York City')+' map');
+  $('map-button').setAttribute('aria-label','Open '+chosen.name+' map');
   $('flight-switch').title=isJapan?'G to start or leave a scenic flight':'G to board normally · Shift+G for unauthorized boarding';
   $('map-key').hidden=$('pause-map').hidden=!city;
   let audio;
@@ -678,7 +681,7 @@ async function start() {
     audio=makeAudio(Number(preferences.volume)/100,audioMix(preferences));
     audio.setShuffle(preferences.shuffle==='on');
     audio.wake();
-    const [{makeSession},music]=await Promise.all([import('./sim.js?v=38'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
+    const [{makeSession},music]=await Promise.all([import('./sim.js?v=40'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
     audio.setTracks(music);
     infotainment.library(music);
     if (id!==loadId){audio.dispose();return;}
@@ -686,8 +689,8 @@ async function start() {
     let course;
     if(city){
       const {loadCityData,cityCourse}=await import('./manhattan.js?v=38');
-      const data=isJapan?await (await import('./sapporo.js?v=27')).loadJapan(chosen.id):await loadCityData();
-      course=cityCourse(data,isJapan?preferences.sapporoSpawn:preferences.spawn);
+      const data=chosen===usa?liveData():isJapan?await (await import('./sapporo.js?v=27')).loadJapan(chosen.id):await loadCityData();
+      course=cityCourse(data,data.live?100:isJapan?preferences.sapporoSpawn:preferences.spawn);
       if(garageReturn?.track===chosen.id){course.spawn(garageReturn);garageReturn=null;}
     } else course=courses.get(chosen.id);
     if(id!==loadId){audio.dispose();return;}
@@ -705,7 +708,7 @@ async function start() {
           else if(action==='next'||action==='prev')audio.skipTrack(action==='next'?1:-1);
           else if(action==='shuffle'){preferences.shuffle=audio.shuffle?'off':'on';audio.setShuffle(preferences.shuffle==='on');persist();}
           else infotainment.choose(action);
-        },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||mapDialog.open||boatDialog.open||$('controller-options')?.open,
+        },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||$('live-atlas').open||$('gfx-command').open||mapDialog.open||boatDialog.open||$('controller-options')?.open,
         requestBoatGarage(dock){
           if(!session||boatDialog.open)return;
           selectedDock=dock;$("boat-garage-title").textContent=dock.name;
@@ -753,7 +756,13 @@ async function start() {
 }
 
 function openMap() {
-  if(!session||!activeCity||mapDialog.open)return;
+  if(!session||!activeCity||mapDialog.open||$('live-atlas').open)return;
+  if(activeCity.live){
+    const current=session,wasPaused=!$('paused').hidden;
+    current.setPause(true);
+    openAtlas(activeCity,lastRace,{move:p=>current.respawn(p),waypoint:p=>{waypoint=p;guidance?.reset(p);lastMap=-Infinity;},
+      close:()=>{if(session===current&&!wasPaused)current.setPause(false);}});return;
+  }
   const activeSession=session;
   $('map-title').textContent=activeCity.spec?.name??manhattan.name;
   $('japan-travel').hidden=preferences.track!=='japan';
@@ -807,8 +816,16 @@ $('pause').onclick=()=>setPause(true);
 $('resume').onclick=()=>setPause(false);
 $('restart').onclick=()=>{session?.restart();setPause(false);};
 window.addEventListener('keydown',event=>{
-  if (!session||dialog.open||mapDialog.open||event.code!=='Escape'||event.repeat) return;
+  if (!session||document.querySelector('dialog[open]')||event.code!=='Escape'||event.repeat) return;
   event.preventDefault();
   setPause($('paused').hidden);
 });
 document.addEventListener('visibilitychange',()=>{ if (document.hidden&&session) setPause(true); });
+
+function toggleCinema(){const e=$('ultraFx');e.value=e.value==='on'?'off':'on';e.dispatchEvent(new Event('input'));}
+window.addEventListener('keydown',event=>{
+  if(event.repeat||event.target.matches?.('input,textarea,select'))return;
+  if(event.code==='F10'){event.preventDefault();toggleCinema();}
+  else if(event.key==='/'&&!document.querySelector('dialog[open]')){event.preventDefault();const d=$('gfx-command');d.showModal();d.querySelector('input').value='/';d.querySelector('input').focus();}
+});
+$('gfx-command').querySelector('form').onsubmit=e=>{const input=e.currentTarget.querySelector('input');if(input.value.trim().toLowerCase()==='/gfx 10x')toggleCinema();};

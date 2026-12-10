@@ -98,3 +98,12 @@ Three.js r180 is provided under the MIT license in vendor/THREE-LICENSE.txt.
 Barlow is provided under the SIL Open Font License in assets/BARLOW-LICENSE.txt.
 
 Imported fleet supplied by the player: DAF XF 2013 (Truck.zip OBJ and textures), Zedone (Blender model and packed floor textures), Superyacht (OBJ/MTL), Missouri2 (OBJ). Hosted meshes optimized with meshoptimizer (MIT license).
+
+Live USA map
+Imagery, hydrography, topographic maps and shaded relief: USGS The National Map (https://apps.nationalmap.gov/services/).
+Terrarium elevation and normal tiles: AWS Open Data Terrain Tiles, Mapzen and contributing elevation surveys (https://registry.opendata.aws/terrain-tiles/).
+Building and road vectors: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors (https://www.openstreetmap.org/copyright). Fallback vectors: VersaTiles, OpenStreetMap contributors.
+Supplementary imagery, transportation and hillshade: Esri World Imagery, Esri and its imagery providers. Source details: https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9
+OpenTopoMap: © OpenStreetMap contributors, SRTM; cartography © OpenTopoMap (CC BY-SA). OpenRailwayMap: © OpenStreetMap contributors, OpenRailwayMap (CC BY-SA).
+ESA WorldCover 2021 v200: ESA WorldCover project, CC BY 4.0, accessed via Microsoft Planetary Computer.
+PBF / Vector Tile decoding: pbf and @mapbox/vector-tile, with point-geometry and ieee754; see dist/vendor license files.

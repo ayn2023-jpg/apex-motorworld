@@ -44,7 +44,7 @@ export function hullClear(spec,depth,x,z,yaw,margin=0,lead=0){
 export function boatBerth(spec,marina,data){
   const depth=data.boatDepth??data.waterDepth;
   const distances=spec.length<35?[0,9,18,33,55,90,130]:[108,140,180,230,295,375,520];
-  for(const origin of [marina,...marinas.filter(item=>item.id!==marina.id)]){
+  for(const origin of [marina,...(data.marinas??marinas).filter(item=>item.id!==marina.id)]){
     for(const distance of distances)for(const offset of [0,.36,-.36,.70,-.70,1.1,-1.1,1.65,-1.65]){
       const heading=origin.heading+offset;
       const x=origin.x+Math.sin(heading)*distance,z=origin.z+Math.cos(heading)*distance;

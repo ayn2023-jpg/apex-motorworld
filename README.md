@@ -22,6 +22,16 @@ Use the [browser version](https://ayn2023-jpg.github.io/apex-motorworld/) if you
 
 The Windows app has a dedicated launcher with searchable Garage, separate Display, Driving, Audio and Content settings, and staged loading with a lower-graphics retry. All editions offer frame rate targets, adaptive resolution, and standard controller support. [Platform compatibility and Xbox browser play](docs/platforms.md)
 
+## Live USA world
+
+Select **United States** in Drive to stream aerial imagery, elevation, roads, buildings and water as you travel. The first visit needs internet access. Regular visits reuse downloaded tiles through IndexedDB. Select **New York City** or one of the seven Japanese regions for the bundled offline surveys.
+
+Press **M** to open the live atlas. Drag to pan, scroll to zoom, then click a point and choose **Travel here** or **Set waypoint**. The location menu includes JFK, LaGuardia, LAX and boat garages. Regional coverage, imagery dates and building heights vary by source. If a layer fails, other layers continue loading. Road guidance uses the currently streamed road network.
+
+**F10**, **Settings → Display → 10x Photoreal**, or the **/gfx 10x** command toggles the optional cinematic renderer. It adds half-resolution clouds and reflections, exposure adaptation, car-paint reflections and wet-road shading. Performance depends on GPU, drivers, connectivity and scene density.
+
+Every branch push builds a Windows x64 installer. The commit-specific Windows prerelease includes **ApexMotorworld-Setup.exe** and a SHA-256 checksum. Versioned releases continue to include Windows, macOS and Linux. [GitHub Releases](https://github.com/ayn2023-jpg/apex-motorworld/releases)
+
 ## Map atlas
 
 | Region | Explore | Data and in-game details |

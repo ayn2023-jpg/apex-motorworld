@@ -9,7 +9,7 @@
   <link rel="icon" href="assets/mark.png">
   <link rel="preload" href="assets/manhattan/map.webp" as="image">
   <link rel="stylesheet" href="style.css?v=32">
-  <script type="module" src="app.js?v=38"></script>
+  <script type="module" src="app.js?v=40"></script>
 </head>
 <body>
   <div id="menu">
@@ -85,6 +85,7 @@
         <div class="interior-heading"><p class="eyebrow"><i></i> GRAPHICS AND DRIVING</p><h1>SETTINGS</h1></div>
         <div class="settings-grid">
           <section class="setting-panel"><h2>Display</h2>
+            <label for="ultraFx"><span>10x Photoreal<small>Volumetric sky, reflections and cinematic lighting · F10</small></span><select id="ultraFx"><option value="off">Off</option><option value="on">On</option></select></label>
             <label for="quality"><span>Graphics quality<small>Controls shadows and scenery detail.</small></span><select id="quality"><option value="balanced">Balanced</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
             <label for="resolution"><span>Render resolution</span><select id="resolution"><option value="720">720p</option><option value="1080">1080p</option><option value="1440">1440p (2K)</option><option value="2160">2160p (4K)</option></select></label>
             <label for="frameLimit"><span>Frame rate target<small>Choose a target your display supports.</small></span><select id="frameLimit"><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="120">120 FPS</option><option value="display">Display refresh</option></select></label>
@@ -291,5 +292,12 @@
     </div>
   </dialog>
   <div id="toast" role="status" hidden></div>
-</body>
+<small id="world-source-status" hidden></small>
+<dialog id="live-atlas"><header><strong>United States · Live atlas</strong><button data-close>Close</button></header>
+<div class="atlas-toolbar"><select data-places aria-label="Destination"></select><select data-layer aria-label="Map layer">
+<option value="imagery">Aerial imagery</option><option value="topo">USGS topographic</option><option value="hydro">Waterways</option><option value="relief">USGS shaded relief</option><option value="satellite">Esri satellite</option><option value="transport">Transportation</option><option value="hillshade">World hillshade</option><option value="opentopo">OpenTopoMap</option><option value="osm">OpenStreetMap</option><option value="rail">OpenRailwayMap</option><option value="cover">ESA WorldCover</option></select><button data-out aria-label="Zoom out">−</button><button data-in aria-label="Zoom in">+</button></div>
+<canvas aria-label="Pan or select a GPS destination"></canvas><footer><span data-note></span><button data-waypoint>Set waypoint</button><button data-go>Travel here</button></footer>
+<small>USGS · Esri and imagery contributors · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · OpenTopoMap (CC BY-SA) · OpenRailwayMap · ESA WorldCover 2021</small></dialog>
+<dialog id="gfx-command"><form method="dialog"><label>Game command <input autocomplete="off" aria-label="Game command" placeholder="/gfx 10x"></label><button>Run</button></form></dialog>
+<style>#world-source-status{position:fixed;bottom:2px;left:6px;background:#121a20cb;color:white;padding:2px 5px;z-index:8;font:10px system-ui;pointer-events:none}#live-atlas{width:min(94vw,1100px);background:#152028;color:white;padding:16px;border:1px solid #58707c}#live-atlas header,#live-atlas footer,.atlas-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}#live-atlas header strong,#live-atlas footer span{margin-right:auto}#live-atlas canvas{width:100%;height:min(58vh,650px);display:block;touch-action:none;cursor:crosshair}#live-atlas a{color:inherit}#live-atlas button,#live-atlas select{padding:7px 10px}#gfx-command{color:white;background:#152028}</style></body>
 </html>

@@ -3,6 +3,8 @@ const { join, resolve, relative, isAbsolute, extname, sep } = require('node:path
 const { pathToFileURL } = require('node:url');
 const { readFile } = require('node:fs/promises');
 
+for(const feature of ['enable-webgl','enable-gpu-rasterization','ignore-gpu-blocklist'])app.commandLine.appendSwitch(feature);
+
 const scheme = 'apex';
 const origin = 'apex://game';
 const releases = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/latest';

@@ -113,7 +113,7 @@ function buildDrive() {
   retry.hidden = true;
   retry.onclick = () => {
     byId('cancel-load').click();
-    const values = {quality:'balanced', resolution:'720', viewDistance:'compact', frameLimit:'30'};
+    const values = {ultraFx:'off',quality:'balanced', resolution:'720', viewDistance:'compact', frameLimit:'30'};
     for (const [id, value] of Object.entries(values)) {
       byId(id).value = value;
       byId(id).dispatchEvent(new Event('input', { bubbles: true }));
@@ -133,9 +133,9 @@ function buildDrive() {
 
   function syncSession() {
     const track = drive.querySelector('[data-track].selected')?.dataset.track;
-    const selectedMap = track === 'japan' ? byId('japanRegion').value : track;
+    const selectedMap = track === 'japan' ? byId('japanRegion').value : track === 'usa' ? 'manhattan' : track;
     const image = maps[selectedMap] ?? maps.manhattan;
-    hero.dataset.mapType = track === 'manhattan' || track === 'japan' ? 'map' : 'circuit';
+    hero.dataset.mapType = track === 'usa' || track === 'manhattan' || track === 'japan' ? 'map' : 'circuit';
     hero.style.setProperty('--desktop-location', `url("${image}")`);
     art.style.backgroundImage = `url("${image}")`;
     byId('desktop-vehicle-name').textContent = byId('car-name').textContent;

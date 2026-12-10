@@ -1,0 +1,222 @@
+import {groundDetail,reliefTexture,enrichLandscape} from './world-ground.js';
+import * as T from './vendor/three.module.js';
+import {tileURL,mercator,geographic,sources,fetchTile,aerialTile,pixels,coverURL} from './world-sources.js';
+import {vectors,buildVectorTile} from './world-vector.js';
+import {detailBubble,worldMaterials} from './proximityRealism.js';
+import {makeAirports} from './airports.js?v=25';
+
+export const usa={id:'usa',name:'United States',kind:'Live open world',tag:'Aerial terrain and 3D streets · Internet required',weather:'dynamic'};
+export const destinations=[
+  ['Midtown',40.7580,-73.9855],['JFK Airport',40.6441,-73.7817],['LaGuardia Airport',40.7734,-73.8722],
+  ['Los Angeles International Airport',33.9425,-118.4081],['Chicago',41.882,-87.624],['Seattle',47.609,-122.337],
+  ['Grand Canyon',36.059,-112.137],['Anchorage',61.217,-149.90],['Honolulu',21.307,-157.858]
+];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+export function liveData(start=destinations[0]){
+  const center=mercator(start[1],start[2]),span=40075016.6856*Math.cos(start[1]*Math.PI/180);
+  const local=(u,v)=>({x:(u-center.u)*span,z:(v-center.v)*span});
+  const uv=(x,z)=>({u:center.u+x/span,v:center.v+z/span});
+  const points=destinations.map(([name,lat,lon],i)=>{const {u,v}=mercator(lat,lon);return {...local(u,v),name,id:i+1,heading:.5};});
+  const startPoint={...local(center.u,center.v),name:start[0],id:100,heading:.51};
+  const chunks=new Map(),images=new Map();
+  function lookup(x,z){const {u,v}=uv(x,z);return chunks.get(Math.floor(u*16384)+'/'+Math.floor(v*16384));}
+  function cell(x,z){const c=lookup(x,z);return c?.features?.cell(x-c.ox,z-c.oz)??1;}
+  function height(x,z){const c=lookup(x,z);if(!c)return 0;
+    const u=x-c.ox,v=z-c.oz;
+    if(c.features?.cell(u,v)===8){
+      for(const strip of c.features.strips){
+        for(const p of strip.points)if(Math.hypot(p.x-u,p.z-v)<strip.width*.57)return strip.elev;
+        if(strip.polygon){let inside=false;const a=strip.polygon;
+          for(let i=0,j=a.length-1;i<a.length;j=i++)if((a[i][1]>v)!==(a[j][1]>v)&&u<(a[j][0]-a[i][0])*(v-a[i][1])/(a[j][1]-a[i][1])+a[i][0])inside=!inside;
+          if(inside)return strip.elev;}
+      }
+    }
+    return c.height(u,v);
+  }
+  const data={live:true,spec:usa,uv,local,span,chunks,images,startPoint,
+    meta:{spawns:[startPoint,...points],landmarks:[],airports:[],minX:-span*center.u,minZ:-span*center.v,width:span,depth:span},
+    getCell:cell,getHeight:height,waterDepth:(x,z)=>{if(cell(x,z)!==10)return 0;for(const r of [2,6,18,42])if(cell(x-r,z)!==10||cell(x+r,z)!==10||cell(x,z-r)!==10||cell(x,z+r)!==10)return r*.23;return 14;},getWaterLevel:(x,z)=>height(x,z)+.16,
+    isCoastalLand:(x,z)=>cell(x,z)!==10,obstacleHeight:(x,z)=>{const c=lookup(x,z);return c?.features?.roofHeight(x-c.ox,z-c.oz)??18;},
+    traffic:{points:[],edges:[]},version:0,toGPS:(x,z)=>{const {u,v}=uv(x,z);return geographic(u,v);}};
+  data.marinas=[['Hudson River',40.7135,-74.0207],['San Francisco Bay',37.808,-122.397],['Seattle Waterfront',47.607,-122.353]].map(([name,lat,lon],i)=>{const q=mercator(lat,lon);return {...local(q.u,q.v),id:'live-dock-'+i,name,heading:0,marina:true};});
+  return data;
+}
+function terrainTexture(blob){
+  return createImageBitmap(blob,{imageOrientation:'flipY'}).then(image=>{
+    const t=new T.Texture(image);t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;t.anisotropy=4;return t;
+  });
+}
+function disposeTexture(texture){texture?.image?.close?.();texture?.dispose();}
+function release(tile){
+  tile.coast?.dispose();tile.waterMaterial?.dispose();
+  tile.controller.abort();tile.group.removeFromParent();
+  tile.group.traverse(m=>{m.geometry?.dispose();if(m.userData.ownMaterial){
+    disposeTexture(m.material.map);disposeTexture(m.material.normalMap);m.material.dispose();
+  }});
+}
+export async function makeStreamWorld(scene,renderer,course,quality,options){
+  const data=course.data,tiles=data.chunks,images=data.images,materials=worldMaterials(),bubble=detailBubble(scene);
+  const airports=await makeAirports(scene,course);
+  const ambient=new T.HemisphereLight(0xd4e4f6,0x897c67,1.7),sun=new T.DirectionalLight(0xffe0ba,2.8);
+  scene.add(ambient,sun,sun.target);scene.fog=new T.FogExp2(0xafc4ce,.000008);scene.background=new T.Color(0x9ebcd4);
+  let trailTime=-1,trailIndex=0;
+  let stopped=false,centerKey='',rain=0,dark=0,graphDirty=false,failures=0,graphTime=0,originX=0,originZ=0;
+  const nearBounds={value:new T.Vector4()},middleBounds={value:new T.Vector4()};
+  const info=document.getElementById('world-source-status');if(info)info.hidden=false;
+  function makeTile(x,y,z){
+    const size=data.span/2**z,{x:ox,z:oz}=data.local(x/2**z,y/2**z),group=new T.Group();
+    group.position.set(ox,0,oz);scene.add(group);
+    return {x,y,z,size,ox,oz,group,controller:new AbortController(),height:()=>0,retry:0};
+  }
+  function requestChunk(x,y){
+    const key=x+'/'+y;let c=tiles.get(key);
+    if(c&&(!c.retry||performance.now()<c.retry))return c;
+    if(c)release(c);
+    c=makeTile(x,y,14);tiles.set(key,c);
+    const signal=c.controller.signal;
+    c.task=(async()=>{
+      const [dem,layers]=await Promise.allSettled([
+        fetchTile(tileURL(sources.height,14,x,y),signal,-4).then(pixels),vectors(c,signal)
+      ]);signal.throwIfAborted();
+      if(dem.status==='fulfilled'){
+        const {width:w,height:h,data:rgb}=dem.value;
+        const heights=new Float32Array(w*h);
+        for(let i=0;i<heights.length;i++)heights[i]=rgb[4*i]*256+rgb[4*i+1]+rgb[4*i+2]/256-32768;
+        c.height=(x,z)=>{const u=clamp(x/c.size*w-.5,0,w-1.001),v=clamp(z/c.size*h-.5,0,h-1.001),i=Math.floor(u),j=Math.floor(v)*w+i,a=u-i,b=v-Math.floor(v);
+          return (1-b)*(heights[j]*(1-a)+heights[j+1]*a)+b*(heights[j+w]*(1-a)+heights[j+w+1]*a);};
+      }
+      if(layers.status==='fulfilled'){
+        c.features=buildVectorTile(c,layers.value,materials);graphDirty=true;data.version++;
+        void enrichLandscape(c,materials,()=>{data.version++;}).catch(()=>{});
+      }
+      for(const image of images.values())if(image.z===15&&image.x>>1===x&&image.y>>1===y)displace(image);
+      if(dem.status==='rejected'||layers.status==='rejected')throw Error('A terrain or street layer is unavailable');
+    })().catch(()=>{if(!signal.aborted){c.retry=performance.now()+30000;failures++;}});
+    return c;
+  }
+  function displace(t){
+    const g=t.surface?.geometry;if(!g)return;
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++)p.setY(i,data.getHeight(t.ox+p.getX(i),t.oz+p.getZ(i))-.035);
+    p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
+  }
+  function imageTile(x,y,z,priority){
+    if(y<0||y>=2**z||x<0||x>=2**z)return;
+    const key=[z,x,y].join('/');let t=images.get(key);
+    if(t&&(!t.retry||performance.now()<t.retry))return t;
+    if(t)release(t);t=makeTile(x,y,z);images.set(key,t);
+    const div=z===15?64:z===10?24:12,geo=new T.PlaneGeometry(t.size,t.size,div,div).rotateX(-Math.PI/2).translate(t.size/2,0,t.size/2);
+    const mat=new T.MeshStandardMaterial({color:z===15?0x87877a:0x678183,roughness:.92,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
+    if(z===15)groundDetail(mat,materials.common.wet);
+    else{
+      mat.onBeforeCompile=s=>{
+        s.uniforms.inner=z===10?nearBounds:middleBounds;
+        s.uniforms.tileBase={value:new T.Vector2(t.ox,t.oz)};
+        s.vertexShader='uniform vec2 tileBase;varying vec2 terrainGPS;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nterrainGPS=position.xz+tileBase;');
+        s.fragmentShader='uniform vec4 inner;varying vec2 terrainGPS;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(all(greaterThanEqual(terrainGPS,inner.xy))&&all(lessThan(terrainGPS,inner.zw))) discard;');
+      };
+    }
+    const mesh=new T.Mesh(geo,mat);mesh.userData.ownMaterial=true;t.group.add(mesh);t.surface=mesh;
+    if(z===15)displace(t);else{mesh.position.y=z===10?-120:-520;mesh.visible=false;}
+    const signal=t.controller.signal;
+    t.task=aerialTile(z,x,y,signal,priority).then(terrainTexture).then(texture=>{
+      if(signal.aborted){disposeTexture(texture);return;}
+      if(z!==15)fetchTile(tileURL(sources.height,z,x,y),signal,18).then(pixels).then(raw=>{
+        if(signal.aborted)return;const p=geo.attributes.position;
+        for(let i=0;i<p.count;i++){const a=clamp(Math.floor(p.getX(i)/t.size*raw.width),0,raw.width-1),b=clamp(Math.floor(p.getZ(i)/t.size*raw.height),0,raw.height-1);
+          const n=4*(b*raw.width+a);p.setY(i,raw.data[n]*256+raw.data[n+1]+raw.data[n+2]/256-32768);}
+        p.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingSphere();mesh.position.y=-2;
+      }).catch(()=>{});
+      t.texture=texture;mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;mesh.visible=true;
+    }).catch(()=>{if(!signal.aborted){t.retry=performance.now()+25000;failures++;}});
+    return t;
+  }
+  function schedule(p,first=false){
+    const {u,v}=data.uv(p.x,p.z),a=Math.floor(u*32768),b=Math.floor(v*32768);
+    // Inner nine first. Request the outer and horizon rings on subsequent updates.
+    const radius=first?1:3;
+    function bounds(z,r,uniform){
+      const n=2**z,x=Math.floor(u*n),y=Math.floor(v*n),a=data.local((x-r)/n,(y-r)/n),b=data.local((x+r+1)/n,(y+r+1)/n);
+      uniform.value.set(a.x,a.z,b.x,b.z);
+    }
+    bounds(15,radius,nearBounds);bounds(10,3,middleBounds);
+    for(let r=0;r<=radius;r++)for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){
+      if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;
+      const x=a+dx,y=b+dz;imageTile(x,y,15,r);if(r<=(first?0:1))requestChunk(x>>1,y>>1);
+      if(!first&&r===0){const tile=images.get([15,x,y].join('/'));
+        if(tile&&!tile.normalRequested){tile.normalRequested=true;reliefTexture(tile).then(tex=>{if(tile.controller.signal.aborted)tex.dispose();else{tile.surface.material.normalMap=tex;tile.surface.material.needsUpdate=true;}}).catch(()=>{});}}
+
+    }
+    if(!first)for(const z of [10,8]){
+      const radius=z===10?3:2,x=Math.floor(u*2**z),y=Math.floor(v*2**z);
+      for(let r=0;r<=radius;r++)for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)
+        if(Math.max(Math.abs(i),Math.abs(j))===r)imageTile(x+i,y+j,z,12+r);
+    }
+    for(const [key,t] of images){
+      const r=t.z===8?2:3;if(Math.abs(t.x-Math.floor(u*2**t.z))>r||Math.abs(t.y-Math.floor(v*2**t.z))>r){release(t);images.delete(key);}
+    }
+    for(const [key,c] of tiles)if(Math.abs(c.x-(a>>1))>1||Math.abs(c.y-(b>>1))>1){release(c);tiles.delete(key);graphDirty=true;data.version++;}
+  }
+  function roads(){
+    const points=[],edges=[],index=new Map();
+    function point(x,z){const k=Math.round(x)+'/'+Math.round(z);if(!index.has(k)){index.set(k,points.length);points.push([x,z]);}return index.get(k);}
+    for(const c of tiles.values())for(const road of c.features?.roads??[]){
+      let prev;for(const v of road.points){const i=point(c.ox+v.x,c.oz+v.z);if(prev!==undefined&&prev!==i)edges.push([prev,i,road.mode,road.width,road.speed]);prev=i;}
+    }data.traffic={points,edges};graphDirty=false;
+    const fields=[];
+    for(const c of tiles.values())for(const strip of c.features?.strips??[]){
+      if(strip.width<30||strip.points.length<2)continue;const first=strip.points[0],last=strip.points.at(-1);
+      const a=[first.x+c.ox,first.z+c.oz],b=[last.x+c.ox,last.z+c.oz],terminal=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+      const near=data.meta.spawns.filter(p=>p.name.endsWith("Airport")).sort((p,q)=>Math.hypot(p.x-terminal[0],p.z-terminal[1])-Math.hypot(q.x-terminal[0],q.z-terminal[1]))[0];
+      const code=near&&Math.hypot(near.x-terminal[0],near.z-terminal[1])<5000?({2:"KJFK",3:"KLGA",4:"KLAX"}[near.id]??"Local"):"Local";
+      fields.push({code,terminal,runways:[{name:strip.name||"Runway",a,b,width:strip.width}]});
+    }data.meta.airports=fields;
+  }
+  async function prepare(p){
+    schedule(p,true);
+    const {u,v}=data.uv(p.x,p.z),c=requestChunk(Math.floor(u*16384),Math.floor(v*16384));
+    if(p.livePoint||p.marina)await c.task;else await Promise.race([c.task,sleep(2800)]);
+    if(graphDirty)roads();
+    if(c.features){
+      let best=Infinity;
+      for(const r of c.features.roads)for(let i=1;i<r.points.length;i++){
+        const a=r.points[i-1],b=r.points[i],dx=b.x-a.x,dz=b.z-a.z;
+        const f=clamp(((p.x-c.ox-a.x)*dx+(p.z-c.oz-a.z)*dz)/(dx*dx+dz*dz||1),0,1);
+        const x=c.ox+a.x+dx*f,z=c.oz+a.z+dz*f,gap=Math.hypot(x-p.x,z-p.z);
+        if(gap<best){best=gap;c.spawn={x,z,heading:Math.atan2(dx,dz)};}
+      }if(best<180)Object.assign(p,c.spawn);
+    }
+  }
+  airports.nearest=(x,z)=>data.meta.airports.find(f=>Math.hypot(x-f.terminal[0],z-f.terminal[1])<1700);
+  await prepare(data.startPoint);course.spawn(data.startPoint);
+  return {airports,prepare,setSnow(amount){materials.common.snow=amount;},get night(){return dark>.55;},get wetness(){return rain;},
+    update(camera,p,t,wet,fog,state){
+      if(stopped)return;
+      const {u,v}=data.uv(p.x,p.z),key=Math.floor(u*32768)+'/'+Math.floor(v*32768)+'/'+Math.floor(t/12);
+      if(key!==centerKey){centerKey=key;schedule(p);}
+      if(graphDirty&&t-graphTime>2){roads();graphTime=t;}
+      rain=wet;dark=options.daylight==='night'?1:options.daylight==='cycle'?(1-Math.cos(t*.006))*.5:0;
+      ambient.intensity=1.6-dark*1.26;sun.intensity=(2.8-dark*2.55)*(1-.46*wet);
+      sun.position.set(p.x-500,680,p.z+340);sun.target.position.copy(p);
+      scene.background.setRGB(.39-dark*.36,.56-dark*.51,.68-dark*.60);scene.fog.color.copy(scene.background);
+      scene.fog.density=.000008+fog*.0007;if(camera.far!==140000){camera.far=140000;camera.updateProjectionMatrix();}
+      const uniforms=materials.common;uniforms.time.value=t;uniforms.wet.value=wet;uniforms.night.value=dark;
+      uniforms.wake.value.set(p.x,p.z,state?.boat?clamp(Math.abs(state.v)/8,0,1):0,0);uniforms.heading.value=state?.yaw??0;
+      if(state?.boat&&Math.abs(state.v)>1&&t-trailTime>.35){
+        uniforms.trail.value[trailIndex++%12].set(p.x,p.z,t,Math.min(1,Math.abs(state.v)/10));trailTime=t;
+      }
+      bubble.update(p,tiles.values(),data.version,t,dark);
+      if(info)info.textContent=(failures?'Live USA · Some layers retrying':'Live USA')+' · USGS / AWS / OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · Esri';
+    },
+    render(camera,draw){
+      if(Math.hypot(camera.position.x-originX,camera.position.z-originZ)>2000){originX=camera.position.x;originZ=camera.position.z;}
+      materials.common.origin.value.set(originX,originZ);
+      const x=camera.position.x,z=camera.position.z;
+      scene.position.set(-originX,0,-originZ);camera.position.x-=originX;camera.position.z-=originZ;
+      try{draw();}finally{camera.position.x=x;camera.position.z=z;scene.position.set(0,0,0);scene.updateMatrixWorld(true);camera.updateMatrixWorld();}
+    },
+    dispose(){stopped=true;if(info)info.hidden=true;for(const t of [...tiles.values(),...images.values()])release(t);tiles.clear();images.clear();
+      bubble.dispose();for(const m of Object.values(materials))m.dispose?.();scene.remove(ambient,sun,sun.target);}
+  };
+}

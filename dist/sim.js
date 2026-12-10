@@ -1,3 +1,5 @@
+import {makeStreamWorld} from './worldStreamer.js';
+import {cinema} from './ultraGraphics10x.js';
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
 import { loadVehicleVisual } from './cars.js?v=38';
@@ -320,7 +322,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   let world;
   reportLoad('terrain');
   try {
-    world=open?await makeCityLandscape(scene,renderer,course,quality,options):makeLandscape(scene,renderer,course,quality,options);
+    world=course.data?.live?await makeStreamWorld(scene,renderer,course,quality,options):open?await makeCityLandscape(scene,renderer,course,quality,options):makeLandscape(scene,renderer,course,quality,options);
   } catch(error) {
     disposeScene(scene);renderer.dispose();renderer.forceContextLoss();canvas.remove();
     throw error;
@@ -334,7 +336,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const tyreParticles=makeTyreParticles(scene,quality);
   const effects=makeVehicleEffects(scene,quality,visual.size.length);
   const lamps=makeLamps(scene,visual.size);
-  const traffic=open?makeTraffic(scene,course,quality,options.traffic,world.night,trafficModels,audio):null;
+  const trafficRoot=new THREE.Group();scene.add(trafficRoot);
+  const createTraffic=()=>makeTraffic(trafficRoot,course,quality,options.traffic,world.night,trafficModels,audio);
+  let activeTraffic=open?createTraffic():null,trafficGraph=course.data?.traffic,trafficCenter=null;
+  const traffic=open?new Proxy({},{get:(_,prop)=>activeTraffic[prop]}):null;
+  const film=cinema(renderer,scene,visual.root);
   const vehicle=createVehicle({...car,collisionWidth:visual.size.width,collisionLength:visual.size.length},course,traffic);
   const state=vehicle.state;
   const driver=driverAssistance(options);
@@ -379,7 +385,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   let lastImpact=-1;
   let padNeutralRequired=true,flight=null,boat=null,boatMesh=null,boatCabin=false;
   let displayMount=0,displayAngles=[],boatEpoch=0;
-  const docks=open&&!course.data.leftHandTraffic?marinas:[];
+  const docks=course.data?.live?course.data.marinas:open&&!course.data.leftHandTraffic?marinas:[];
   let flightCamera=0;
   let selectedPlane=fleet[0],boarding=false,boardingEpoch=0;
   function graphicsBudget() {
@@ -477,7 +483,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       flight=null;world.airports.showPilot(null);recenter();disarmMouse();accumulator=0;keys.clear();effects.reset();
       message('Back in your car');return;
     }
-    const airport=world.airports?.nearest(state.x,state.z),flyover=!!course.data.leftHandTraffic;
+    const airport=world.airports?.nearest(state.x,state.z),flyover=!!course.data.leftHandTraffic||course.data.live&&!airport;
     if(!airport&&!flyover){message('Drive to JFK or LaGuardia to fly');return;}
     if(!state.parked&&!vehicle.togglePark()){message('Stop the car before boarding');return;}
     const plane=selectedPlane,epoch=++boardingEpoch;
@@ -491,7 +497,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       return;
     }finally{boarding=false;}
     if(disposed||paused||epoch!==boardingEpoch||isDialogOpen())return;
-    flight=createPlaneFlight(course.data,airport,plane,flyover);flightCamera=0;recenter();disarmMouse();accumulator=0;keys.clear();effects.reset();
+    flight=createPlaneFlight(course.data,airport,plane,flyover);if(course.data.live&&flyover){Object.assign(flight.state,{x:state.x,z:state.z,y:course.data.getHeight(state.x,state.z)+580});}flightCamera=0;recenter();disarmMouse();accumulator=0;keys.clear();effects.reset();
     if(unauthorizedBoarding&&airport)addHeat(3);
     message(flyover?'Scenic flight · C cycles cameras':'Runway '+flight.runway.name.split('/')[0]+' · Hold W for thrust, ↑ to rotate',4.0);
   }
@@ -711,8 +717,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     p.surveyView=reveal;
     if(reveal){
       const {minX,minZ,width,depth}=course.data.meta;
-      const x=minX+width*.5,z=minZ+depth*.5;
-      const distance=Math.max(depth,width/Math.min(1,camera.aspect))*.99;
+      const x=course.data.live?p.x:minX+width*.5,z=course.data.live?p.z:minZ+depth*.5;
+      const distance=course.data.live?15000:Math.max(depth,width/Math.min(1,camera.aspect))*.99;
       camera.position.set(x,distance,z+distance*.16);
       camera.lookAt(x,0,z);
       setCameraLens(64,Math.max(4,distance*.002),distance*1.55);
@@ -896,6 +902,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
     }
     if(dt>0&&traffic){
+      if(course.data.live&&course.data.traffic!==trafficGraph&&(!trafficCenter||Math.hypot(state.x-trafficCenter.x,state.z-trafficCenter.z)>650||!trafficGraph?.edges?.length)){
+        disposeScene(trafficRoot);trafficRoot.clear();activeTraffic=createTraffic();trafficGraph=course.data.traffic;trafficCenter={x:state.x,z:state.z};
+      }
       if(traffic.crossedRed(state,gameTime,!!flight||!!boat))addHeat(1);
       if(gameTime-lastOffense>24&&!traffic.inSight(state))wantedHeat=Math.max(0,wantedHeat-dt*.16);
       traffic.update(dt,flight?{...flight.state,airborne:true}:boat?{...boat.state,airborne:true}:state,gameTime,Math.ceil(wantedHeat),Math.max(world.wetness??weather.rain,winter.amount.value*.70));
@@ -980,7 +989,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         renderer.shadowMap.needsUpdate=true;shadowX=pose.x;shadowZ=pose.z;shadowYaw=pose.yaw;
       }
       if(!flight&&!boat&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
-      renderer.render(scene,camera);
+      const draw=()=>film.render(camera,options.ultraFx==='on',gameTime,weather,world.night,pose.v);
+      if(world.render)world.render(camera,draw);else draw();
       if(measured>0&&measured<=.5) {drawTimes.push(measured);if(drawTimes.length>40) drawTimes.shift();}
     }
     if(now-hudTime>63) {
@@ -1001,7 +1011,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }else if(boat){
       const b=boat.state,near=nearestMarina();
       updateHud({boat:true,boatName:boat.spec.name,displayMount:displayAngles.length?displayMount:null,displayAngles:displayAngles[displayMount],boatCabin,dock:!!near,canFly:false,speed:Math.hypot(b.v,b.lateral),gear:b.v<-.2?-1:1,rpm:b.throttle,throttle:b.throttle,brake:b.brake,weather:label,notice:noticeTime?notice:b.hit>.15?"Shallow water · slow down":near?"T · Boat garage":"",lap,time,travel:b.travel,district:boat.marina.name,x:b.x,z:b.z,yaw:b.yaw,fps,countdown:"",damage:b.damage,hit:b.hit,water:0,parked:b.parked});
-    }else updateHud({canFly:!!course.data?.leftHandTraffic||!!world.airports?.nearest(state.x,state.z),flyover:!!course.data?.leftHandTraffic,boarding,speed:Math.hypot(state.v,state.lateral),gear:state.gear,rpm:state.rpm/car.redline,engineRPM:state.rpm,throttle:state.throttle,brake:state.brake,weather:label,camera:cameraMode,notice:noticeTime?notice:readable,lap,time,travel,district:open?course.district(state.x,state.z):'',x:state.x,z:state.z,yaw:state.yaw,fps,countdown:countdown?String(Math.ceil(countdown)):'',fuel:state.fuel,fuelAmount:state.fuelAmount,fuelUnit:state.fuelUnit,efficiency:state.efficiency,rateUnit:state.rateUnit,damage:state.damage,condition:state.repairing?'Repairing':state.systems.powertrain>.30?'Powertrain warning':Math.max(state.systems.frontLeft,state.systems.frontRight,state.systems.rearLeft,state.systems.rearRight)>.21?'Suspension warning':state.panels.some(d=>d>.12)?'Body damage':'Normal',driverAssist:driver.status,hit:state.hit,water:state.flood,parked:state.parked,signalSetting:signal,signal:state.signalOn?signal:0});
+    }else updateHud({canFly:course.data?.live||!!course.data?.leftHandTraffic||!!world.airports?.nearest(state.x,state.z),flyover:!!course.data?.leftHandTraffic,boarding,speed:Math.hypot(state.v,state.lateral),gear:state.gear,rpm:state.rpm/car.redline,engineRPM:state.rpm,throttle:state.throttle,brake:state.brake,weather:label,camera:cameraMode,notice:noticeTime?notice:readable,lap,time,travel,district:open?course.district(state.x,state.z):'',x:state.x,z:state.z,yaw:state.yaw,fps,countdown:countdown?String(Math.ceil(countdown)):'',fuel:state.fuel,fuelAmount:state.fuelAmount,fuelUnit:state.fuelUnit,efficiency:state.efficiency,rateUnit:state.rateUnit,damage:state.damage,condition:state.repairing?'Repairing':state.systems.powertrain>.30?'Powertrain warning':Math.max(state.systems.frontLeft,state.systems.frontRight,state.systems.rearLeft,state.systems.rearRight)>.21?'Suspension warning':state.panels.some(d=>d>.12)?'Body damage':'Normal',driverAssist:driver.status,hit:state.hit,water:state.flood,parked:state.parked,signalSetting:signal,signal:state.signalOn?signal:0});
       hudTime=now;
     }
     scheduleFrame(now);
@@ -1012,6 +1022,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function dispose() {
     disposed=true;
+    film.dispose();
     world.airports?.dispose();
     pointerEvents.abort();disarmMouse();
     cancelAnimationFrame(frame);
@@ -1107,15 +1118,17 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(point?.marina){
       const dock=docks.find(item=>item.id===point.id);
       if(!dock)throw new Error("Unknown boat garage");
+      if(course.data.live)await world.prepare({...dock});
       if(!await launchBoat(dock))throw new Error('Boat launch did not complete');
       return;
     }
     boardingEpoch++;
-    const location=point?.garage?world.services.garages.find(p=>p.x===point.x&&p.z===point.z):course.destination(point.id);
+    const location=course.data.live&&point.livePoint?point:point?.garage?world.services.garages.find(p=>p.x===point.x&&p.z===point.z):course.destination(point.id);
     if(!location)throw new Error('Unknown city district');
     await world.prepare(location);
     if(disposed)return;
     const trip={fuel:state.fuel,fuelAmount:state.fuelAmount,efficiency:state.efficiency,tripEnergy:state.tripEnergy,tripMeters:state.tripMeters};
+    if(course.data.live&&course.blocked(location.x,location.z,location.heading||0,car))throw Error("Choose a clear street or another point");
     course.spawn(location);
     removeBoat();
     if(flight){flight=null;world.airports.showPilot(null);}
@@ -1125,7 +1138,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   return {setPause,restart,clearInput,dispose,respawn,togglePark,toggleFlight,toggleSignal,toggleCruise,toggleRoute,toggleAutoland,setDrivingOptions,music:audio,openBoatGarage,launchBoat,returnToCar,adjustDisplayMount,docks,
     setGraphics(settings){
-      Object.assign(options,{resolution:settings.resolution,viewDistance:settings.viewDistance,
+      Object.assign(options,{ultraFx:settings.ultraFx,resolution:settings.resolution,viewDistance:settings.viewDistance,
         frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint});
       budget=graphicsBudget();viewportWidth=0;resize();
     },
