@@ -231,8 +231,13 @@ function loadCommercialVisual(car,cockpit){
     lens(.068,.066,side*width*.447,asset.lamps.headY,length*.504,indicator);
     lens(.101,.078,side*width*.397,asset.lamps.turnY,-length*.504,indicator);
   }
-  const axle=asset.axles[0],wheelGeometry=new THREE.CylinderGeometry(asset.radius,asset.radius,.29,24).rotateZ(Math.PI/2);
-  const rimGeometry=new THREE.CylinderGeometry(asset.radius*.58,asset.radius*.58,.05,16).rotateZ(Math.PI/2);
+  const axle=asset.axles[0],wheelGeometry=new THREE.LatheGeometry([
+    new THREE.Vector2(asset.radius*.53,-.145),new THREE.Vector2(asset.radius*.87,-.148),
+    new THREE.Vector2(asset.radius*.97,-.125),new THREE.Vector2(asset.radius,-.091),
+    new THREE.Vector2(asset.radius,.091),new THREE.Vector2(asset.radius*.97,.125),
+    new THREE.Vector2(asset.radius*.87,.148),new THREE.Vector2(asset.radius*.53,.145)
+  ],40).rotateZ(Math.PI/2);
+  const rimGeometry=new THREE.CylinderGeometry(asset.radius*.58,asset.radius*.58,.05,32).rotateZ(Math.PI/2);
   const wheels=[];
   for(const z of asset.axles)for(const side of [-1,1]){
     const steering=new THREE.Group(),spin=new THREE.Group();

@@ -6,7 +6,7 @@ import { addMusic,readMusic,clearMusic } from './music-library.js?v=21';
 import { deleteMod, listMods, modVehicle, readMod, saveMod } from './mods.js?v=33';
 import { fleet, flapAngles, flapLimits } from './fleet.js';
 import { createCityMap } from './city-map.js?v=23';
-import { boats } from './boats.js?v=30';
+import { boats } from './boats.js?v=38';
 import { makeGuidance,findRoadRoute,roadsInView } from './road-navigation.js?v=30';
 import { metersPerMile,toMph } from './economy.js';
 import { mapBearing, mapEdgePoint, sameRunway } from './navigation.js';
@@ -678,14 +678,14 @@ async function start() {
     audio=makeAudio(Number(preferences.volume)/100,audioMix(preferences));
     audio.setShuffle(preferences.shuffle==='on');
     audio.wake();
-    const [{makeSession},music]=await Promise.all([import('./sim.js?v=36'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
+    const [{makeSession},music]=await Promise.all([import('./sim.js?v=38'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
     audio.setTracks(music);
     infotainment.library(music);
     if (id!==loadId){audio.dispose();return;}
     reportSessionLoad('world');
     let course;
     if(city){
-      const {loadCityData,cityCourse}=await import('./manhattan.js?v=32');
+      const {loadCityData,cityCourse}=await import('./manhattan.js?v=38');
       const data=isJapan?await (await import('./sapporo.js?v=27')).loadJapan(chosen.id):await loadCityData();
       course=cityCourse(data,isJapan?preferences.sapporoSpawn:preferences.spawn);
       if(garageReturn?.track===chosen.id){course.spawn(garageReturn);garageReturn=null;}

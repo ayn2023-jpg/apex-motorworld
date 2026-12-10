@@ -1,5 +1,5 @@
 import { clamp, mix, wrapAngle } from './data.js';
-import { resolveImpact, sweepPose } from './collisions.js?v=28';
+import { resolveImpact, sweepPose } from './collisions.js?v=38';
 import {vehicleEconomy,useEnergy} from './economy.js';
 
 const gravity=9.81;

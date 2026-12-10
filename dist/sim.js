@@ -1,12 +1,12 @@
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
-import { loadVehicleVisual } from './cars.js?v=36';
+import { loadVehicleVisual } from './cars.js?v=38';
 import { createHelm } from './vehicle-cockpits.js?v=34';
 import { makeWinter } from './winter.js';
 import { makeLandscape, makeEnvironment } from './landscape.js?v=32';
-import { makeCityLandscape,waterLevel } from './manhattan.js?v=32';
-import {boats,marinas,createBoat,boatVisual,replaceBoatModel,waterWave} from './boats.js?v=30';
-import { createVehicle } from './physics.js?v=32';
+import { makeCityLandscape,waterLevel } from './manhattan.js?v=38';
+import {boats,marinas,createBoat,boatVisual,replaceBoatModel,waterWave} from './boats.js?v=38';
+import { createVehicle } from './physics.js?v=38';
 import { createPlaneFlight } from './flight.js?v=29';
 import { fleet } from './fleet.js';
 import { loadTrafficModels, makeTraffic } from './traffic.js?v=32';

@@ -37,7 +37,8 @@ export function hullClear(spec,depth,x,z,yaw,margin=0,lead=0){
   const fx=Math.sin(yaw),fz=Math.cos(yaw),halfLength=spec.length*.45,halfWidth=spec.width*.44;
   function wet(a,b){return depth(x+a*fx+b*fz,z+a*fz-b*fx)>spec.draft+margin;}
   return wet(0,0)&&wet(halfLength+lead,0)&&wet(-halfLength,0)&&
-    wet(0,halfWidth)&&wet(0,-halfWidth)&&wet(halfLength*.74,halfWidth*.74)&&wet(halfLength*.74,-halfWidth*.74);
+    wet(0,halfWidth)&&wet(0,-halfWidth)&&wet(halfLength*.74,halfWidth*.74)&&wet(halfLength*.74,-halfWidth*.74)&&
+    wet(-halfLength*.74,halfWidth*.74)&&wet(-halfLength*.74,-halfWidth*.74);
 }
 
 export function boatBerth(spec,marina,data){
@@ -93,7 +94,7 @@ export function createBoat(spec,marina,data,level){
     const bow=wave(halfL,0),stern=wave(-halfL,0),left=wave(0,-halfW),right=wave(0,halfW);
     const lift=clamp(ground/spec.top,0,1);
     const waveGain=offshore?.46:1;
-    const rest=level-(customHull?0:spec.draft-.12)+(bow+stern+left+right)*.25*waveGain+lift*(offshore?.035:.13);
+    const rest=(data.getWaterLevel?.(px,pz)??level)-(customHull?0:spec.draft-.12)+(bow+stern+left+right)*.25*waveGain+lift*(offshore?.035:.13);
     s.heave+=(rest-s.y)*14*dt-s.heave*4.8*dt;s.y+=s.heave*dt;
     s.pitch=damping(s.pitch,-Math.atan2(bow-stern,halfL*2)*waveGain-s.throttle*lift*(offshore?.006:.033),offshore?1.5:4.2,dt);
     const heelLimit=offshore?.105:customHull?.17:.31;

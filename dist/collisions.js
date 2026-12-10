@@ -42,7 +42,8 @@ export function resolveImpact(state,car,hit) {
   const impulse=(1+bounce)*approach/(inverse+arm*arm/inertia+otherInverse);
   const tx=-nz,tz=nx;
   const shearArm=rz*tx-rx*tz;
-  const friction=clamp(-(cvx*tx+cvz*tz)/(inverse+shearArm*shearArm/inertia+otherInverse),-impulse*.34,impulse*.34);
+  const frictionLimit=impulse*(other||breakable ? .34 : .17);
+  const friction=clamp(-(cvx*tx+cvz*tz)/(inverse+shearArm*shearArm/inertia+otherInverse),-frictionLimit,frictionLimit);
   const jx=nx*impulse+tx*friction,jz=nz*impulse+tz*friction;
   const vx=v.x+jx*inverse,vz=v.z+jz*inverse;
   const fx=Math.sin(state.yaw),fz=Math.cos(state.yaw);
@@ -112,6 +113,12 @@ export function sweepPose(state,from,contact) {
   state.x=mix(from.x,end.x,safe)+hit.nx*.018;
   state.z=mix(from.z,end.z,safe)+hit.nz*.018;
   state.yaw=wrapAngle(from.yaw+turn*safe);
+  if(!hit.other&&!hit.breakable){
+    const dx=end.x-state.x,dz=end.z-state.z;
+    const inward=Math.min(0,dx*hit.nx+dz*hit.nz);
+    const x=state.x+dx-inward*hit.nx,z=state.z+dz-inward*hit.nz;
+    if(!contact(x,z,state.yaw)){state.x=x;state.z=z;}
+  }
   if(hit.other&&safe===0&&hit.depth>.025){
     const separation=Math.min(.38,hit.depth+.018);
     const x=state.x+hit.nx*separation,z=state.z+hit.nz*separation;

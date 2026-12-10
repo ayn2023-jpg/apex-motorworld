@@ -1,3 +1,4 @@
+import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
 import {cycleLight} from './winter.js';
 import {orientRoadSpawn} from './road-navigation.js?v=30';
 import * as THREE from './vendor/three.module.js';
@@ -9,7 +10,7 @@ import { addHighwayFurniture } from './highways.js?v=23';
 import { addStreetSigns } from './street-signs.js';
 import { storefronts } from './storefronts.js';
 import { addElevatedRail } from './rail.js';
-import { makeMarinas } from './boats.js?v=26';
+import { makeMarinas } from './boats.js?v=38';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
 import { cityServices, makeBridgeProps } from './urban.js?v=16';
 import { makeDebris } from './debris.js';
@@ -180,6 +181,14 @@ export function loadCityData() {
       }
       return 0;
     }
+    // Loaded geometry refines physics only while the corresponding tile is visible.
+    const buildingMasks=new Map();
+    function buildingCell(x,z,k){
+      if(k===2||k===7||k===8||k===9)return false;
+      const size=meta.tileSize,tx=Math.floor(x/size),tz=Math.floor(z/size);
+      const mask=buildingMasks.get(tx*131072+tz);
+      return k===5&&(!mask||!!mask[Math.floor(z-tz*size)*size+Math.floor(x-tx*size)]);
+    }
     let roofs;
     function obstacleHeight(x,z){
       if(!roofs){
@@ -192,7 +201,7 @@ export function loadCityData() {
       }
       return Math.max(10,(roofs.get(Math.floor((x-minX)/26)*8192+Math.floor((z-minZ)/26))??(getHeight(x,z)+13))-getHeight(x,z));
     }
-    return {meta,getCell,getHeight,waterDepth,boatDepth,obstacleHeight,isCoastalLand,isBeach,image:mapFile('map.webp'),
+    return {meta,getCell,buildingMasks,buildingCell,getHeight,waterDepth,boatDepth,obstacleHeight,isCoastalLand,isBeach,image:mapFile('map.webp'),
       aerial:mapFile('aerial.webp'),shore:meta.sparse?mapFile('shore.png'):null,traffic,detail,highways,rail,streetSigns};
   }).catch(error=>{dataPromise=null;throw error;});
   return dataPromise;
@@ -222,7 +231,7 @@ export function cityCourse(data,preferredSpawn=5) {
   }
   function solid(x,z) {
     const k=getCell(x,z);
-    if(k===5||k===8||k===9||(k===0&&getWetDepth(x,z)===0))return true;
+    if((data.buildingCell?data.buildingCell(x,z,k):k===5)||k===8||k===9||(k===0&&getWetDepth(x,z)===0))return true;
     const tx=Math.floor(x/16),tz=Math.floor(z/16);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
       const near=props.get(propKey(tx+i,tz+j));
@@ -469,9 +478,12 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       varying vec3 vFacadeNormal;
       varying float vStreetHeight;
       varying float vRise;
+      attribute float facadeStyle;
+      varying float vStyle;
       attribute float groundLevel;
       attribute float localRise;
     `).replace('#include <begin_vertex>',`#include <begin_vertex>
+      vStyle=facadeStyle;
       vFacade=position;
       vFacadeNormal=normal;
       vStreetHeight=groundLevel;
@@ -482,6 +494,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       varying vec3 vFacadeNormal;
       varying float vStreetHeight;
       varying float vRise;
+      varying float vStyle;
       uniform float nightAmount;
       uniform float wetness;
       uniform float roofSnow;
@@ -499,10 +512,10 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       vec3 p=vFacade;
       float vertical=1.-smoothstep(.16,.65,abs(fn.y));
       vec3 tangent=normalize(vec3(-fn.z+.00001,0.,fn.x));
-      float seed=facadeRandom(floor((p.xz-fn.xz*.18)/55.));
+      float seed=vStyle;
       float tower=smoothstep(37.,100.,vRise);
       float residential=1.-smoothstep(${japan?'8.,15.':'12.,20.'},vRise);
-      float elevationTypology=facadeRandom(vec2(floor(dot(p.xz,fn.xz)*.5),floor(vRise*.36)));
+      float elevationTypology=fract(seed*6.731+.19);
       float bayType=smoothstep(.30,.58,elevationTypology);
       float floorHeight=mix(mix(2.91,3.76,bayType),mix(3.62,4.42,elevationTypology),tower);
       float height=max(0.,p.y-vStreetHeight);
@@ -519,7 +532,10 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       vec2 windowDim=vec2(period,mix(.18+period*.25,.27,residential));
       vec2 border=abs(f-.5);
       vec2 cut=1.-smoothstep(.5-windowDim-aa,.5-windowDim+aa,border);
-      float glass=cut.x*cut.y*vertical;
+      float pixelSpan=max(fwidth(cell.x),fwidth(cell.y));
+      float unresolved=smoothstep(.30,1.,pixelSpan);
+      float paneArea=(1.-2.*windowDim.x)*(1.-2.*windowDim.y);
+      float glass=mix(cut.x*cut.y,paneArea,unresolved)*vertical;
       float shopGlass=stores*vertical*smoothstep(.48,.65,height)*(1.-smoothstep(3.37,3.65,height))*
         (1.-smoothstep(.385-aa.x,.445+aa.x,border.x));
       float reveal=smoothstep(.08,.24,f.y)*(1.-smoothstep(.76,.96,f.y));
@@ -553,11 +569,26 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       vec3 skyReflect=mix(vec3(.095,.145,.179),vec3(.38,.48,.56),glancing*.79+highrise*.16);
       vec3 glassCol=mix(reflection,facade*.78,.31+curtain*.40);
       glassCol=mix(glassCol,skyReflect,.18+curtain*.63);
+      // A shallow room behind each pane shifts with the viewing angle.
+      float faceView=max(.30,abs(dot(view,fn)));
+      vec2 recessed=f+vec2(dot(view,tangent),view.y)*.12/faceView;
+      float interiorWall=smoothstep(.73,.91,abs(recessed.x-.5)*2.);
+      float blindEdge=mix(.16,.74,darkGlass);
+      float shade=step(.68,darkGlass)*smoothstep(blindEdge,blindEdge+.035,recessed.y);
+      glassCol=mix(glassCol,vec3(.31,.29,.255),(.09*interiorWall+.25*shade)*(1.-glancing)*(1.-unresolved));
+      glassCol*=mix(.93,1.08,smoothstep(.12,.77,recessed.y));
+
       float interiorBlind=smoothstep(.12,.28,1.-f.y)*step(.79,darkGlass)*(.42-.21*highrise);
       glassCol=mix(glassCol,vec3(.25,.238,.205),interiorBlind*.22);
       float frame=max(1.-smoothstep(.011+aa.x*.1,.031+aa.x,abs(f.x-.5)),
         residential*(1.-smoothstep(.012,.045+aa.y,abs(f.y-.53))));
-      glassCol*=1.-frame*.40;
+      // Recessed jamb and head shadows give street-level windows depth.
+      vec2 edge=(.5-windowDim)-border;
+      vec2 interior=vec2(f.x,1.-f.y)-windowDim;
+      float recess=smoothstep(.0,.055+aa.x,min(interior.x,interior.y));
+      glassCol*=mix(.71,1.,recess)*(1.-frame*.40);
+      float casing=(1.-smoothstep(.012,.04+max(aa.x,aa.y),abs(min(edge.x,edge.y))))*vertical;
+      masonry+=casing*(1.-curtain)*vec3(.066,.061,.05);
       glassCol+=vec3(.26,.16,.071)*stores*(.13+.41*darkGlass);
       float sill=smoothstep(.18,.28,f.y)*smoothstep(.035,.095,abs(f.x-.5));
       glassCol*=mix(.58,1.,sill);
@@ -585,7 +616,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       metalnessFactor=mix(.05,mix(.47,.72,curtain),useGlass);
     `).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
       float pane=max(glass,curtain*vertical*(1.-max(mullion,spandrel))*step(.22,f.y));
-      totalEmissiveRadiance+=nightAmount*(lamp*pane*mix(vec3(1.,.82,.62),lampColor,.47)*1.48+
+      totalEmissiveRadiance+=nightAmount*(lamp*pane*(1.-.33*shade)*(1.-frame*.38)*mix(vec3(1.,.82,.62),lampColor,.47)*1.48+
         shopGlass*(.20+.30*darkGlass)*vec3(1.,.68,.37));
     `);
   };
@@ -682,7 +713,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
     }
   }
   if(!surveyed&&!makeFallback)return {mesh:null,surveyed};
-  const size=data.meta.tileSize,originX=tile.x*size,originZ=tile.z*size,step=4;
+  const size=data.meta.tileSize,originX=tile.x*size,originZ=tile.z*size,step=data.leftHandTraffic?4:1;
   const stride=Math.ceil(size/step),covered=new Uint8Array(stride*stride);
   const cell=(value,origin)=>Math.floor((value-origin)/step);
   for(let i=0;i<positions.length;i+=9){
@@ -703,8 +734,41 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
       }
     }
   }
+  const surveyedLength=positions.length;
+  const surveyGrades=new Float32Array(positions.length/3);
+  const buildingAt=surveyBuildings(positions,data,surveyGrades);
+  // A survey footprint and its one-metre raster can disagree at a diagonal wall.
+  // Keep infill attached to a parcel interior, not to a one-cell rounding fringe.
+  const fine=!data.leftHandTraffic&&step===1;
+  const footprint=fine?covered.slice():null;
+  let missing;
+  if(fine){
+    const candidates=new Uint8Array(stride*stride);
+    missing=new Uint8Array(candidates.length);
+    for(let v=0;v<stride;v++)for(let u=0;u<stride;u++){
+      const i=v*stride+u,x=originX+u+.5,z=originZ+v+.5;
+      if(covered[i]||data.getCell(x,z)!==5)continue;
+      if(data.isCoastalLand(x,z))candidates[i]=1;
+    }
+    // Remove the rounding fringe only beside surveyed buildings. Isolated small
+    // outbuildings and narrow parcels distant from a surveyed roof survive.
+    for(let v=0;v<stride;v++)for(let u=0;u<stride;u++){
+      const i=v*stride+u;
+      if(!candidates[i])continue;
+      let near=false;
+      for(let dz=-2;dz<=2&&!near;dz++)for(let dx=-2;dx<=2;dx++){
+        const a=u+dx,b=v+dz;
+        if(a<0||b<0||a>=stride||b>=stride)continue;
+        const j=b*stride+a;
+        if(covered[j]){near=true;break;}
+      }
+      if(!near)missing[i]=1;
+    }
+    for(let i=0;i<missing.length;i++)if(missing[i])footprint[i]=1;
+  }
   const infill=[];
-  if(!data.readBuildings||!positions.length){
+  if(missing)extrudeParcels(missing,stride,originX,originZ,data,infill);
+  else if(!data.readBuildings||!positions.length){
     const resolution=data.leftHandTraffic?step:1,dimension=Math.ceil(size/resolution);
     const occupied=(u,v)=>{
       if(covered[Math.floor(v*resolution/step)*stride+Math.floor(u*resolution/step)])return false;
@@ -750,8 +814,10 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
     combined.set(positions);combined.set(infill,positions.length);positions=combined;
   }
   const groundLevels=new Float32Array(positions.length/3);
+  const styles=new Float32Array(positions.length/3);
   const localRise=new Float32Array(positions.length/3);
-  for(let i=0;i<positions.length;i+=3)groundLevels[i/3]=data.getHeight(positions[i],positions[i+2]);
+  groundLevels.set(surveyGrades);
+  for(let i=surveyedLength;i<positions.length;i+=3)groundLevels[i/3]=data.getHeight(positions[i],positions[i+2]);
   const foundation=data.leftHandTraffic?null:new Map();
   const column=i=>Math.round((positions[i]-originX)*6)*8192+Math.round((positions[i+2]-originZ)*6);
   if(foundation)for(let i=0;i<positions.length;i+=3){
@@ -763,9 +829,11 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
   const offshore=(x,z)=>!data.getCell(x,z,true)&&!data.isCoastalLand(x,z)&&data.waterDepth(x,z)>2.4;
   for(let i=0;i<positions.length;i+=9){
     const cx=(positions[i]+positions[i+3]+positions[i+6])/3,cz=(positions[i+2]+positions[i+5]+positions[i+8])/3;
+    const building=i<surveyedLength?buildingAt(i/9):null;
+    if(!data.leftHandTraffic&&building?.roadOnly)continue;
     if(offshore(cx,cz)&&offshore(positions[i],positions[i+2])&&offshore(positions[i+3],positions[i+5])&&offshore(positions[i+6],positions[i+8]))continue;
     const top=Math.max(positions[i+1]-groundLevels[i/3],positions[i+4]-groundLevels[i/3+1],positions[i+7]-groundLevels[i/3+2]);
-    const rise=Math.max(top,data.obstacleHeight(cx,cz));
+    const rise=building?Math.max(2,building.top-building.base):Math.max(top,data.obstacleHeight(cx,cz));
     for(let j=0;j<3;j++){
       const ground=groundLevels[i/3+j],index=i+j*3+1;
       const y=positions[index],wall=foundation?.get(column(index-1)),x=positions[index-1],z=positions[index+1];
@@ -774,19 +842,22 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
       if(y<ground+1.25||footprint)positions[index]=Math.min(y,ground-.22);
     }
     positions.copyWithin(kept,i,i+9);
-    groundLevels.copyWithin(kept/3,i/3,i/3+3);
+    if(building)groundLevels.fill(building.base,kept/3,kept/3+3);
+    else groundLevels.copyWithin(kept/3,i/3,i/3+3);
+    styles.fill(building?.style??.45,kept/3,kept/3+3);
     localRise.fill(rise,kept/3,kept/3+3);
     kept+=9;
   }
-  if(!kept)return {mesh:null,surveyed};
+  if(!kept)return {mesh:null,surveyed,footprint};
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.BufferAttribute(positions.subarray(0,kept),3));
+  geometry.setAttribute('facadeStyle',new THREE.BufferAttribute(styles.subarray(0,kept/3),1));
   geometry.setAttribute('groundLevel',new THREE.BufferAttribute(groundLevels.subarray(0,kept/3),1));
   geometry.setAttribute('localRise',new THREE.BufferAttribute(localRise.subarray(0,kept/3),1));
   geometry.computeVertexNormals();
   const mesh=new THREE.Mesh(geometry,mat);
   mesh.castShadow=true;mesh.receiveShadow=true;
-  return {mesh,surveyed};
+  return {mesh,surveyed,footprint};
 }
 
 function makeMarkings(tile,data,mats) {
@@ -991,7 +1062,7 @@ function makeSkyline(scene,data,quality,environment) {
       const height=item.roof-item.y;
       const shape=nearby&&!data.leftHandTraffic?nearFootprint(item):item;
       pose.position.set(shape.x,item.y+height*.5,shape.z);
-      pose.scale.set(shape.w*(nearby||item.height<=95?1:1.12),height,shape.depth*(nearby||item.height<=95?1:.90));
+      pose.scale.set(shape.w,height,shape.depth);
       pose.updateMatrix();
       mesh.setMatrixAt(i,pose.matrix);mesh.setColorAt(i++,color.setHex(item.tone));
     }
@@ -1015,6 +1086,7 @@ function makeSkyline(scene,data,quality,environment) {
       }
     }
     for(const {bucket,distance} of sectors){
+      if(i>=limit)break;
       for(const item of bucket.items){
         if(known.has(item.tile)||drawn.has(item)||
           distance>2850&&item.height<(survey?5:(flying?14:24)+distance*.0007))continue;
@@ -1512,8 +1584,16 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
         setCoverage(item,item.ground.visible&&group.visible);
       }
       const group=item.group;
-      const {mesh,surveyed}=await buildingsForTile(item.tile,data,mats.buildings,controller.signal,!item.buildings);
+      const {mesh,surveyed,footprint}=await buildingsForTile(item.tile,data,mats.buildings,controller.signal,!item.buildings);
       if(isDisposed||item.group!==group){releaseBuilding(mesh);return;}
+      if(footprint&&data.buildingMasks){
+        const key=item.tile.x*131072+item.tile.z;
+        data.buildingMasks.set(key,footprint);
+        group.userData.release=()=>{if(data.buildingMasks.get(key)===footprint)data.buildingMasks.delete(key);};
+      }
+      if(surveyed&&!mesh&&item.buildings){
+        group.remove(item.buildings);releaseBuilding(item.buildings);item.buildings=null;
+      }
       if(mesh){
         if(item.buildings){
           group.remove(item.buildings);
