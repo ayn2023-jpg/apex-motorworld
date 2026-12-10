@@ -221,9 +221,9 @@ export function createVehicle(car,course,traffic=null) {
         const away=wrapAngle(s.yaw-q.heading)*direction;
         if (away>0&&away<1.47) s.yaw=wrapAngle(s.yaw-direction*Math.min(.27,away*.28));
       }
-    s.road=course.locate(s.x,s.z);
-    useEnergy(economy,car,s,dt,Math.hypot(s.x-oldX,s.z-oldZ),drivePedal,brakingPedal,false);
+      s.road=course.locate(s.x,s.z);
     }
+    useEnergy(economy,car,s,dt,Math.hypot(s.x-oldX,s.z-oldZ),drivePedal,brakingPedal,false);
   }
   reset();
   return {state,update,reset,recover(){reset({recover:true});},togglePark,changeGear,refuel(){state.fuel=1;state.fuelAmount=economy.capacity;}};

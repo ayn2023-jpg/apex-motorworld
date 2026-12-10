@@ -9,10 +9,10 @@ import {createPanoramicDash} from './panoramic-dash.js?v=34';
 import {cockpitLayout,createSeparateDash} from './cockpit-layouts.js?v=34';
 import {removeLegacyCowl} from './cabin-fit.js';
 import {rigC44} from './c44-wheels.js';
-import { steeringWheel } from './vehicle-cockpits.js?v=33';
+import { steeringWheel, smoothSteeringWheel } from './vehicle-cockpits.js?v=34';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
 import { normalizeTune, tuneOptions } from './tuning.js?v=29';
-import {importedCommercial} from './imported-vehicles.js?v=35';
+import {importedCommercial} from './imported-vehicles.js?v=36';
 
 import {makeBodyDamage} from './body-damage.js?v=28';
 import {wheelContactRig} from './wheel-contact.js?v=28';
@@ -302,7 +302,7 @@ function loadCommercialVisual(car,cockpit){
     wheelRig.update(camera,state,options.groundHeight);
     for(const {spin} of wheels)spin.rotation.x+=state.v/car.radius*dt;
     if(!cabin.visible)return;
-    wheel.rotation.z=-8.2*state.steer;
+    wheel.rotation.z=smoothSteeringWheel(wheel.rotation.z,-8.2*state.steer,dt);
     panel.update(time,true,state,options);
   }
   return {root,body,driver,hood,size:{width,height,length},update,car,setTune,mirrors:null,consoleSurfaces:panel?[panel.surface]:[]};
@@ -445,6 +445,7 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   }
   setTune(selection);
   const steeringAxis=new THREE.Vector3(0,0,1);
+  let steeringAngle=0;
   let view=-1;
   function update(state,camera,dt,gameTime,options) {
     if(view!==camera) {
@@ -461,7 +462,10 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
       const driven=car.type.endsWith('AWD')||front===car.type.endsWith('FWD');
       spin.rotation.x+=(state.v+(driven?(state.burnout||0)*21:0))/car.radius*dt;
     }
-    if(detailedWheel)detailedWheel.quaternion.setFromAxisAngle(steeringAxis,-state.steer*3.2);
+    if(detailedWheel){
+      steeringAngle=smoothSteeringWheel(steeringAngle,-state.steer*3.2,dt);
+      detailedWheel.quaternion.setFromAxisAngle(steeringAxis,steeringAngle);
+    }
     if(cockpit){
       if(cabinTrim)cabinTrim.cabinLight.intensity=options.lights?(style.premium?.42:.22):.075;
       mirrors?.visible(camera===1);

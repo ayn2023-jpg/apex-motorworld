@@ -65,6 +65,8 @@
 .desktop-sidebar .nav-tab.selected::before { background: var(--desktop-accent); }
 .desktop-sidebar-footer { display: grid; gap: 12px; margin-top: auto; }
 .desktop-local { color: var(--desktop-muted); font-size: .85rem; }
+.desktop-controller { display: none; color: var(--desktop-muted); font-size: .85rem; }
+[data-controller] .desktop-controller { display: block; }
 .desktop-local::before {
   content: "";
   display: inline-block;
@@ -262,7 +264,11 @@
 .windows-shell .garage-layout { min-width: 0; grid-template-columns: minmax(0, 1.4fr) minmax(215px, 1fr); border-radius: 7px; overflow: clip; }
 .windows-shell .garage-layout #showroom { top: 0; min-height: 330px; }
 .windows-shell .garage-info { min-width: 0; }
-.windows-shell .desktop-settings { gap: 12px; }
+.windows-shell .desktop-settings { grid-template-columns: minmax(0, 780px); gap: 12px; }
+.desktop-settings-categories { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; }
+.desktop-settings-categories [aria-pressed="true"] { background: #25423c; border-color: var(--desktop-accent); }
+.windows-shell .desktop-settings .setting-panel label { gap: 12px; }
+.windows-shell .desktop-settings .setting-panel select { flex-shrink: 0; max-width: 48%; }
 .windows-shell .setting-panel { min-width: 0; background: var(--desktop-panel); border-color: var(--desktop-line); border-radius: 7px; }
 .desktop-audio details { margin: 9px 0; }
 
@@ -358,6 +364,7 @@
 .desktop-load-stages [data-state="failed"] { color: #ffb6aa; }
 .desktop-load-stages [data-state="failed"]::before { border-color: #ff9b8a; background: #ff9b8a; }
 .windows-shell #cancel-load { justify-self: start; min-height: 36px; padding: 7px 12px; }
+.desktop-load-retry { justify-self: start; }
 
 @media (max-width: 1080px) {
   .windows-shell .garage-layout { grid-template-columns: minmax(0, 1fr); }
@@ -371,6 +378,7 @@
 @media (max-height: 640px) {
   .windows-shell #loading .overlay-card { margin-top: 9px; margin-bottom: 9px; gap: 7px; }
   .desktop-load-stages li { padding: 3px 6px; }
+  .windows-shell #loading h2 { font-size: clamp(2.2rem, 5vw, 3.7rem); }
 }
 @media (prefers-reduced-motion: reduce) {
   .desktop-boot-indicator { animation: none; background-position: center; }

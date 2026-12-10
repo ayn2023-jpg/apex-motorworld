@@ -6,7 +6,7 @@ import {wheelContactRig} from './wheel-contact.js?v=28';
 import {makeBodyDamage} from './body-damage.js?v=28';
 import {cabinStyle} from './cabin.js?v=33';
 import {createSeparateDash} from './cockpit-layouts.js?v=34';
-import {steeringWheel} from './vehicle-cockpits.js?v=33';
+import {steeringWheel,smoothSteeringWheel} from './vehicle-cockpits.js?v=34';
 import {glassWeather} from './windscreen.js?v=29';
 import {makeMirrors} from './mirrors.js?v=29';
 import {normalizeTune,tuneOptions} from './tuning.js?v=29';
@@ -153,7 +153,7 @@ export async function importedCommercial(car,cockpit){
   tune(car.tune);
   const steeringAxis=new THREE.Vector3(0,.44,-.898).normalize();
   const steeringRest=steering?.quaternion.clone(),steeringTurn=new THREE.Quaternion();
-  let previous=-1;
+  let previous=-1,steeringAngle=0;
   function update(state,camera,dt,time,options){
     const inside=cockpit&&camera===1;
     if(camera!==previous){
@@ -165,7 +165,10 @@ export async function importedCommercial(car,cockpit){
     }
     wheelRig.update(camera,state,options.groundHeight);
     for(const wheel of wheels)wheel.spin.rotation.x+=state.v/wheel.radius*dt;
-    if(steering)steering.quaternion.copy(steeringTurn.setFromAxisAngle(steeringAxis,state.steer*7.8)).multiply(steeringRest);
+    if(steering){
+      steeringAngle=smoothSteeringWheel(steeringAngle,state.steer*7.8,dt);
+      steering.quaternion.copy(steeringTurn.setFromAxisAngle(steeringAxis,steeringAngle)).multiply(steeringRest);
+    }
     for(const mat of brakes){mat.emissive.setHex(0xe2190b);mat.emissiveIntensity=(options.lights?.43:.05)+state.brake*2.4;}
     for(const mat of headlights){mat.emissive.setHex(0xe0eeff);mat.emissiveIntensity=options.lights?1.75:.035;}
     panel?.update(time,inside,state,options);

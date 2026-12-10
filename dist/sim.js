@@ -1,19 +1,21 @@
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
-import { loadVehicleVisual } from './cars.js?v=35';
-import { createHelm } from './vehicle-cockpits.js?v=31';
+import { loadVehicleVisual } from './cars.js?v=36';
+import { createHelm } from './vehicle-cockpits.js?v=34';
 import { makeWinter } from './winter.js';
-import { makeLandscape, makeEnvironment } from './landscape.js?v=31';
-import { makeCityLandscape,waterLevel } from './manhattan.js?v=31';
+import { makeLandscape, makeEnvironment } from './landscape.js?v=32';
+import { makeCityLandscape,waterLevel } from './manhattan.js?v=32';
 import {boats,marinas,createBoat,boatVisual,replaceBoatModel,waterWave} from './boats.js?v=30';
-import { createVehicle } from './physics.js?v=31';
+import { createVehicle } from './physics.js?v=32';
 import { createPlaneFlight } from './flight.js?v=29';
 import { fleet } from './fleet.js';
-import { loadTrafficModels, makeTraffic } from './traffic.js?v=31';
+import { loadTrafficModels, makeTraffic } from './traffic.js?v=32';
 import { makeVehicleEffects } from './vehicle-effects.js?v=28';
 import { keepChaseClear, lookAround, mouseFlightAxis, orbitCamera } from './camera-rig.js';
 
 import { driverAssistance } from './driver-assist.js?v=31';
+import { frameBudget } from './frame-budget.js';
+import { readController } from './controller.js';
 
 const HANDLED=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','KeyR','KeyQ','KeyE','KeyH','KeyV','KeyM','KeyF','KeyB','KeyZ','KeyX','KeyK','KeyJ','KeyP','KeyL','KeyI','KeyU','KeyO','Comma','Period','KeyG','KeyT','KeyY','KeyN','Home']);
 const PHYSICS_STEP=1/120;
@@ -296,7 +298,7 @@ function contactShadow() {
   return new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,opacity:.78,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
 }
 
-export async function makeSession({host,course,car,audio,options,updateHud,readNavigation=()=>null,readConsole=()=>undefined,readMinimap=()=>null,requestConsole,consoleControl,requestPause,requestMap,requestGarage,requestBoatGarage,isDialogOpen,bestLap,lost}) {
+export async function makeSession({host,course,car,audio,options,updateHud,readNavigation=()=>null,readConsole=()=>undefined,readMinimap=()=>null,reportLoad=()=>{},requestConsole,consoleControl,requestPause,requestMap,requestGarage,requestBoatGarage,isDialogOpen,bestLap,lost}) {
   const drawHud=updateHud;
   const quality=qualityLevels[options.quality];
   const [visual,trafficModels]=await Promise.all([
@@ -316,6 +318,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const flightDeck=course.openWorld?createHelm(scene,true):null,boatDeck=course.openWorld&&!course.data.leftHandTraffic?createHelm(scene,false):null;
   scene.add(visual.root,contact);
   let world;
+  reportLoad('terrain');
   try {
     world=open?await makeCityLandscape(scene,renderer,course,quality,options):makeLandscape(scene,renderer,course,quality,options);
   } catch(error) {
@@ -353,7 +356,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   state.bodyMass=car.mass;state.bodyWheelbase=car.wheelbase;
   const trial=!open&&options.mode==='trial';
   const manual=options.transmission==='manual',assist=options.assist==='on';
-  const keys=new Set(),buttons=new Set();
+  const keys=new Set();
+  let controllerButtons=0;
   let cruisePressed=null;
   const target=new THREE.Vector3(),eye=new THREE.Vector3(),focus=new THREE.Vector3(),position=new THREE.Vector3(),anchor=new THREE.Vector3();
   const cameraFloor=open?(x,z)=>course.data.getCell(x,z,true)||course.data.isCoastalLand(x,z)?course.data.getHeight(x,z):.42:world.surfaceHeight;
@@ -371,19 +375,25 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   let wantedHeat=0,lastOffense=-Infinity,impactCooldown=0;
   const heatLimit=()=>options.pursuit==='six'?6:5;
   const addHeat=amount=>{if(options.pursuit!=='off'){wantedHeat=Math.min(heatLimit(),wantedHeat+amount);lastOffense=gameTime;}};
-  updateHud=race=>drawHud({...race,wanted:Math.ceil(wantedHeat),wantedLimit:heatLimit()});
+  updateHud=race=>drawHud({...race,renderHeight:canvas.height,wanted:Math.ceil(wantedHeat),wantedLimit:heatLimit()});
   let lastImpact=-1;
   let padNeutralRequired=true,flight=null,boat=null,boatMesh=null,boatCabin=false;
   let displayMount=0,displayAngles=[],boatEpoch=0;
   const docks=open&&!course.data.leftHandTraffic?marinas:[];
   let flightCamera=0;
   let selectedPlane=fleet[0],boarding=false,boardingEpoch=0;
+  function graphicsBudget() {
+    const selected=Number(options.frameLimit);
+    const target=selected?Math.min(selected,options.refreshHint??selected):0;
+    return frameBudget(target,options.adaptiveResolution==='on');
+  }
+  let budget=graphicsBudget();
 
   function resize() {
     const w=host.clientWidth,h=host.clientHeight;
     if(!w||!h||w===viewportWidth&&h===viewportHeight) return;
     viewportWidth=w;viewportHeight=h;
-    const height=Number(options.resolution)||720;
+    const height=(Number(options.resolution)||720)*budget.scale;
     const ratio=Math.min(height/h,(height*16/9)/w);
     renderer.setDrawingBufferSize(w,h,ratio);
     tyreParticles.resize(h*renderer.getPixelRatio());
@@ -593,10 +603,41 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     cruisePressed=null;
     if(held>=3000)toggleRoute();else toggleCruise();
   };
-  const clearInput=()=>{keys.clear();cruisePressed=null;disarmMouse();};
+  const clearInput=()=>{keys.clear();cruisePressed=null;padNeutralRequired=true;disarmMouse();};
   const enabled=(...codes)=>codes.some(c=>keys.has(c));
-  function getInput() {
-    const pad=navigator.getGamepads?.()[0]??Array.from(navigator.getGamepads?.()||[]).find(Boolean);
+  function pollController() {
+    const pad=readController();
+    let mask=0;
+    if(pad) for(const index of [1,2,3,4,5,9,12,13]) {
+      if(pad.buttons[index]?.pressed)mask|=1<<index;
+    }
+    const pressed=mask&~controllerButtons;
+    controllerButtons=mask;
+    if(!pad){padNeutralRequired=true;return null;}
+    if(isDialogOpen())return null;
+    if(pressed&(1<<9))requestPause?.();
+    if(paused)return null;
+    if(pressed&1<<3)changeCamera();
+    if(open&&(pressed&(1<<2)))requestMap();
+    if(isDialogOpen())return null;
+    if(flight){
+      if(pressed&1<<1)message(flight.toggleGear());
+      if(pressed&1<<4)message(flight.changeFlaps(-1));
+      if(pressed&1<<5)message(flight.changeFlaps(1));
+    }else if(!boat&&manual){
+      if(pressed&1<<4)vehicle.changeGear(-1);
+      if(pressed&1<<5)vehicle.changeGear(1);
+    }
+    if(!boat&&(pressed&(1<<12)))toggleFlight();
+    if(!flight&&(pressed&(1<<13))){
+      if(boat)message(boat.anchor()?(boat.state.parked?'Anchor lowered':'Anchor raised'):'Slow down before dropping anchor');
+      else togglePark();
+    }
+    if((pad.buttons[7]?.value??0)<.08&&(pad.buttons[6]?.value??0)<.08&&
+       !pad.buttons[0]?.pressed&&Math.abs(pad.axes[0]||0)<.12&&Math.abs(pad.axes[1]||0)<.12)padNeutralRequired=false;
+    return padNeutralRequired?null:pad;
+  }
+  function getInput(pad) {
     let steer=Number(enabled('KeyD','ArrowRight'))-Number(enabled('KeyA','ArrowLeft'));
     let throttle=Number(enabled('KeyW','ArrowUp'));
     let brake=Number(enabled('KeyS','ArrowDown'));
@@ -605,32 +646,19 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(pad) {
       const axis=pad.axes[0]||0;
       const button=n=>pad.buttons[n]?.value||0;
-      const pressed=(n,fn)=>{
-        const down=button(n)>.5;
-        if(down&&!buttons.has(n)&&!isDialogOpen()) fn();
-        if(down) buttons.add(n);
-        else buttons.delete(n);
-      };
-      pressed(9,requestPause);
-      if(!paused&&!isDialogOpen()) {
-        pressed(3,changeCamera);
-        if(manual){pressed(4,()=>vehicle.changeGear(-1));pressed(5,()=>vehicle.changeGear(1));}
-        if(button(7)<.08&&button(6)<.08&&Math.abs(axis)<.12)padNeutralRequired=false;
-        if(!padNeutralRequired) {
-          steer=steer||(Math.abs(axis)>.105?Math.sign(axis)*(Math.abs(axis)-.105)/.895:0);
-          throttle=Math.max(throttle,clamp((button(7)-.06)/.94,0,1));
-          brake=Math.max(brake,clamp((button(6)-.06)/.94,0,1));
-          hand=hand||button(0)>.5;
-        }
-      }
-    } else buttons.clear();
+      steer=steer||(Math.abs(axis)>.105?Math.sign(axis)*(Math.abs(axis)-.105)/.895:0);
+      throttle=Math.max(throttle,clamp((button(7)-.06)/.94,0,1));
+      brake=Math.max(brake,clamp((button(6)-.06)/.94,0,1));
+      hand=hand||button(0)>.5;
+    }
     return {steer:-steer,throttle,brake,hand};
   }
   function setPause(value) {
     paused=value;
     if(value&&boarding)boardingEpoch++;
     clearInput();
-    padNeutralRequired=true;
+    budget.reset();
+    drawTimes.length=0;
     audio.setActive(!value);
   }
   function restart() {
@@ -663,14 +691,13 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     lastS=s;
     time+=dt;
   }
-  function flightInput(){
-    const pad=Array.from(navigator.getGamepads?.()||[]).find(Boolean);
+  function flightInput(pad){
     const axis=i=>Math.abs(pad?.axes[i]??0)>.13?pad.axes[i]:0;
     const mouseActive=mouseArmed&&!drag&&!isDialogOpen();
     return {throttle:clamp(Number(enabled('KeyW'))-Number(enabled('KeyS'))+(pad?.buttons[7]?.value??0)-(pad?.buttons[6]?.value??0),-1,1),
       pitch:clamp((Number(enabled('ArrowUp'))-Number(enabled('ArrowDown'))-axis(1))||(mouseActive?mousePitch:0),-1,1),
       roll:clamp((Number(enabled('ArrowRight'))-Number(enabled('ArrowLeft'))+axis(0))||(mouseActive?mouseRoll:0),-1,1),
-      rudder:Number(enabled('KeyD'))-Number(enabled('KeyA')),
+      rudder:clamp(Number(enabled('KeyD'))-Number(enabled('KeyA'))+axis(2),-1,1),
       brake:enabled('Space')||pad?.buttons[0]?.pressed?1:0};
   }
   function setFlightVisual(dt,weather){
@@ -822,7 +849,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     frame=requestAnimationFrame(now=>{
       clearTimeout(frameTimer);frameTimer=0;
       if(timerFallback&&++normalFrames>=12){timerFallback=false;slowFrames=0;}
-      step(now);
+      if(budget.allow(now))step(now);
+      else scheduleFrame(start);
     });
     // A foreground WebView may briefly deliver animation callbacks just once per second.
     if(timerFallback&&!paused&&document.visibilityState==='visible')frameTimer=setTimeout(()=>{
@@ -839,7 +867,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }
     const raw=Math.min(measured,.18);
     previous=now;
-    let input=flight?flightInput():getInput();
+    const pad=pollController();
+    let input=flight?flightInput(pad):getInput(pad);
     const dt=paused?0:raw;
     gameTime+=dt;
     if(!paused)flightTime+=Math.min(measured,1.5);
@@ -935,6 +964,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(state.impact.speed>3.7)message((state.impact.kind==='wood'?'Tree impact':state.impact.kind==='metal'?'Lamp impact':'Impact')+' · '+Math.round(state.impact.speed*(options.units==='mph'?2.237:3.6))+(options.units==='mph'?' mph':' km/h'),1.62);
     }
     if(!paused||!viewportWidth) {
+      if(budget.observe(measured))viewportWidth=0;
       resize();
       setVisual(dt,weather);
       winter.update(camera.position,dt,weather,flight||boat?null:state);
@@ -951,7 +981,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
       if(!flight&&!boat&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
       renderer.render(scene,camera);
-      if(measured>0) {drawTimes.push(measured);if(drawTimes.length>40) drawTimes.shift();}
+      if(measured>0&&measured<=.5) {drawTimes.push(measured);if(drawTimes.length>40) drawTimes.shift();}
     }
     if(now-hudTime>63) {
       if(drawTimes.length>7) {
@@ -1000,6 +1030,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     audio.dispose();
   }
   try {
+    reportLoad('finalize');
     resize();
     setVisual(0,raceWeather(options.weather,course.spec.weather,0));
     renderer.render(scene,camera);
@@ -1093,7 +1124,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     message(location.name,2.2);
   }
   return {setPause,restart,clearInput,dispose,respawn,togglePark,toggleFlight,toggleSignal,toggleCruise,toggleRoute,toggleAutoland,setDrivingOptions,music:audio,openBoatGarage,launchBoat,returnToCar,adjustDisplayMount,docks,
-    setGraphics(settings){Object.assign(options,{resolution:settings.resolution,viewDistance:settings.viewDistance});viewportWidth=0;resize();},
+    setGraphics(settings){
+      Object.assign(options,{resolution:settings.resolution,viewDistance:settings.viewDistance,
+        frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint});
+      budget=graphicsBudget();viewportWidth=0;resize();
+    },
     selectLandingAirport(code){options.landingAirport=code;},
     setPursuit(value){options.pursuit=value;wantedHeat=value==='off'?0:Math.min(wantedHeat,heatLimit());},
     selectAircraft(id){selectedPlane=fleet.find(plane=>plane.id===id)??fleet[0];},

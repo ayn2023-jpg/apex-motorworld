@@ -118,7 +118,7 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
               --title "Apex Motorworld ${GITHUB_REF_NAME}" \
-              --notes "Public offline downloads for Windows x64, Apple silicon and Intel Macs, and x64 Linux. The Windows app includes a dedicated launcher, searchable Garage, and staged world loading. Choose the Linux .deb for Debian or Ubuntu, or the AppImage for portable use. Windows and Mac builds have no trusted publisher signature. See the README for setup, controls, map data, and asset credits."
+              --notes "NYC near-building rendering, streamed geometry and collision fixes, terrain-aligned road markings, refined waterfronts, smarter local traffic, and smoother cockpit steering. Includes adaptive resolution, frame rate targets, standard controller menus, and reorganized Windows settings with staged loading. Desktop packages are available for Windows, macOS, and Linux. Xbox browser play is experimental. Windows and Mac builds have no trusted publisher signature."
           fi
           gh release upload "$GITHUB_REF_NAME" ./* --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

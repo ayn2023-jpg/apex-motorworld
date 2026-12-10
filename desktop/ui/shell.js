@@ -31,6 +31,7 @@ function buildNavigation() {
   existing.querySelector('nav').setAttribute('aria-label', 'Launcher');
   const footer = panel('div', 'desktop-sidebar-footer', `
     <span class="desktop-local">Offline play</span>
+    <span class="desktop-controller">Controller connected</span>
   `);
   const controls = byId('drive').querySelector('[data-open="controls"]');
   controls.className = 'desktop-secondary';
@@ -100,15 +101,33 @@ function buildDrive() {
   const stages = panel('ol', 'desktop-load-stages', `
     <li>Initialize engine</li>
     <li>Read world data</li>
-    <li>Prepare vehicle and scenery</li>
+    <li>Prepare vehicles</li>
+    <li>Stream starting area</li>
+    <li>Render first frame</li>
   `);
   stages.setAttribute('aria-label', 'Loading stages');
   card.querySelector('.brandmark').after(identity);
   byId('loading-note').after(stages);
+  const retry = panel('button', 'desktop-secondary desktop-load-retry', 'Retry with Balanced graphics');
+  retry.type = 'button';
+  retry.hidden = true;
+  retry.onclick = () => {
+    byId('cancel-load').click();
+    const values = {quality:'balanced', resolution:'720', viewDistance:'compact', frameLimit:'30'};
+    for (const [id, value] of Object.entries(values)) {
+      byId(id).value = value;
+      byId(id).dispatchEvent(new Event('input', { bubbles: true }));
+      byId(id).dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    options.querySelector('.start').click();
+  };
+  byId('cancel-load').before(retry);
   const messages = {
     engine: 'Starting the simulator and reading your local radio library.',
     world: 'Reading the selected map and preparing the starting location.',
-    vehicle: 'Preparing the vehicle, weather, and nearby scenery.',
+    vehicle: 'Preparing your selected vehicle and the traffic fleet.',
+    terrain: 'Preparing roads, weather and scenery around your starting point.',
+    finalize: 'Starting the camera and drawing the first frame.',
     failed: 'Return to Settings and try Balanced graphics at 720p. Make sure hardware acceleration and WebGL 2 are available.',
   };
 
@@ -131,13 +150,15 @@ function buildDrive() {
   syncSession();
 
   let currentStage = 0;
+  const steps = ['engine', 'world', 'vehicle', 'terrain', 'finalize'];
   document.addEventListener('apex-session-load', ({ detail: stage }) => {
-    const index = ['engine', 'world', 'vehicle'].indexOf(stage);
+    const index = steps.indexOf(stage);
     if (index !== -1) currentStage = index;
     loading.dataset.stage = stage;
     identity.firstElementChild.textContent = stage === 'failed' ? 'Launch failed' : 'Session loading';
     byId('desktop-load-vehicle').textContent = byId('car-name').textContent;
     byId('loading-note').textContent = messages[stage];
+    retry.hidden = stage !== 'failed';
     for (const [step, item] of Array.from(stages.children).entries()) {
       item.dataset.state = step < currentStage ? 'done' :
         step === currentStage ? (stage === 'failed' ? 'failed' : 'active') : 'waiting';
@@ -178,13 +199,33 @@ function buildGarage() {
 function buildSettings() {
   const panels = byId('settings').querySelector('.settings-grid');
   panels.classList.add('desktop-settings');
+  const [display, driving] = panels.children;
   const audio = panel('section', 'setting-panel desktop-audio', '<h2>Audio and radio</h2>');
+  const content = panel('section', 'setting-panel', '<h2>Content</h2>');
   const clear = byId('clear-music');
   audio.append(
     byId('volume').closest('label'), byId('music-picker').closest('label'),
     clear.parentElement.querySelector('details'), clear,
   );
-  panels.append(audio);
+  driving.append(byId('abs').closest('label'), byId('units').closest('label'));
+  content.append(byId('asset-pack-picker').closest('label'));
+  panels.append(audio, content);
+  const categories = panel('div', 'desktop-settings-categories', '');
+  categories.setAttribute('aria-label', 'Settings categories');
+  panels.before(categories);
+  const sections = [display, driving, audio, content];
+  for (const section of sections) {
+    const tab = panel('button', 'desktop-secondary', section.querySelector('h2').textContent);
+    tab.type = 'button';
+    tab.onclick = () => {
+      for (const [index, candidate] of sections.entries()) {
+        candidate.hidden = candidate !== section;
+        categories.children[index].setAttribute('aria-pressed', String(candidate === section));
+      }
+    };
+    categories.append(tab);
+  }
+  categories.firstElementChild.click();
 }
 
 document.addEventListener('DOMContentLoaded', () => {

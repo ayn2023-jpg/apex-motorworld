@@ -4,6 +4,8 @@ A desktop and browser driving, flight, and boating simulator by **Narayan Yadav 
 
 [Play in your browser](https://ayn2023-jpg.github.io/apex-motorworld/) · [Download the desktop app](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest) · [View contributors](https://github.com/ayn2023-jpg/apex-motorworld/graphs/contributors)
 
+[Downloads](#desktop-downloads) · [Console and controller support](docs/platforms.md) · [Map atlas](#map-atlas) · [Controls](#playing) · [Contributing](#edit-and-contribute)
+
 ## Desktop downloads
 
 | Platform | Download | How to open |
@@ -18,7 +20,7 @@ The downloads and browser game are public and require no GitHub account. The des
 
 Use the [browser version](https://ayn2023-jpg.github.io/apex-motorworld/) if your platform has no installer or you prefer to play without installing anything. Each desktop release includes SHA-256 checksums. For a launch problem, [open a GitHub issue](https://github.com/ayn2023-jpg/apex-motorworld/issues) with your operating system, CPU architecture, and the exact error.
 
-The Windows app has a dedicated launcher. Use the left sidebar for Drive, Garage, and Settings. Session setup shows the selected car, weather, and resolution before you launch. The Garage can filter vehicles by name or type, and the session loading screen shows which step is running.
+The Windows app has a dedicated launcher with searchable Garage, separate Display, Driving, Audio and Content settings, and staged loading with a lower-graphics retry. All editions offer frame rate targets, adaptive resolution, and standard controller support. [Platform compatibility and Xbox browser play](docs/platforms.md)
 
 ## Map atlas
 

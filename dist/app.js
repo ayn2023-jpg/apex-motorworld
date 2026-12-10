@@ -13,6 +13,7 @@ import { mapBearing, mapEdgePoint, sameRunway } from './navigation.js';
 
 import {chooseAssetPack} from './asset-pack.js?v=29';
 import { setupInfotainment } from './infotainment.js?v=30';
+import { controllerMenus } from './controller.js';
 
 const $=id=>document.getElementById(id);
 for(const plane of fleet)$('aircraft-choice').add(new Option(plane.name,plane.id));
@@ -31,6 +32,11 @@ function save(key,value) {
 const old=read('apex-weather-settings');
 Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursuit:'on',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruiseMph:'65',landingAirport:'KJFK'});
 Object.assign(choices,{resolution:['720','1080','1440','2160'],viewDistance:Object.keys(viewDistances),abs:['on','off'],pursuit:['on','six','off'],sapporoSpawn:['5','12','19','25'],japanRegion:japanRegions.map(r=>r.id),consolePage:['media','navigation','vehicle','audio']});
+Object.assign(defaults,{frameLimit:'60',adaptiveResolution:'on'});
+Object.assign(choices,{frameLimit:['30','60','120','display'],adaptiveResolution:['on','off']});
+if (/\bXbox\b/i.test(navigator.userAgent)) {
+  Object.assign(defaults,{quality:'balanced',resolution:'720',viewDistance:'compact',frameLimit:'30'});
+}
 choices.landingAirport=['KJFK','KLGA'];
 for(const key of ['shuffle','aeb','laneAssist','blindSpot','damageModel','ducking'])choices[key]=['on','off'];
 const preferences={...defaults,...old,track:'manhattan',...read(settingsKey)};
@@ -55,6 +61,22 @@ const infotainment=setupInfotainment({get:$,session:()=>session,openMap,drawRoad
   session?.setDrivingOptions(settings);
 }});
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+let refreshHint;
+async function estimateDisplayCadence() {
+  const intervals=[];
+  let previous=await nextFrame();
+  for(let sample=0;sample<23;sample++){
+    const time=await nextFrame(),interval=time-previous;
+    if(interval>4&&interval<42)intervals.push(interval);
+    previous=time;
+  }
+  if(intervals.length<12)return;
+  intervals.sort((a,b)=>a-b);
+  refreshHint=Math.round(1000/intervals[Math.floor(intervals.length/2)]);
+  const label=$('frameLimit').closest('label').querySelector('small');
+  label.textContent=`Launcher estimate: ${refreshHint} Hz. Actual FPS depends on the scene.`;
+}
+estimateDisplayCadence();
 function reportSessionLoad(stage) {
   if (document.documentElement.classList.contains('windows-shell')) {
     document.dispatchEvent(new CustomEvent('apex-session-load', {detail: stage}));
@@ -303,14 +325,14 @@ for(const [i,label] of cityDistricts.entries()){
   }
   spawnGroups.get(borough).append(new Option(label,String(id)));
 }
-for (const name of ['quality','resolution','viewDistance','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','repair','volume','spawn','sapporoSpawn']) {
+for (const name of ['quality','resolution','viewDistance','frameLimit','adaptiveResolution','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','repair','volume','spawn','sapporoSpawn']) {
   const el=$(name);
   el.value=preferences[name];
   const update=()=>{
     preferences[name]=el.value;
     $('volume-readout').textContent=preferences.volume+'%';
     persist();
-    if(name==='resolution'||name==='viewDistance')session?.setGraphics(preferences);
+    if(['resolution','viewDistance','frameLimit','adaptiveResolution'].includes(name))session?.setGraphics({...preferences,refreshHint});
     if(name==='pursuit')session?.setPursuit(preferences.pursuit);
   };
   el.addEventListener('input',update);
@@ -594,7 +616,7 @@ function updateHud(race) {
       $('best-time').textContent=`${target.name} · ${(distance/divisor).toFixed(1)} ${flying?'NM':units?'mi':'km'} · ${heading}°`;
     }else $('best-time').textContent=`${race.district} · ${(race.travel/(units?1609.344:1000)).toFixed(1)} ${units?'mi':'km'}`;
   }
-  $('fps').textContent=race.fps?`${race.fps} FPS`:'';
+  $('fps').textContent=race.fps?`${race.fps} FPS${race.renderHeight?` · ${race.renderHeight}p`:''}`:'';
   $('countdown').textContent=race.countdown;
   drawMinimap(race,performance.now());
   infotainment.render(race,directions,music);
@@ -656,14 +678,14 @@ async function start() {
     audio=makeAudio(Number(preferences.volume)/100,audioMix(preferences));
     audio.setShuffle(preferences.shuffle==='on');
     audio.wake();
-    const [{makeSession},music]=await Promise.all([import('./sim.js?v=35'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
+    const [{makeSession},music]=await Promise.all([import('./sim.js?v=36'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
     audio.setTracks(music);
     infotainment.library(music);
     if (id!==loadId){audio.dispose();return;}
     reportSessionLoad('world');
     let course;
     if(city){
-      const {loadCityData,cityCourse}=await import('./manhattan.js?v=31');
+      const {loadCityData,cityCourse}=await import('./manhattan.js?v=32');
       const data=isJapan?await (await import('./sapporo.js?v=27')).loadJapan(chosen.id):await loadCityData();
       course=cityCourse(data,isJapan?preferences.sapporoSpawn:preferences.spawn);
       if(garageReturn?.track===chosen.id){course.spawn(garageReturn);garageReturn=null;}
@@ -673,7 +695,8 @@ async function start() {
     try {
       prepareMinimap(course);
       const created=await makeSession({
-        host:$('world'),course,car,audio,options:{...preferences},updateHud,readNavigation:()=>directions,
+        host:$('world'),course,car,audio,options:{...preferences,refreshHint},updateHud,readNavigation:()=>directions,
+        reportLoad:stage=>{if(id===loadId)reportSessionLoad(stage);},
         requestPause:()=>{if (!dialog.open&&!mapDialog.open&&session) setPause($('paused').hidden);},
         requestMap:openMap,requestConsole:()=>infotainment.toggle(),consoleControl(action){
           if(action==='open')infotainment.toggle(true);
@@ -682,7 +705,7 @@ async function start() {
           else if(action==='next'||action==='prev')audio.skipTrack(action==='next'?1:-1);
           else if(action==='shuffle'){preferences.shuffle=audio.shuffle?'off':'on';audio.setShuffle(preferences.shuffle==='on');persist();}
           else infotainment.choose(action);
-        },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||mapDialog.open||boatDialog.open,
+        },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||mapDialog.open||boatDialog.open||$('controller-options')?.open,
         requestBoatGarage(dock){
           if(!session||boatDialog.open)return;
           selectedDock=dock;$("boat-garage-title").textContent=dock.name;
@@ -775,6 +798,9 @@ mapDialog.addEventListener('close',()=>{
   $('world').querySelector('canvas')?.focus();
 });
 for (const btn of document.querySelectorAll('.start')) btn.onclick=start;
+controllerMenus(() => document.querySelector('dialog[open]') ??
+  (!$('menu').hidden?$('menu'):!$('paused').hidden?$('paused'):!$('loading').hidden?$('loading'):null),
+  connected=>document.documentElement.toggleAttribute('data-controller',connected));
 $('cancel-load').onclick=leaveGame;
 $('leave').onclick=leaveGame;
 $('pause').onclick=()=>setPause(true);

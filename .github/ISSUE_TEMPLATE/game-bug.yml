@@ -1,0 +1,22 @@
+name: Game bug
+description: Report a reproducible problem in Apex Motorworld
+body:
+  - type: input
+    id: build
+    attributes:
+      label: Version and platform
+      placeholder: v1.3.0 Windows x64, or browser and device
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: What happened and how to reproduce it
+      description: Include your vehicle, map, starting district, and the steps that led to the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Location, settings, and screenshots
+      description: For a map bug, add a nearby street or landmark. For a performance bug, include FPS, resolution, quality, and view distance.

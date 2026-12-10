@@ -15,7 +15,7 @@ import { cityServices, makeBridgeProps } from './urban.js?v=16';
 import { makeDebris } from './debris.js';
 import { makeAirports } from './airports.js?v=25';
 import { loadAerialTexture, makeAerialTerrain } from './aerial.js?v=31';
-import {roadGridDivisions, triangulatedSurface} from './nyc-road-surface.js?v=28';
+import {paintOnSurface, roadGridDivisions, triangulatedSurface} from './nyc-road-surface.js?v=29';
 
 export const waterLevel=.42;
 const airportRoadStarts={
@@ -116,6 +116,10 @@ export function loadCityData() {
     }
     function getCell(x,z,render=false) {
       const value=rawCell(x,z,render);
+      if(!render&&value===5){
+        const street=rawCell(x,z,true);
+        if(street===2||street===7)return street;
+      }
       if(value!==0)return value;
       const i=Math.floor(x),j=Math.floor(z);
       if(patched.has(i*131072+j))return 2;
@@ -344,7 +348,7 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
   mask.needsUpdate=true;mask.generateMipmaps=true;mask.magFilter=THREE.LinearFilter;mask.minFilter=THREE.LinearMipmapLinearFilter;
   const mat=new THREE.MeshPhysicalMaterial({
     color:0xffffff,roughness:.89,clearcoat:.055,clearcoatRoughness:.49,envMapIntensity:.42,
-    normalMap:textures.asphaltNormal,normalScale:new THREE.Vector2(.25,.25),
+    normalMap:textures.asphaltNormal,normalScale:new THREE.Vector2(.34,.34),
   });
   mat.userData.terrainMask=mask;
   mat.onBeforeCompile=shader=>{
@@ -371,23 +375,29 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
         if(zones.a<.39) discard;
         vec2 groundUV=vStreet.xz;
         float resurfacing=sin(dot(groundUV,vec2(.071,.083)))*sin(dot(groundUV,vec2(-.131,.032)));
-        float asphaltVariation=.95+.11*smoothstep(-.4,.64,resurfacing);
+        float asphaltVariation=.91+.18*smoothstep(-.58,.64,resurfacing);
         float grit=1.-smoothstep(.22,.55,max(fwidth(groundUV.x),fwidth(groundUV.y)));
         float roadMask=smoothstep(.16,.85,zones.r);
         float borderMask=1.-smoothstep(.09,.38,abs(zones.r-.53));
-        vec3 asphaltColor=texture2D(asphalt,groundUV*.68).rgb*(.59-wetness*.13)+vec3(.013);
+        vec3 asphaltColor=texture2D(asphalt,groundUV*.68).rgb*(.66-wetness*.18)+vec3(.012,.013,.015);
         float aggregate=texture2D(asphalt,groundUV*2.27).r;
         asphaltColor*=asphaltVariation*(1.+(aggregate-.34)*.29*grit);
         float shoulder=roadMask*(1.-smoothstep(.64,.99,zones.r));
         asphaltColor*=1.+shoulder*.14;
         vec3 sidewalk=texture2D(walk,groundUV*.73).rgb*.30+vec3(.112,.101,.088);
-        vec2 slabs=abs(fract(groundUV*.532+.25)-.5);
-        float joints=1.-smoothstep(.451,.495,max(slabs.x,slabs.y));
-        sidewalk*=.80+joints*.20;
+        vec2 slabUV=groundUV*.63+.25;
+        vec2 joints=.5-abs(fract(slabUV)-.5);
+        float slabEdge=min(joints.x,joints.y);
+        float slabPixel=max(fwidth(slabUV.x),fwidth(slabUV.y));
+        float seam=(1.-smoothstep(.007,.015+slabPixel,slabEdge))*(1.-smoothstep(.012,.09,slabPixel));
+        sidewalk*=1.-seam*.22;
         vec3 park=texture2D(sod,groundUV*.59).rgb*.74+vec3(.023,.037,.016);
-        vec3 beach=texture2D(sand,groundUV*.54).rgb*.67;
+        float sandMask=smoothstep(.07,.37,zones.g)*(1.-smoothstep(.49,.83,zones.g));
+        float dampSand=max(wetness*.56,1.-smoothstep(.13,1.55,vStreet.y-${waterLevel.toFixed(2)}));
+        vec3 sandColor=texture2D(sand,groundUV*.54).rgb;
+        vec3 beach=mix(sandColor*.88+vec3(.052,.043,.028),sandColor*.50+vec3(.028,.026,.018),dampSand);
         vec3 bed=mix(vec3(.106,.103,.097),sidewalk,zones.b);
-        bed=mix(bed,beach,smoothstep(.11,.36,zones.g)*(1.-smoothstep(.49,.82,zones.g)));
+        bed=mix(bed,beach,sandMask);
         bed=mix(bed,park,smoothstep(.47,.89,zones.g));
         bed=mix(bed,asphaltColor,roadMask);
         bed=mix(bed,vec3(.27,.253,.224),borderMask*zones.b*.28);
@@ -404,10 +414,16 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
           smoothstep(21.,89.,cameraPosition.y-vStreet.y));
         float photoMix=${aerial?'1.':'0.'}*smoothstep(.32,.73,photo.a)*flightView*aerialBlend*(1.-ice*.98);
         diffuseColor.rgb=mix(diffuseColor.rgb,photo.rgb*(.84-wetness*.22),photoMix);
+      `).replace('#include <normal_fragment_maps>',`
+        vec3 surfaceNormal=normal;
+        #include <normal_fragment_maps>
+        normal=normalize(mix(surfaceNormal,normal,.16+.84*roadMask*grit));
       `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor=mix(mix(.93,.83-wetness*.16,zones.r),.93,photoMix);
+        float roadRoughness=clamp(.82+(aggregate-.34)*.18-wetness*.22,.49,.97);
+        float groundRoughness=mix(.94,.94-dampSand*.16,sandMask);
+        roughnessFactor=mix(mix(groundRoughness,roadRoughness,roadMask),.97,photoMix);
       `).replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
-        material.clearcoat=(.035+wetness*.06)*zones.r*(1.-photoMix*.98);
+        material.clearcoat=(.023+wetness*.07)*roadMask*(1.-photoMix*.98);
         material.clearcoatRoughness=.49;
       `).replace('#include <opaque_fragment>',`
         outgoingLight=mix(outgoingLight,photo.rgb*mix(vec3(1.),vec3(.14,.19,.27),aerialDark)*(1.-wetness*.28),photoMix);
@@ -468,6 +484,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       varying float vRise;
       uniform float nightAmount;
       uniform float wetness;
+      uniform float roofSnow;
       uniform sampler2D bricks;
       uniform sampler2D curtainWall;
       uniform sampler2D surveyRoof;
@@ -503,9 +520,12 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       vec2 border=abs(f-.5);
       vec2 cut=1.-smoothstep(.5-windowDim-aa,.5-windowDim+aa,border);
       float glass=cut.x*cut.y*vertical;
+      float shopGlass=stores*vertical*smoothstep(.48,.65,height)*(1.-smoothstep(3.37,3.65,height))*
+        (1.-smoothstep(.385-aa.x,.445+aa.x,border.x));
       float reveal=smoothstep(.08,.24,f.y)*(1.-smoothstep(.76,.96,f.y));
       float coping=smoothstep(.014,.049,abs(fract(height/3.82)-.5));
-      float grain=facadeRandom(floor(vec2(dot(p,tangent)*16.0,p.y*16.0)));
+      float detail=1.-smoothstep(.24,1.0,max(fwidth(along),fwidth(height))*16.);
+      float grain=mix(.5,facadeRandom(floor(vec2(along*16.,height*16.))),detail);
       float cornice=1.-smoothstep(.17,.28,abs(height-(4.08+seed*.17)));
       float lintel=(1.-smoothstep(.045,.078,abs(f.y-.79)))*(1.-smoothstep(.24,.30,abs(f.x-.5)));
       float windowSill=(1.-smoothstep(.021,.045,abs(f.y-.20)))*(1.-smoothstep(.28,.33,abs(f.x-.5)));
@@ -546,7 +566,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       float serviceFloor=1.-smoothstep(.16,.51,abs(fract(height/(floorHeight*12.))-.5));
       glassCol=mix(glassCol,vec3(.091,.113,.12),curtain*step(.42,serviceFloor)*spandrel*.27);
       glassCol=mix(glassCol,vec3(.084,.103,.114),curtain*max(mullion*.92,spandrel*.74));
-      float useGlass=max(glass*mix(.92,1.,highrise),curtain*vertical*.80)*(1.-upperCeiling*.62);
+      float useGlass=max(shopGlass,max(glass*mix(.92,1.,highrise),curtain*vertical*.80)*(1.-upperCeiling*.62));
       vec2 slab=abs(fract(p.xz*.39)-.5);
       float joints=smoothstep(.468,.496,max(slab.x,slab.y));
       vec3 roof=mix(vec3(.12,.132,.14),vec3(.34,.35,.31),seed)*(1.-joints*.22);
@@ -555,8 +575,9 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       vec4 realRoof=texture2D(surveyRoof,vec2(roofUV.x,1.-roofUV.y));
       roof=mix(roof,realRoof.rgb,${aerial?'1.':'0.'}*realRoof.a*.83*(1.-vertical));
       roof=mix(roof,vec3(.71,.79,.85),smoothstep(.08,.80,roofSnow)*(1.-.11*grain));
-      diffuseColor.rgb*=mix(roof,mix(masonry,glassCol,useGlass),vertical);
-      float lamp=max(step(.76,facadeRandom(floor(cell)+vec2(seed*26.,46.))),stores*.55)*(.71+.25*darkGlass);
+      diffuseColor.rgb*=mix(roof,mix(masonry,glassCol,useGlass)*mix(1.,.63,nightAmount),vertical);
+      float room=facadeRandom(floor(cell)+vec2(seed*26.,46.));
+      float lamp=mix(step(.70,room),.30,smoothstep(.22,.95,max(fwidth(cell.x),fwidth(cell.y))))*(.71+.25*darkGlass);
       vec3 lampColor=mix(vec3(1.,.56,.23),vec3(.68,.83,1.),step(.60,darkGlass));
     `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
       roughnessFactor=mix(.83+grain*.12,mix(.25,.15,wetness),useGlass);
@@ -564,7 +585,8 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       metalnessFactor=mix(.05,mix(.47,.72,curtain),useGlass);
     `).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
       float pane=max(glass,curtain*vertical*(1.-max(mullion,spandrel))*step(.22,f.y));
-      totalEmissiveRadiance+=nightAmount*lamp*pane*mix(vec3(1.,.82,.62),lampColor,.39)*1.33;
+      totalEmissiveRadiance+=nightAmount*(lamp*pane*mix(vec3(1.,.82,.62),lampColor,.47)*1.48+
+        shopGlass*(.20+.30*darkGlass)*vec3(1.,.68,.37));
     `);
   };
   return wall;
@@ -643,8 +665,9 @@ function decodeSurveyTile(buffer,tile,data) {
   return positions.subarray(0,used);
 }
 
-async function buildingsForTile(tile,data,mat,signal) {
+async function buildingsForTile(tile,data,mat,signal,makeFallback) {
   let positions=new Float32Array();
+  let surveyed=!tile.faces;
   if(tile.faces){
     try{
       if(data.readBuildings)positions=await data.readBuildings(tile,signal);
@@ -652,34 +675,76 @@ async function buildingsForTile(tile,data,mat,signal) {
         const array=await packed(`b${tile.x}_${tile.z}.bin.gz`,signal);
         positions=decodeSurveyTile(array,tile,data);
       }
+      surveyed=true;
     }catch(error){
       if(signal.aborted)throw error;
       console.warn('Using building footprints for unavailable survey mesh',tile.x,tile.z,error);
     }
   }
+  if(!surveyed&&!makeFallback)return {mesh:null,surveyed};
   const size=data.meta.tileSize,originX=tile.x*size,originZ=tile.z*size,step=4;
   const stride=Math.ceil(size/step),covered=new Uint8Array(stride*stride);
   const cell=(value,origin)=>Math.floor((value-origin)/step);
   for(let i=0;i<positions.length;i+=9){
-    const x=[positions[i],positions[i+3],positions[i+6]],z=[positions[i+2],positions[i+5],positions[i+8]];
-    for(let u=Math.max(0,cell(Math.min(...x),originX));u<=Math.min(stride-1,cell(Math.max(...x),originX));u++){
-      for(let v=Math.max(0,cell(Math.min(...z),originZ));v<=Math.min(stride-1,cell(Math.max(...z),originZ));v++)covered[v*stride+u]=1;
+    const ax=positions[i],az=positions[i+2],bx=positions[i+3],bz=positions[i+5],cx=positions[i+6],cz=positions[i+8];
+    const ux=bx-ax,uz=bz-az,vx=cx-ax,vz=cz-az;
+    const area=ux*vz-uz*vx;
+    if(Math.abs(area)<.02)continue;
+    const minU=Math.max(0,cell(Math.min(ax,bx,cx),originX)),maxU=Math.min(stride-1,cell(Math.max(ax,bx,cx),originX));
+    const minV=Math.max(0,cell(Math.min(az,bz,cz),originZ)),maxV=Math.min(stride-1,cell(Math.max(az,bz,cz),originZ));
+    for(let v=minV;v<=maxV;v++){
+      const z=originZ+(v+.5)*step-az;
+      for(let u=minU;u<=maxU;u++){
+        const index=v*stride+u;
+        if(covered[index])continue;
+        const x=originX+(u+.5)*step-ax;
+        const a=(x*vz-z*vx)/area,b=(ux*z-uz*x)/area;
+        if(a>=0&&b>=0&&a+b<=1)covered[index]=1;
+      }
     }
   }
-  const infill=[],box=new THREE.BoxGeometry(1,1,1).toNonIndexed(),vertices=box.attributes.position;
-  for(let v=0;v<stride;v++){
-    for(let u=0;u<stride;u++){
-      const z=originZ+v*step+2,x=originX+u*step+2;
-      if((data.readBuildings&&positions.length)||covered[v*stride+u]||data.getCell(x,z)!==5||!data.isCoastalLand(x,z))continue;
-      const start=u;
-      while(u+1<stride&&!covered[v*stride+u+1]&&data.getCell(originX+(u+1)*step+2,z)===5)u++;
-      const width=(u-start+1)*step,cx=x+(width-step)*.5;
-      const base=Math.min(data.getHeight(x,z),data.getHeight(x+width-2,z))-.5;
-      const height=clamp(data.obstacleHeight(cx,z),7,180);
-      for(let j=0;j<vertices.count;j++)infill.push(cx+vertices.getX(j)*width,base+(vertices.getY(j)+.5)*height,z+vertices.getZ(j)*step);
+  const infill=[];
+  if(!data.readBuildings||!positions.length){
+    const resolution=data.leftHandTraffic?step:1,dimension=Math.ceil(size/resolution);
+    const occupied=(u,v)=>{
+      if(covered[Math.floor(v*resolution/step)*stride+Math.floor(u*resolution/step)])return false;
+      const x=originX+(u+.5)*resolution,z=originZ+(v+.5)*resolution;
+      return data.getCell(x,z)===5&&data.isCoastalLand(x,z);
+    };
+    const indexed=new THREE.BoxGeometry(1,1,1);
+    const box=indexed.toNonIndexed(),vertices=box.attributes.position;
+    indexed.dispose();
+    function emit({left,right,front,back}){
+      const minX=originX+left*resolution,maxX=originX+right*resolution;
+      const minZ=originZ+front*resolution,maxZ=originZ+back*resolution;
+      const cx=(minX+maxX)*.5,cz=(minZ+maxZ)*.5;
+      const base=Math.min(data.getHeight(minX,minZ),data.getHeight(maxX,minZ),
+        data.getHeight(minX,maxZ),data.getHeight(maxX,maxZ))-.5;
+      const height=clamp(data.obstacleHeight(cx,cz),7,180);
+      for(let j=0;j<vertices.count;j++){
+        infill.push(cx+vertices.getX(j)*(maxX-minX),base+(vertices.getY(j)+.5)*height,cz+vertices.getZ(j)*(maxZ-minZ));
+      }
     }
+    // Merge matching runs down adjacent rows while tracing the actual collision footprint.
+    let previous=new Map();
+    for(let v=0;v<dimension;v++){
+      const current=new Map();
+      for(let u=0;u<dimension;u++){
+        if(!occupied(u,v))continue;
+        const left=u;
+        while(u+1<dimension&&occupied(u+1,v))u++;
+        const right=u+1,key=left*dimension+right;
+        const run=previous.get(key)??{left,right,front:v,back:v};
+        run.back=v+1;
+        current.set(key,run);
+        previous.delete(key);
+      }
+      for(const run of previous.values())emit(run);
+      previous=current;
+    }
+    for(const run of previous.values())emit(run);
+    box.dispose();
   }
-  box.dispose();
   if(infill.length){
     const combined=new Float32Array(positions.length+infill.length);
     combined.set(positions);combined.set(infill,positions.length);positions=combined;
@@ -713,7 +778,7 @@ async function buildingsForTile(tile,data,mat,signal) {
     localRise.fill(rise,kept/3,kept/3+3);
     kept+=9;
   }
-  if(!kept)return null;
+  if(!kept)return {mesh:null,surveyed};
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.BufferAttribute(positions.subarray(0,kept),3));
   geometry.setAttribute('groundLevel',new THREE.BufferAttribute(groundLevels.subarray(0,kept/3),1));
@@ -721,7 +786,7 @@ async function buildingsForTile(tile,data,mat,signal) {
   geometry.computeVertexNormals();
   const mesh=new THREE.Mesh(geometry,mat);
   mesh.castShadow=true;mesh.receiveShadow=true;
-  return mesh;
+  return {mesh,surveyed};
 }
 
 function makeMarkings(tile,data,mats) {
@@ -737,11 +802,22 @@ function makeMarkings(tile,data,mats) {
     const halfWidth=style?.073:.083,halfLength=style?1.7:2.05;
     for(const [x,z,yaw] of marks) {
       const fx=Math.sin(yaw),fz=Math.cos(yaw);
-      const corner=(along,across)=>{
+      const point=(along,across)=>{
         const px=x+along*fx+across*fz,pz=z+along*fz-across*fx;
+        return [px,pz];
+      };
+      if(!data.leftHandTraffic){
+        paintOnSurface([
+          point(-halfLength,-halfWidth),point(halfLength,-halfWidth),
+          point(halfLength,halfWidth),point(-halfLength,halfWidth),
+        ],data.meta.tileSize/roadGridDivisions,data.getHeight,coords,index);
+        continue;
+      }
+      const corner=(along,across)=>{
+        const [px,pz]=point(along,across);
         return [px,data.getHeight(px,pz)+.021,pz];
       };
-      const count=data.leftHandTraffic?2:4,base=coords.length/3;
+      const count=2,base=coords.length/3;
       for(let i=0;i<=count;i++){
         const along=mix(-halfLength,halfLength,i/count);
         coords.push(...corner(along,-halfWidth),...corner(along,halfWidth));
@@ -897,27 +973,50 @@ function makeSkyline(scene,data,quality,environment) {
       sectors.push({bucket,distance});
     }
     sectors.sort((a,b)=>a.distance-b.distance);
-    function draw(item){
+    function nearFootprint(item){
+      if(item.near)return item.near;
+      const extent=(dx,dz,size)=>{
+        let radius=.5;
+        for(let offset=1;offset<size*.5;offset++){
+          if(data.getCell(item.x+dx*offset,item.z+dz*offset)!==5)break;
+          radius=offset+.45;
+        }
+        return Math.min(size*.5,radius);
+      };
+      const left=extent(-1,0,item.w),right=extent(1,0,item.w);
+      const front=extent(0,-1,item.depth),back=extent(0,1,item.depth);
+      return item.near={x:item.x+(right-left)*.5,z:item.z+(back-front)*.5,w:left+right,depth:front+back};
+    }
+    function draw(item,nearby=false){
       const height=item.roof-item.y;
-      pose.position.set(item.x,item.y+height*.5,item.z);
-      pose.scale.set(item.w*(item.height>95?1.12:1),height,item.depth*(item.height>95?.90:1));
+      const shape=nearby&&!data.leftHandTraffic?nearFootprint(item):item;
+      pose.position.set(shape.x,item.y+height*.5,shape.z);
+      pose.scale.set(shape.w*(nearby||item.height<=95?1:1.12),height,shape.depth*(nearby||item.height<=95?1:.90));
       pose.updateMatrix();
       mesh.setMatrixAt(i,pose.matrix);mesh.setColorAt(i++,color.setHex(item.tone));
     }
     const drawn=new Set();
+    if(!flying)for(const {bucket,distance} of sectors){
+      if(distance>1100||i>=limit)break;
+      for(const item of bucket.items){
+        if(known.has(item.tile)||Math.hypot(item.x-x,item.z-z)>380)continue;
+        draw(item,true);drawn.add(item);
+        if(i>=limit)break;
+      }
+    }
     const allowance=Math.max(2,Math.min(flying?45:20,Math.floor(limit*.46/Math.max(1,sectors.length))));
     for(const {bucket,distance} of sectors){
       if(distance<900||i>=limit*.51)continue;
       let marks=0;
       for(const item of bucket.items){
-        if(known.has(item.tile)||item.height<(survey?4:Math.min(30,9+distance*.00075)))continue;
+        if(known.has(item.tile)||drawn.has(item)||item.height<(survey?4:Math.min(30,9+distance*.00075)))continue;
         draw(item);drawn.add(item);
         if(++marks>=allowance||i>=limit*.51)break;
       }
     }
     for(const {bucket,distance} of sectors){
       for(const item of bucket.items){
-        if(known.has(item.tile)||drawn.has(item)||!flying&&Math.hypot(item.x-x,item.z-z)<250||
+        if(known.has(item.tile)||drawn.has(item)||
           distance>2850&&item.height<(survey?5:(flying?14:24)+distance*.0007))continue;
         draw(item);
         if(i>=limit)break;
@@ -1054,6 +1153,16 @@ function makeTileTrees(tile,data,quality,mats,course,debris) {
   group.userData.removeSolids=()=>release.forEach(fn=>fn());
   return group;
 }
+const waterTint=`
+  vec3 harborColor(float shoreDepth){
+    vec3 deep=vec3(.019,.065,.087);
+    vec3 shallows=vec3(.087,.167,.135);
+    vec3 sandTint=vec3(.155,.207,.159);
+    vec3 water=mix(shallows,deep,smoothstep(1.,15.,shoreDepth));
+    return mix(water,sandTint,(1.-smoothstep(.2,3.4,shoreDepth))*.71);
+  }
+`;
+
 function makeRiver(mood,env,data) {
   const shore=data.shore?new THREE.TextureLoader().load(data.shore):null;
   const m=data.meta;
@@ -1061,7 +1170,7 @@ function makeRiver(mood,env,data) {
     uniforms:{clock:{value:0},horizon:{value:new THREE.Color(mood.sky[1])},
       wetness:env.wet,nightAmount:env.night,shoreMap:{value:shore},shoreFrame:{value:new THREE.Vector4(m.minX,m.minZ,m.width,m.depth)},
       wakeCenter:{value:new THREE.Vector2()},travel:{value:new THREE.Vector2(0,1)},wakePower:{value:0},
-      boatSize:{value:0},onBoat:{value:0},nearPatch:{value:0},
+      boatSize:{value:0},onBoat:{value:0},waveScale:{value:0},nearPatch:{value:0},
       horizonDistance:{value:6500},
       regionalAtlas:{value:null},regionalFrame:{value:new THREE.Vector4()},regionalEnabled:{value:0}},
     side:THREE.DoubleSide,
@@ -1070,6 +1179,7 @@ function makeRiver(mood,env,data) {
       uniform float clock;
       uniform float wetness;
       uniform float nearPatch;
+      uniform float waveScale;
       uniform vec2 wakeCenter;
       void main(){
         vRiver=(modelMatrix*vec4(position,1.)).xyz;
@@ -1077,7 +1187,7 @@ function makeRiver(mood,env,data) {
           vec2 p=vRiver.xz,q=abs(p-wakeCenter);
           float a=p.x*.36+p.y*.26-clock*1.55+sin(-p.x*.102+p.y*.119+clock*.42)*.56;
           float wave=.15*sin(a)+.029*sin(a*2.+.45)+.079*sin(-p.x*.32+p.y*.68+clock*2.25)+.033*sin(p.x*.86-p.y*.45-clock*2.7);
-          vRiver.y+=wave*(1.+wetness*.65)*(1.-smoothstep(36.,54.,max(q.x,q.y)));
+          vRiver.y+=wave*waveScale*(1.+wetness*.65)*(1.-smoothstep(36.,54.,max(q.x,q.y)));
         }
         gl_Position=projectionMatrix*viewMatrix*vec4(vRiver,1.);
       }`,
@@ -1085,7 +1195,6 @@ function makeRiver(mood,env,data) {
       uniform float clock;
       uniform vec3 horizon;
       uniform float wetness;
-      uniform float roofSnow;
       uniform float nightAmount;
       uniform sampler2D shoreMap;
       uniform vec4 shoreFrame;
@@ -1094,15 +1203,17 @@ function makeRiver(mood,env,data) {
       uniform float wakePower;
       uniform float boatSize;
       uniform float onBoat;
+      uniform float waveScale;
       uniform float nearPatch;
       uniform float horizonDistance;
+      ${waterTint}
       vec2 wake(vec2 p,vec2 d,float size,float phase){
         float angle=dot(p,d)*size;
         return d*cos(angle+phase)*(1.-smoothstep(.29,2.3,fwidth(angle)));
       }
       void main(){
         vec2 p=vRiver.xz,q=p-wakeCenter;
-        if(onBoat>.5&&nearPatch<.5&&max(abs(q.x),abs(q.y))<57.)discard;
+        if(waveScale>0.&&nearPatch<.5&&max(abs(q.x),abs(q.y))<57.)discard;
         vec2 uv=(p-shoreFrame.xy)/shoreFrame.zw;
         float depth=64.;
         #if HAS_SHORE == 1
@@ -1119,19 +1230,21 @@ function makeRiver(mood,env,data) {
         float current=sin(dot(p,vec2(.068,.043))+sin(p.y*.038)*1.8-clock*.53);
         float crosswind=sin(dot(p,vec2(.036,-.093))+current*.85-clock*.37);
         float wide=(current*.036+crosswind*.022)*(1.-smoothstep(900.,4200.,range));
-        vec3 salt=mix(vec3(.061,.123,.113),vec3(.017,.064,.084),smoothstep(.75,14.,depth));
+        vec3 salt=harborColor(depth);
         float faces=clamp(.98+dot(slope,vec2(1.24,.84))+wide,.67,1.30);
         vec3 color=salt*faces;
-        float ripple=sin(depth*.69-clock*1.1+sin(p.x*.12+p.y*.114)*1.3);
-        float shoreFoam=exp(-depth*.25)*smoothstep(.83,1.,ripple)*smoothstep(.15,.9,crosswind)*.41;
-        float breaking=smoothstep(.11,.258,dot(slope,vec2(.87,.49)))*smoothstep(.34,.85,current)*.23;
+        float ripple=sin(depth*.92-clock*1.15+sin(p.x*.095+p.y*.103)*1.32);
+        float shoreFoam=exp(-depth*.23)*smoothstep(.72,1.,ripple)*smoothstep(-.29,.74,crosswind)*.47;
+        float breaking=smoothstep(.10,.25,dot(slope,vec2(.87,.49)))*smoothstep(.37,.91,current)*(.15+wetness*.17);
         float foam=(shoreFoam+breaking)*(1.-smoothstep(260.,1580.,range));
         float along=dot(q,travel),behind=max(0.,-along);
         float across=abs(dot(q,vec2(travel.y,-travel.x)));
         behind=max(0.,behind-boatSize*.36);
-        float arms=exp(-pow((across-1.02-boatSize*.07-behind*.37)/(.45+behind*.028),2.)-behind*mix(.078,.037,onBoat))*smoothstep(.6,2.1,behind);
+        float armDistance=(across-1.02-boatSize*.07-behind*.37)/(.45+behind*.028);
+        float arms=exp(-armDistance*armDistance-behind*mix(.078,.037,onBoat))*smoothstep(.6,2.1,behind);
         float wash=exp(-across*.76-behind*mix(.15,.072,onBoat))*smoothstep(.4,2.,behind);
-        float bow=exp(-pow((length(vec2(across*1.28,along*.68))-1.76)/.38,2.))*smoothstep(.2,2.8,along);
+        float bowDistance=(length(vec2(across*1.28,along*.68))-1.76)/.38;
+        float bow=exp(-bowDistance*bowDistance)*smoothstep(.2,2.8,along);
         float broken=.41+.35*sin(behind*2.9+p.x*.49+clock*6.)*sin(p.y*2.22-clock*3.);
         float propFoam=wakePower*(arms*broken+wash*.57+bow*.79);
         color=mix(color,vec3(.65,.72,.70),clamp(foam*.41+propFoam,0.,.83));
@@ -1152,6 +1265,7 @@ function makeRiver(mood,env,data) {
       }`,
     fragmentShader:`varying vec3 vRiver;
       uniform float clock;
+      uniform float wetness;
       uniform float nightAmount;
       uniform float horizonDistance;
       uniform vec3 horizon;
@@ -1160,25 +1274,27 @@ function makeRiver(mood,env,data) {
       uniform sampler2D regionalAtlas;
       uniform vec4 regionalFrame;
       uniform float regionalEnabled;
+      ${waterTint}
       void main(){
         vec2 p=vRiver.xz;
         vec2 uv=(p-shoreFrame.xy)/shoreFrame.zw;
         bool local=all(greaterThanEqual(uv,vec2(0.)))&&all(lessThanEqual(uv,vec2(1.)));
-        float depth=1.;
+        float depth=64.;
         #if HAS_SHORE == 1
-          if(local)depth=texture2D(shoreMap,vec2(uv.x,1.-uv.y)).r;
+          if(local)depth=texture2D(shoreMap,vec2(uv.x,1.-uv.y)).r*63.75;
         #endif
         float distanceToCamera=length(cameraPosition-vRiver);
         float swell=sin(dot(p,vec2(.037,.022))+sin(dot(p,vec2(-.012,.015)))*1.8+clock*.42);
         float wind=sin(dot(p,vec2(.015,-.043))+sin(dot(p,vec2(.018,.01)))*1.6-clock*.34);
         float tide=sin(p.x*.0029-p.y*.0042+clock*.056);
         float variation=(swell*.039+wind*.026)*(1.-smoothstep(440.,4400.,distanceToCamera))+tide*.044;
-        vec3 waterColor=mix(vec3(.112,.245,.192),vec3(.021,.074,.104),smoothstep(.012,.38,depth));
-        float wash=(1.-smoothstep(.022,.16,depth))*
-          smoothstep(.45,.89,swell*.70+wind*.30)*(1.-smoothstep(320.,2800.,distanceToCamera));
-        waterColor=mix(waterColor,vec3(.34,.51,.43),wash*.35);
+        vec3 waterColor=harborColor(depth);
+        float foamLine=sin(depth*.69-clock*.96+wind*.6);
+        float wash=(1.-smoothstep(1.3,10.4,depth))*smoothstep(.65,.95,foamLine)*
+          smoothstep(-.12,.65,swell)*(1.-smoothstep(360.,4200.,distanceToCamera));
+        waterColor=mix(waterColor,vec3(.46,.58,.50),wash*.40);
         float haze=smoothstep(horizonDistance*.15,horizonDistance,distanceToCamera);
-        vec3 color=waterColor*(1.+variation)*(1.-nightAmount*.56);
+        vec3 color=waterColor*(1.+variation)*(1.-nightAmount*.56-wetness*.12);
         if(regionalEnabled>.5&&!local){
           vec2 ruv=(p-regionalFrame.xy)/regionalFrame.zw;
           if(all(greaterThanEqual(ruv,vec2(0.)))&&all(lessThanEqual(ruv,vec2(1.)))){
@@ -1194,7 +1310,7 @@ function makeRiver(mood,env,data) {
         #include <colorspace_fragment>
       }`,
   });
-  const water=new THREE.Mesh(new THREE.PlaneGeometry(150000,150000).rotateX(-Math.PI/2),shader);
+  const water=new THREE.Mesh(new THREE.PlaneGeometry(240000,240000).rotateX(-Math.PI/2),shader);
   const nearShader=shader.clone();
   nearShader.uniforms={...shader.uniforms,nearPatch:{value:1}};
   nearShader.polygonOffset=true;
@@ -1213,22 +1329,29 @@ function makeRiver(mood,env,data) {
     shader.uniforms.regionalAtlas.value=map;
     shader.uniforms.regionalEnabled.value=1;
   };
+  let previousTime=0;
   river.update=(camera,position,time,horizon,state,fogFar)=>{
     const u=shader.uniforms;
+    const elapsed=clamp(time-previousTime,0,.15);
+    previousTime=time;
     u.clock.value=time;u.horizon.value.copy(horizon);
     water.position.set(camera.x,waterLevel,camera.z);
     const aerial=!!state?.aircraft;
     water.material=aerial?flightWater:shader;
-    nearWater.visible=!!state?.boat;
+    const depth=state?.waterDepth??0;
+    const boating=!!state?.boat;
+    nearWater.visible=!aerial&&(boating||depth>(nearWater.visible ? .035 : .07));
     if(nearWater.visible)nearWater.position.set(position.x,waterLevel,position.z);
-    u.onBoat.value=Number(nearWater.visible);
-    u.boatSize.value=state?.boat?state.length:0;
+    u.onBoat.value=Number(boating);
+    u.waveScale.value=nearWater.visible?(boating?1:clamp(depth/.5,0,1)):0;
+    u.boatSize.value=boating?state.length:0;
     u.horizonDistance.value=state?.aircraft?Math.max(620,fogFar*.94):Math.min(6800,Math.max(85,fogFar*.95));
     u.wakeCenter.value.set(position.x,position.z);
     const yaw=(state?.yaw??0)+((state?.v??0)<-.5?Math.PI:0);
     u.travel.value.set(Math.sin(yaw),Math.cos(yaw));
     const speed=Math.abs(state?.v??0);
-    u.wakePower.value=mix(u.wakePower.value,(state?.waterDepth??0)>0?clamp(speed*.18+.19*(1-(state?.flood??0)),0,1):0,.17);
+    const wake=depth>0?clamp(speed*.18+.19*(1-(state?.flood??0)),0,1):0;
+    u.wakePower.value=mix(u.wakePower.value,wake,1-Math.exp(-elapsed*11));
   };
   river.userData.materials=[shader,flightWater,nearShader];
   return river;
@@ -1330,10 +1453,10 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   };
   for(const geometry of postParts)geometry.dispose();
   const controller=new AbortController();
-  let failedTiles=0,active=0,isDisposed=false,pumpTime=-1,lastTime=0,lastFlightMode=false;
+  let failedTiles=0,active=0,isDisposed=false,pumpTime=-1,lastTime=0,lastFlightMode=false,lastCoarseFlight=false;
   let detailScale=1,lastDetailChange=-Infinity;
   let region,regionRequested=false;
-  const entries=new Map(meta.tiles.map(tile=>[tile.x*131072+tile.z,{tile,group:null,task:null,failures:0,retryAt:0,distance:Infinity}]));
+  const entries=new Map(meta.tiles.map(tile=>[tile.x*131072+tile.z,{tile,group:null,task:null,complete:false,failures:0,retryAt:0,distance:Infinity}]));
   const resident=new Set();
   function tilesNear(position,range){
     const size=meta.tileSize,near=[];
@@ -1358,36 +1481,56 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     coverage.texture.needsUpdate=true;
   }
   const signBuildings=storefronts(data,night);
+  function releaseBuilding(mesh) {
+    mesh?.traverse(node=>{node.userData.release?.();node.geometry?.dispose();});
+  }
+  function retryBuilding(item) {
+    failedTiles++;
+    item.failures++;
+    item.retryAt=performance.now()+1000*2**Math.min(5,item.failures-1);
+  }
   function load(item) {
     if(item.task)return item.task;
-    if(item.group||isDisposed)return Promise.resolve();
+    if(item.complete||isDisposed)return Promise.resolve();
     active++;
     const task=(async()=>{
-      const group=new THREE.Group();
-      item.ground=groundGeometry(item.tile,data,quality,textures,environment,aerial,flightView);
-      group.add(item.ground);
-      const lines=makeMarkings(item.tile,data,[mats.mark,mats.whiteMark]);
-      const trees=makeTileTrees(item.tile,data,quality,mats,course,debris);
-      const props=makeStreetProps(item.tile,data,structures,course,debris);
-      const curbs=makeCurbs(item.tile,data,mats.curb);
-      if(lines){item.lines=lines;group.add(lines);}
-      if(trees){item.trees=trees;group.add(trees);}
-      if(props){item.props=props;group.add(props);}
-      if(curbs){item.curb=curbs;group.add(curbs);}
-      item.group=group;
-      resident.add(item);
-      scene.add(group);
-      setCoverage(item,item.ground.visible&&group.visible);
-      const buildings=await buildingsForTile(item.tile,data,mats.buildings,controller.signal);
-      if(isDisposed||item.group!==group){buildings?.traverse(o=>{o.userData.release?.();o.geometry?.dispose();});return;}
-      if(buildings){signBuildings(buildings,item.tile);item.buildings=buildings;group.add(buildings);}
-      item.failures=0;
-      item.retryAt=0;
+      if(!item.group){
+        const group=new THREE.Group();
+        item.ground=groundGeometry(item.tile,data,quality,textures,environment,aerial,flightView);
+        group.add(item.ground);
+        const lines=makeMarkings(item.tile,data,[mats.mark,mats.whiteMark]);
+        const trees=makeTileTrees(item.tile,data,quality,mats,course,debris);
+        const props=makeStreetProps(item.tile,data,structures,course,debris);
+        const curbs=makeCurbs(item.tile,data,mats.curb);
+        if(lines){item.lines=lines;group.add(lines);}
+        if(trees){item.trees=trees;group.add(trees);}
+        if(props){item.props=props;group.add(props);}
+        if(curbs){item.curb=curbs;group.add(curbs);}
+        item.group=group;
+        resident.add(item);
+        scene.add(group);
+        setCoverage(item,item.ground.visible&&group.visible);
+      }
+      const group=item.group;
+      const {mesh,surveyed}=await buildingsForTile(item.tile,data,mats.buildings,controller.signal,!item.buildings);
+      if(isDisposed||item.group!==group){releaseBuilding(mesh);return;}
+      if(mesh){
+        if(item.buildings){
+          group.remove(item.buildings);
+          releaseBuilding(item.buildings);
+        }
+        item.buildings=mesh;
+        group.add(mesh);
+        try{signBuildings(mesh,item.tile);}
+        catch(error){console.warn('Could not mount storefronts for tile',item.tile.x,item.tile.z,error);}
+      }
+      item.complete=surveyed;
+      if(surveyed){item.failures=0;item.retryAt=0;}
+      else retryBuilding(item);
+      pumpTime=-1;
     })().catch(error=>{
       if(error.name!=='AbortError'){
-        failedTiles++;
-        item.failures++;
-        item.retryAt=performance.now()+1000*2**Math.min(5,item.failures-1);
+        retryBuilding(item);
         console.warn('New York district tile failed',item.tile.x,item.tile.z,error);
       }
     }).finally(()=>{active--;item.task=null;});
@@ -1438,7 +1581,9 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     const distantFlight=flying&&(altitude>55||surveyView);
     distant.visible=!!coverage||distantFlight;
     const coarseFlight=distantFlight&&(altitude>375||surveyView);
-    if(flying!==lastFlightMode){lastFlightMode=flying;pumpTime=-1;}
+    if(flying!==lastFlightMode||coarseFlight!==lastCoarseFlight){
+      lastFlightMode=flying;lastCoarseFlight=coarseFlight;pumpTime=-1;
+    }
     flightView.value=flying?1:0;
     environment.clock.value=clock;
     environment.snow.value=snowSource?.value??0;
@@ -1498,7 +1643,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
       const retryTime=performance.now();
       const loadRange=Math.min(detailedRange,Math.max(1450,scene.fog.far+330));
       const empty=coarseFlight?[]:tilesNear(carPosition,loadRange).filter(item=>
-        !item.group&&!item.task&&item.failures<3&&item.retryAt<=retryTime);
+        !item.complete&&!item.task&&item.failures<3&&item.retryAt<=retryTime);
       const detailedGround=!distantFlight||!(aerial||overview);
       for(const item of resident) {
         updateDistance(item,carPosition);
@@ -1525,6 +1670,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
             });
             scene.remove(item.group);
             item.group=null;item.ground=null;item.lines=null;item.curb=null;item.trees=null;item.props=null;item.buildings=null;
+            item.complete=false;item.failures=0;item.retryAt=0;
           }
         }
       }
@@ -1543,7 +1689,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
       const yaw=vehicle?.yaw??0,lead=Math.min(540,Math.max(0,vehicle?.v??0)*4);
       const nextX=carPosition.x+Math.sin(yaw)*lead,nextZ=carPosition.z+Math.cos(yaw)*lead;
       const priority=({tile})=>Math.hypot((tile.x+.5)*meta.tileSize-nextX,(tile.z+.5)*meta.tileSize-nextZ);
-      empty.sort((a,b)=>priority(a)-priority(b));
+      empty.sort((a,b)=>Number(b.distance<295)-Number(a.distance<295)||priority(a)-priority(b));
       for(let i=0;i<empty.length&&active<2;i++) load(empty[i]);
       updateSkyline(camera,flying?Math.min(72000,scene.fog.far):scene.fog.far,known,flying,viewScale);
     }

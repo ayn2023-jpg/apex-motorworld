@@ -2,6 +2,10 @@ import * as THREE from './vendor/three.module.js';
 import {buildConsole} from './cabin.js?v=31';
 import {clamp} from './data.js';
 
+export function smoothSteeringWheel(previous,target,dt){
+  return previous+(target-previous)*-Math.expm1(-Math.max(0,dt)*18);
+}
+
 export function steeringWheel(parent,origin,style,sport){
   const wheel=new THREE.Group();
   const leather=new THREE.MeshPhysicalMaterial({color:style.premium?style.leather:style.base,roughness:style.premium?.57:.78,sheen:.65,sheenRoughness:.76,sheenColor:new THREE.Color(style.premium?0x666362:0x343940)});
@@ -19,7 +23,14 @@ export function steeringWheel(parent,origin,style,sport){
   const rim=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points,true),120,style.premium?.020:.016,16,true),leather);
   wheel.add(rim);
   function panel(x,y,width,height,depth,angle,material,z=0){
-    const m=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);
+    const bevel=Math.min(width,height,depth)*.24,halfW=width*.5-bevel,halfH=height*.5-bevel;
+    const outline=new THREE.Shape();
+    outline.moveTo(-halfW,-halfH);outline.lineTo(halfW,-halfH);outline.lineTo(halfW,halfH);
+    outline.lineTo(-halfW,halfH);outline.closePath();
+    const geometry=new THREE.ExtrudeGeometry(outline,{
+      depth:depth-2*bevel,bevelSize:bevel,bevelThickness:bevel,bevelSegments:2,
+    }).translate(0,0,bevel-depth*.5);
+    const m=new THREE.Mesh(geometry,material);
     m.position.set(x,y,z);m.rotation.z=angle;wheel.add(m);
   }
   for(const side of [-1,1]){
@@ -40,12 +51,16 @@ export function steeringWheel(parent,origin,style,sport){
   const badge=new THREE.CanvasTexture(canvas);badge.colorSpace=THREE.SRGBColorSpace;
   const plate=new THREE.Mesh(new THREE.PlaneGeometry(.083,.031),new THREE.MeshBasicMaterial({map:badge}));
   plate.position.z=-.028;plate.rotation.y=Math.PI;wheel.add(plate);
-  const stitch=new THREE.MeshBasicMaterial({color:style.accent});
-  const mark=new THREE.BoxGeometry(.004,.006,.002);
-  for(let i=0;i<(style.formula?0:48);i++){
-    const a=i/48*Math.PI*2,m=new THREE.Mesh(mark,stitch);
-    m.position.set(Math.cos(a)*(radius-.012),Math.max(-flat+.006,Math.sin(a)*(radius-.012)),-.012);
-    m.rotation.z=a;wheel.add(m);
+  if(!style.formula){
+    const stitchCount=48,stitch=new THREE.MeshBasicMaterial({color:style.accent});
+    const stitching=new THREE.InstancedMesh(new THREE.BoxGeometry(.004,.006,.002),stitch,stitchCount);
+    const transform=new THREE.Object3D();
+    for(let i=0;i<stitchCount;i++){
+      const a=i/stitchCount*Math.PI*2;
+      transform.position.set(Math.cos(a)*(radius-.012),Math.max(-flat+.006,Math.sin(a)*(radius-.012)),-.012);
+      transform.rotation.z=a;transform.updateMatrix();stitching.setMatrixAt(i,transform.matrix);
+    }
+    wheel.add(stitching);
   }
   wheel.position.copy(origin);parent.add(wheel);return wheel;
 }

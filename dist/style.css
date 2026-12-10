@@ -189,3 +189,9 @@ dialog{width:min(550px,calc(100% - 32px));max-height:90vh;overflow:auto;backgrou
 @media(max-width:640px){.infotainment{top:3.9rem;right:.6rem;width:calc(100% - 1.2rem);padding:.75rem;z-index:7;}.console-media{grid-template-columns:4.6rem minmax(0,1fr);}}
 
 #autoland-controls{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.35rem;color:#dce8ee;font-size:.74rem;margin:.45rem 0;}#autoland-controls button,#autoland-status{grid-column:1/-1}#autoland-controls select,#autoland-switch{background:#1d303d;color:#e6f0f4;border:1px solid #53717d;padding:.32rem .45rem;}#autoland-status{color:#93e6d5;font-weight:700;}
+.controller-picker{width:min(510px,calc(100vw - 36px));max-height:78dvh}
+.controller-picker h2{margin-bottom:14px}
+.controller-picker div{display:grid;gap:6px;max-height:47dvh;overflow:auto;margin-bottom:14px;padding:4px}
+.controller-picker div button{text-align:left}
+.controller-picker [aria-pressed="true"]{border-color:#72e1c4}
+.controller-picker button:focus-visible{outline-offset:1px}
