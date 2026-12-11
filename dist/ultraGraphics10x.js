@@ -72,13 +72,13 @@ export function cinema(renderer,scene,car){
       wet:{value:0},dark:{value:0},snow:{value:0},speed:{value:0},steps:{value:economical?9:16},exposure:{value:1}};
     const material=fragmentShader=>new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,depthTest:false,depthWrite:false,transparent:false});
     const effect=material(effects),finish=material(composite),quad=new T.Mesh(new T.PlaneGeometry(2,2),effect);quad.frustumCulled=false;quadScene.add(quad);
-    const paints=new Map();car.traverse(o=>{for(const m of [].concat(o.material??[]))if(m.isMeshStandardMaterial&&m.metalness>.2)paints.set(m,m.envMap);});
+    const paints=new Map();car.traverse(o=>{for(const m of [].concat(o.material??[]))if(m.isMeshStandardMaterial&&(m.metalness>.2||m.userData.vehicleGlazing))paints.set(m,m.envMap);});
     const meter=material(`uniform sampler2D colorBuffer,adapted;uniform float fresh;void main(){
       float sum=0.;for(int y=0;y<4;y++)for(int x=0;x<4;x++){vec3 c=texture2D(colorBuffer,(vec2(x,y)+.5)/4.).rgb;sum+=log(.015+dot(c,vec3(.2126,.7152,.0722)));}
       float target=clamp(.28/exp(sum/16.),.7,1.7);
       gl_FragColor=vec4(mix(texture2D(adapted,vec2(.5)).r,target,fresh>.5?1.:.10),0.,0.,1.);
     }`);
-    return {buffer,half,cube,capture,u,effect,finish,quad,paints,adapt,meter,meterIndex:0};
+    return {buffer,half,cube,capture,u,effect,finish,quad,paints,adapt,meter,meterIndex:0,lastProbe:-Infinity,probePosition:new T.Vector3(),economical};
   }
   function clear(){if(!config)return;const c=config;
     for(const [m,original] of c.paints){m.envMap=original;m.needsUpdate=true;}
@@ -90,7 +90,11 @@ export function cinema(renderer,scene,car){
     if(c.buffer.width!==size.x||c.buffer.height!==size.y){c.buffer.setSize(size.x,size.y);c.half.setSize(Math.max(1,size.x>>1),Math.max(1,size.y>>1));}
     camera.updateMatrixWorld();u.invProj.value.copy(camera.projectionMatrixInverse);u.proj.value.copy(camera.projectionMatrix);u.cameraBasis.value.setFromMatrix4(camera.matrixWorld);
     u.clock.value=t;u.wet.value=weather.rain;u.dark.value=Number(dark);u.speed.value=Math.abs(speed);
-    if(frame++%3===0 && car.visible&&camera.position.distanceTo(car.getWorldPosition(c.capture.position))<60){
+    frame++;
+    const elapsed=t-c.lastProbe;
+    if(car.visible && frame%3===1 && camera.position.distanceTo(car.getWorldPosition(c.capture.position))<60 &&
+       (elapsed<0 || elapsed>(c.economical?.55:.20) && (elapsed>2.5 || c.probePosition.distanceToSquared(c.capture.position)>16))){
+      c.lastProbe=t;c.probePosition.copy(c.capture.position);
       const visible=car.visible;car.visible=false;
       try{c.capture.update(renderer,scene);}finally{car.visible=visible;}
       for(const [m] of c.paints)if(m.envMap!==c.cube.texture){m.envMap=c.cube.texture;m.needsUpdate=true;}

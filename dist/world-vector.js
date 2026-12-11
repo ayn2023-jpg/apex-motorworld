@@ -20,6 +20,17 @@ export function buildVectorTile(tile,layers,materials){
   const ctx=new OffscreenCanvas(dimension,dimension).getContext('2d',{willReadFrequently:true});
   ctx.fillStyle='rgb(1,0,0)';ctx.fillRect(0,0,dimension,dimension);
   ctx.scale(dimension/size,dimension/size);
+  const roofCanvas=new OffscreenCanvas(512,512),roofContext=roofCanvas.getContext('2d');
+  const roofAtlas=new T.CanvasTexture(roofCanvas);roofAtlas.colorSpace=T.SRGBColorSpace;roofAtlas.anisotropy=4;
+  const building=materials.building.clone();building.onBeforeCompile=materials.building.onBeforeCompile;
+  building.userData={roofAtlas,span:size,base:new T.Vector2(tile.x*16,tile.y*16)};tile.buildingMaterial=building;tile.roofAtlas=roofAtlas;
+  tile.addRoofImage=(image)=>{
+    if(!image.texture?.image)return;
+    const x=(image.x&1)*256,y=(image.y&1)*256;
+    // Ground bitmaps arrive flipped for WebGL. Restore north-up rows for the roof atlas.
+    roofContext.save();roofContext.translate(x,y+256);roofContext.scale(1,-1);
+    roofContext.drawImage(image.texture.image,0,0,256,256);roofContext.restore();roofAtlas.needsUpdate=true;
+  };
   const water=materials.water.clone();Object.assign(water.uniforms,materials.common);
   water.uniforms.tileSize={value:size};
   tile.waterMaterial=water;
@@ -42,8 +53,8 @@ export function buildVectorTile(tile,layers,materials){
       const f=layer.feature(i);if(f.type!==3)continue;
       for(const polygon of classifyRings(f.loadGeometry())){
         // Clip MVT buffer coordinates to this tile before drawing its neighbour.
-        const rings=polygon.map(r=>clip(r.map(p=>[p.x*size/f.extent,p.y*size/f.extent]),size)).filter(r=>r.length>=3);
-        if(rings.length)visit(rings,f.properties);
+        const clipped=polygon.map(r=>clip(r.map(p=>[p.x*size/f.extent,p.y*size/f.extent]),size));
+        if(clipped[0]?.length>=3)visit(clipped.filter(r=>r.length>=3),f.properties,f.id);
       }
     }
   }
@@ -59,32 +70,75 @@ export function buildVectorTile(tile,layers,materials){
     for(let j=0;j<pos.count;j++)pos.setY(j,height(pos.getX(j),pos.getZ(j))+.16);
     batch(water,geom);
   });
-  polygons(layers.building??layers.buildings,(rings,p)=>{
+  polygons(layers.building??layers.buildings,(rings,p,id)=>{
     const outer=rings[0],cx=outer.reduce((v,a)=>v+a[0],0)/outer.length,cz=outer.reduce((v,a)=>v+a[1],0)/outer.length;
     const top=Math.max(2,Math.min(700,Number(p.render_height??p.height??9)||9)),bottom=Math.max(0,Number(p.render_min_height??p.min_height)||0);
     if(bottom>=top)return;
     if(bottom<2)paint(rings,5,top);
     const base=Math.min(...outer.map(a=>height(...a)))-.15,roof=height(cx,cz)+top;
     const g=new T.ExtrudeGeometry(shape(rings),{depth:Math.max(.3,roof-base-bottom),bevelEnabled:false}).rotateX(-Math.PI/2).translate(0,base+bottom,0);
-    batch(materials.building,g);
+    const type=String(p.class??p.building??'');
+    const facade=top>=45||/office|commercial|hotel/.test(type)?2:top<23&&!/industrial|warehouse/.test(type)?0:1;
+    const style=new Float32Array(g.attributes.position.count*2);
+    const seed=Math.sin(Number(id??(cx*.63+cz*.42))*1.732+top*.18)*4189.32;
+    for(let i=0;i<style.length;i+=2){style[i]=facade;style[i+1]=seed-Math.floor(seed);}
+    g.setAttribute('facadeClass',new T.Float32BufferAttribute(style,2));
+    batch(building,g);
     if(top>14&&outer.length<48){
       const rise=.38;
       for(let j=1;j<outer.length;j++){
-        const [x,z]=outer[j-1],[xx,zz]=outer[j],len=Math.hypot(xx-x,zz-z);if(len<.6)continue;
+        const [x,z]=outer[j-1],[xx,zz]=outer[j],len=Math.hypot(xx-x,zz-z);
+        if(len<.6||(x===xx&&(x===0||x===size))||(z===zz&&(z===0||z===size)))continue;
         batch(materials.trim,new T.BoxGeometry(len,rise,.19).rotateY(-Math.atan2(zz-z,xx-x)).translate((xx+x)/2,roof+rise/2,(zz+z)/2));
       }
-      if(ctx.isPointInPath(cx*dimension/size,cz*dimension/size,'evenodd')&&top>28)
-        batch(materials.trim,new T.BoxGeometry(2.6,1.1,1.8).translate(cx,roof+.55,cz));
+      if(top>28){
+        const inside=(x,z)=>rings.reduce((hit,ring)=>{
+          for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+            const a=ring[i],b=ring[j];
+            if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])hit=!hit;
+          }
+          return hit;
+        },false);
+        const serial=seed-Math.floor(seed);
+        const count=1+Math.floor(serial*3);
+        const dx=outer[1][0]-outer[0][0],dz=outer[1][1]-outer[0][1],yaw=-Math.atan2(dz,dx);
+        for(let k=0;k<count;k++){
+          const offset=(k-(count-1)*.5)*4.4,x=cx+offset*Math.cos(yaw),z=cz-offset*Math.sin(yaw);
+          if(![[3,3],[-3,3],[3,-3],[-3,-3],[0,0]].every(([a,b])=>inside(x+a,z+b)))continue;
+          const h=.78+serial*.66;
+          batch(materials.trim,new T.BoxGeometry(2.9,h,1.72).rotateY(yaw).translate(x,roof+h*.5,z));
+          for(const side of [-1,1])batch(materials.roofVent,new T.CylinderGeometry(.52,.58,.13,10)
+            .translate(x+side*.68*Math.cos(yaw),roof+h+.065,z-side*.68*Math.sin(yaw)));
+        }
+      }
     }
   });
   function ribbon(points,width,offset,raise,material,ground){
-    const pos=[],uv=[];for(let i=1;i<points.length;i++){
-      const a=points[i-1],b=points[i],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);if(len<.05)continue;
-      const corners=[];for(const p of [a,b])for(const side of [-.5,.5]){
-        const x=p.x+(-dz/len)*(offset+side*width),z=p.z+(dx/len)*(offset+side*width);
-        corners.push([x,ground(x,z)+raise,z]);
-      }
-      for(const k of [0,1,2,2,1,3]){pos.push(...corners[k]);uv.push(k%2,Math.floor(k/2));}
+    // Share each cross-section between segments so curved curbs and markings have no wedge gaps.
+    const pos=[],uv=[];let previous=null;
+    for(let i=0;i<points.length;i++){
+      const p=points[i],a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)];
+      const before=Math.hypot(p.x-a.x,p.z-a.z),after=Math.hypot(b.x-p.x,b.z-p.z);
+      const ax=before?(a.z-p.z)/before:0,az=before?(p.x-a.x)/before:0;
+      const bx=after?(p.z-b.z)/after:ax,bz=after?(b.x-p.x)/after:az;
+      const length=Math.hypot(ax+bx,az+bz)||1,nx=(ax+bx)/length,nz=(az+bz)/length;
+      const miter=1/Math.max(.64,nx*bx+nz*bz);
+      const section=[-.5,.5].map(side=>{
+        const x=p.x+nx*(offset+side*width)*miter,z=p.z+nz*(offset+side*width)*miter;
+        return [x,ground(x,z)+raise,z];
+      });
+      if(previous){const corners=[...previous,...section];for(const tri of [[0,1,2],[2,1,3]]){
+        const verts=tri.map(k=>corners[k]);
+        if(verts.every(([x,,z])=>x>=0&&x<=size&&z>=0&&z<=size)){
+          for(const k of tri){pos.push(...corners[k]);uv.push(k%2,Math.floor(k/2));}
+        }else{
+          const polygon=clip(verts.map(([x,y,z])=>[x,z,y]),size);
+          for(let j=2;j<polygon.length;j++)for(const [x,z,y] of [polygon[0],polygon[j-1],polygon[j]]){
+            pos.push(x,y,z);uv.push(x,z);
+          }
+        }
+      }}
+      previous=section;
     }
     if(!pos.length)return;
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();batch(material,g);
@@ -132,6 +186,20 @@ export function buildVectorTile(tile,layers,materials){
   const cell=(x,z)=>mask[index(x,z)];
   const coast=new Uint8Array(256*256);
   for(let j=0;j<256;j++)for(let i=0;i<256;i++)coast[j*256+i]=cell((i+.5)*size/256,(j+.5)*size/256)===10?255:0;
+  // Encode shore distance in texels without treating every tile border as a beach.
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+    const i=y*256+x;
+    if(x)coast[i]=Math.min(coast[i],coast[i-1]+1);
+    if(y)coast[i]=Math.min(coast[i],coast[i-256]+1);
+  }
+  for(let y=255;y>=0;y--)for(let x=255;x>=0;x--){
+    const i=y*256+x;
+    if(x<255)coast[i]=Math.min(coast[i],coast[i+1]+1);
+    if(y<255)coast[i]=Math.min(coast[i],coast[i+256]+1);
+  }
+  for(let i=0;i<coast.length;i++)coast[i]=Math.min(255,Math.round(coast[i]*size/256*255/45));
+  const shore=(x,z)=>coast[Math.max(0,Math.min(255,Math.floor(z/size*256)))*256+Math.max(0,Math.min(255,Math.floor(x/size*256)))]/255;
+  const borders=[];
   const tex=new T.DataTexture(coast,256,256,T.RedFormat);tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearFilter;tex.needsUpdate=true;
   water.uniforms.coast={value:tex};tile.coast=tex;
   for(let z=4;z<size;z+=8)for(let x=4;x<size;x+=8)if(cell(x,z)===4){
@@ -140,16 +208,36 @@ export function buildVectorTile(tile,layers,materials){
   }
   for(const [material,list] of batches){
     const geometry=mergeGeometries(list);for(const g of list)g.dispose();
-    if(geometry){geometry.computeBoundingSphere();group.add(new T.Mesh(geometry,material));}
+    if(geometry){
+      geometry.computeBoundingSphere();
+      const mesh=new T.Mesh(geometry,material);mesh.castShadow=material===building;
+      mesh.receiveShadow=material!==water;group.add(mesh);
+      if(material===building)continue;
+      const p=geometry.attributes.position,vertices=[];
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),z=p.getZ(i),y=p.getY(i);
+        if(Math.min(x,z,size-x,size-z)>size/256 || cell(x,z)===8)continue;
+        const offset=y-height(x,z);
+        if(Math.abs(offset)<.45)vertices.push(i,offset);
+      }
+      if(vertices.length)borders.push({geometry,vertices});
+    }
   }
-  return {roads,trees,fixtures,strips,cell,roofHeight(x,z){const i=index(x,z);return Math.max(3,mask[i+1]*3+mask[i+2]/80);}};
+  function refreshBorders(){
+    for(const {geometry,vertices} of borders){
+      const p=geometry.attributes.position;
+      for(let k=0;k<vertices.length;k+=2){const i=vertices[k];p.setY(i,height(p.getX(i),p.getZ(i))+vertices[k+1]);}
+      p.needsUpdate=true;geometry.computeBoundingSphere();
+    }
+  }
+  return {roads,trees,fixtures,strips,cell,shore,refreshBorders,roofHeight(x,z){const i=index(x,z);return Math.max(3,mask[i+1]*3+mask[i+2]/80);}};
 }
 function clip(points,size){
   for(const [axis,edge,sign] of [[0,0,1],[1,0,1],[0,size,-1],[1,size,-1]]){
     const out=[];let a=points.at(-1);if(!a)break;
     for(const b of points){
       const insideA=(a[axis]-edge)*sign>=0,insideB=(b[axis]-edge)*sign>=0;
-      if(insideA!==insideB){const t=(edge-a[axis])/(b[axis]-a[axis]);out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}
+      if(insideA!==insideB){const t=(edge-a[axis])/(b[axis]-a[axis]);out.push(a.map((v,i)=>v+t*(b[i]-v)));}
       if(insideB)out.push(b);a=b;
     }points=out;
   }return points;

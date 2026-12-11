@@ -1,3 +1,6 @@
+import {roofImagery} from './roof-imagery.js';
+import {streamSky} from './stream-sky.js';
+import {makeEnvironment} from './landscape.js?v=15';
 import {groundDetail,reliefTexture,enrichLandscape} from './world-ground.js';
 import * as T from './vendor/three.module.js';
 import {tileURL,mercator,geographic,sources,fetchTile,aerialTile,pixels,coverURL} from './world-sources.js';
@@ -49,18 +52,25 @@ function terrainTexture(blob){
 }
 function disposeTexture(texture){texture?.image?.close?.();texture?.dispose();}
 function release(tile){
-  tile.coast?.dispose();tile.waterMaterial?.dispose();
+  tile.roofAtlas?.dispose();tile.buildingMaterial?.dispose();tile.coast?.dispose();tile.waterMaterial?.dispose();
   tile.controller.abort();tile.group.removeFromParent();
   tile.group.traverse(m=>{m.geometry?.dispose();if(m.userData.ownMaterial){
     disposeTexture(m.material.map);disposeTexture(m.material.normalMap);m.material.dispose();
   }});
 }
 export async function makeStreamWorld(scene,renderer,course,quality,options){
-  const data=course.data,tiles=data.chunks,images=data.images,materials=worldMaterials(),bubble=detailBubble(scene);
+  const data=course.data,tiles=data.chunks,images=data.images,roofs=roofImagery(),materials=worldMaterials(roofs),bubble=detailBubble(scene);
   const airports=await makeAirports(scene,course);
   const ambient=new T.HemisphereLight(0xd4e4f6,0x897c67,1.7),sun=new T.DirectionalLight(0xffe0ba,2.8);
+  sun.castShadow=true;sun.shadow.mapSize.set(quality.shadow,quality.shadow);
+  Object.assign(sun.shadow.camera,{left:-112,right:112,top:112,bottom:-112,near:5,far:1350});
+  sun.shadow.normalBias=.12;sun.shadow.bias=-.00012;
   scene.add(ambient,sun,sun.target);scene.fog=new T.FogExp2(0xafc4ce,.000008);scene.background=new T.Color(0x9ebcd4);
-  let trailTime=-1,trailIndex=0;
+  const sky=streamSky(scene);
+  const environment=makeEnvironment(renderer,[0x5688ac,0xb5c8cd],false);
+  scene.environment=environment.texture;
+  const sunDirection=new T.Vector3();
+  let roofRetryKey='',trailTime=-1,trailIndex=0;
   let stopped=false,centerKey='',rain=0,dark=0,graphDirty=false,failures=0,graphTime=0,originX=0,originZ=0;
   const nearBounds={value:new T.Vector4()},middleBounds={value:new T.Vector4()};
   const info=document.getElementById('world-source-status');if(info)info.hidden=false;
@@ -83,22 +93,53 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
         const {width:w,height:h,data:rgb}=dem.value;
         const heights=new Float32Array(w*h);
         for(let i=0;i<heights.length;i++)heights[i]=rgb[4*i]*256+rgb[4*i+1]+rgb[4*i+2]/256-32768;
-        c.height=(x,z)=>{const u=clamp(x/c.size*w-.5,0,w-1.001),v=clamp(z/c.size*h-.5,0,h-1.001),i=Math.floor(u),j=Math.floor(v)*w+i,a=u-i,b=v-Math.floor(v);
-          return (1-b)*(heights[j]*(1-a)+heights[j+1]*a)+b*(heights[j+w]*(1-a)+heights[j+w+1]*a);};
+        c.dem={heights,w,h};
+        function sample(i,j){
+          if(i>=0&&j>=0&&i<w&&j<h)return heights[j*w+i];
+          const dx=Math.floor(i/w),dy=Math.floor(j/h);
+          const neighbor=tiles.get((c.x+dx)+'/'+(c.y+dy))?.dem;
+          if(neighbor&&neighbor.w===w&&neighbor.h===h)return neighbor.heights[(j-dy*h)*w+i-dx*w];
+          return heights[clamp(j,0,h-1)*w+clamp(i,0,w-1)];
+        }
+        c.height=(x,z)=>{
+          const u=x/c.size*w-.5,v=z/c.size*h-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+          return (1-b)*(sample(i,j)*(1-a)+sample(i+1,j)*a)+b*(sample(i,j+1)*(1-a)+sample(i+1,j+1)*a);
+        };
       }
       if(layers.status==='fulfilled'){
-        c.features=buildVectorTile(c,layers.value,materials);graphDirty=true;data.version++;
-        void enrichLandscape(c,materials,()=>{data.version++;}).catch(()=>{});
+        c.features=buildVectorTile(c,layers.value,materials);
+        for(const image of images.values())if(image.z===15&&(image.x>>1)===x&&(image.y>>1)===y)c.addRoofImage(image);graphDirty=true;data.version++;renderer.shadowMap.needsUpdate=true;
+        void enrichLandscape(c,materials,()=>{
+          data.version++;
+          for(const image of images.values())if(image.z===15&&(image.x>>1)===x&&(image.y>>1)===y)displace(image);
+        }).catch(()=>{});
       }
-      for(const image of images.values())if(image.z===15&&image.x>>1===x&&image.y>>1===y)displace(image);
+      for(const image of images.values()){
+        if(image.z!==15)continue;
+        const dx=(image.x>>1)-x,dy=(image.y>>1)-y;
+        if(!dx&&!dy)displace(image);
+        else if(Math.abs(dx)<=1&&Math.abs(dy)<=1)displace(image,true);
+      }
+      for(const neighbor of tiles.values())if(neighbor!==c&&Math.abs(neighbor.x-x)<=1&&Math.abs(neighbor.y-y)<=1)neighbor.features?.refreshBorders();
       if(dem.status==='rejected'||layers.status==='rejected')throw Error('A terrain or street layer is unavailable');
     })().catch(()=>{if(!signal.aborted){c.retry=performance.now()+30000;failures++;}});
     return c;
   }
-  function displace(t){
+  function displace(t,borderOnly=false){
     const g=t.surface?.geometry;if(!g)return;
     const p=g.attributes.position;
-    for(let i=0;i<p.count;i++)p.setY(i,data.getHeight(t.ox+p.getX(i),t.oz+p.getZ(i))-.035);
+    const chunk=tiles.get((t.x>>1)+'/'+(t.y>>1));
+    if(!chunk)return;
+    const edge=t.size/64;
+    for(let i=0;i<p.count;i++){
+      const u=p.getX(i),v=p.getZ(i);
+      if(borderOnly&&u>edge&&v>edge&&u<t.size-edge&&v<t.size-edge)continue;
+      const x=t.ox+u,z=t.oz+v,lx=x-chunk.ox,lz=z-chunk.oz;
+      const surface=chunk.features?.cell(lx,lz);
+      const h=surface===8?data.getHeight(x,z):chunk.height(lx,lz);
+      const bed=surface===10?.48+1.4*(chunk.features.shore(lx,lz)??1):0;
+      p.setY(i,h-bed-.035);
+    }
     p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
   }
   function imageTile(x,y,z,priority){
@@ -117,7 +158,7 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
         s.fragmentShader='uniform vec4 inner;varying vec2 terrainGPS;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(all(greaterThanEqual(terrainGPS,inner.xy))&&all(lessThan(terrainGPS,inner.zw))) discard;');
       };
     }
-    const mesh=new T.Mesh(geo,mat);mesh.userData.ownMaterial=true;t.group.add(mesh);t.surface=mesh;
+    const mesh=new T.Mesh(geo,mat);mesh.receiveShadow=z===15;mesh.userData.ownMaterial=true;t.group.add(mesh);t.surface=mesh;
     if(z===15)displace(t);else{mesh.position.y=z===10?-120:-520;mesh.visible=false;}
     const signal=t.controller.signal;
     t.task=aerialTile(z,x,y,signal,priority).then(terrainTexture).then(texture=>{
@@ -128,7 +169,9 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
           const n=4*(b*raw.width+a);p.setY(i,raw.data[n]*256+raw.data[n+1]+raw.data[n+2]/256-32768);}
         p.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingSphere();mesh.position.y=-2;
       }).catch(()=>{});
-      t.texture=texture;mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;mesh.visible=true;
+      t.texture=texture;
+      if(z===15)tiles.get((x>>1)+'/'+(y>>1))?.addRoofImage?.(t);
+      mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;mesh.visible=true;
     }).catch(()=>{if(!signal.aborted){t.retry=performance.now()+25000;failures++;}});
     return t;
   }
@@ -185,7 +228,7 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
         const f=clamp(((p.x-c.ox-a.x)*dx+(p.z-c.oz-a.z)*dz)/(dx*dx+dz*dz||1),0,1);
         const x=c.ox+a.x+dx*f,z=c.oz+a.z+dz*f,gap=Math.hypot(x-p.x,z-p.z);
         if(gap<best){best=gap;c.spawn={x,z,heading:Math.atan2(dx,dz)};}
-      }if(best<180)Object.assign(p,c.spawn);
+      }if(best<180&&!p.marina)Object.assign(p,c.spawn);
     }
   }
   airports.nearest=(x,z)=>data.meta.airports.find(f=>Math.hypot(x-f.terminal[0],z-f.terminal[1])<1700);
@@ -195,10 +238,17 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       if(stopped)return;
       const {u,v}=data.uv(p.x,p.z),key=Math.floor(u*32768)+'/'+Math.floor(v*32768)+'/'+Math.floor(t/12);
       if(key!==centerKey){centerKey=key;schedule(p);}
+      if(Math.floor(u*262144)!==roofs.center.x||Math.floor(v*262144)!==roofs.center.y||key!==roofRetryKey){roofs.update(u,v);roofRetryKey=key;}
       if(graphDirty&&t-graphTime>2){roads();graphTime=t;}
       rain=wet;dark=options.daylight==='night'?1:options.daylight==='cycle'?(1-Math.cos(t*.006))*.5:0;
       ambient.intensity=1.6-dark*1.26;sun.intensity=(2.8-dark*2.55)*(1-.46*wet);
-      sun.position.set(p.x-500,680,p.z+340);sun.target.position.copy(p);
+      const sunset=options.daylight==='golden'?1:options.daylight==='cycle'?Math.pow(Math.sin(t*.006),2)*.85:0;
+      const angle=options.daylight==='cycle'?t*.006:0;
+      sunDirection.set(-.62*Math.cos(angle)+.4*Math.sin(angle),.66-sunset*.54,.43).normalize();
+      sun.target.position.copy(p);sun.position.copy(p).addScaledVector(sunDirection,850);
+      sun.color.setRGB(1,.91-.24*sunset,.79-.39*sunset);
+      scene.environmentIntensity=(.9-.77*dark)*(1-.27*wet);
+      sky.update(camera,t,dark,wet,fog,sunset,sunDirection,options.ultraFx==='on');
       scene.background.setRGB(.39-dark*.36,.56-dark*.51,.68-dark*.60);scene.fog.color.copy(scene.background);
       scene.fog.density=.000008+fog*.0007;if(camera.far!==140000){camera.far=140000;camera.updateProjectionMatrix();}
       const uniforms=materials.common;uniforms.time.value=t;uniforms.wet.value=wet;uniforms.night.value=dark;
@@ -214,9 +264,9 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       materials.common.origin.value.set(originX,originZ);
       const x=camera.position.x,z=camera.position.z;
       scene.position.set(-originX,0,-originZ);camera.position.x-=originX;camera.position.z-=originZ;
-      try{draw();}finally{camera.position.x=x;camera.position.z=z;scene.position.set(0,0,0);scene.updateMatrixWorld(true);camera.updateMatrixWorld();}
+      try{draw();}finally{camera.position.x=x;camera.position.z=z;scene.position.set(0,0,0);if(originX||originZ)scene.updateMatrixWorld(true);camera.updateMatrixWorld();}
     },
     dispose(){stopped=true;if(info)info.hidden=true;for(const t of [...tiles.values(),...images.values()])release(t);tiles.clear();images.clear();
-      bubble.dispose();for(const m of Object.values(materials))m.dispose?.();scene.remove(ambient,sun,sun.target);}
+      roofs.dispose();sun.shadow.dispose();scene.environment=null;environment.dispose();sky.dispose();bubble.dispose();for(const m of Object.values(materials))m.dispose?.();scene.remove(ambient,sun,sun.target);}
   };
 }

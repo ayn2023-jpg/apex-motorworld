@@ -94,8 +94,9 @@ export function resolveImpact(state,car,hit) {
 export function sweepPose(state,from,contact) {
   const end={x:state.x,z:state.z,yaw:state.yaw};
   const turn=wrapAngle(end.yaw-from.yaw);
-  const distance=Math.hypot(end.x-from.x,end.z-from.z)+Math.abs(turn)*2.1;
-  const steps=Math.min(8,Math.max(1,Math.ceil(distance/.43)));
+  const cornerRadius=Math.hypot(state.bodyLength??4.2,state.bodyWidth??1.8)*.5;
+  const distance=Math.hypot(end.x-from.x,end.z-from.z)+Math.abs(turn)*cornerRadius;
+  const steps=Math.min(24,Math.max(1,Math.ceil(distance/.43)));
   let safe=0,blocked=1,hit=null;
   for(let i=1;i<=steps;i++){
     const t=i/steps;

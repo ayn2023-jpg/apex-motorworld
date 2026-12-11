@@ -1,3 +1,4 @@
+import {finishVehicleMaterial} from './vehicle-surfaces.js';
 import * as THREE from './vendor/three.module.js';
 import {assetFromPack} from './asset-pack.js?v=29';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
@@ -96,12 +97,15 @@ export async function importedCommercial(car,cockpit){
     if(!node.isMesh)return;
     node.castShadow=true;node.receiveShadow=true;
     for(const mat of [].concat(node.material)){
-      if(!mat?.isMeshStandardMaterial||seen.has(mat))continue;
+      if(!mat?.isMeshStandardMaterial)continue;
+      const glazing=finishVehicleMaterial(mat);
+      if(glazing)node.castShadow=false;
+      if(seen.has(mat))continue;
       seen.add(mat);
       const name=key(mat.name);
       if(/cabsxf|zedonecolor|xfprote|xfside|cabmain/.test(name))paint.push([mat,mat.color.clone()]);
       if(/infab|seat/.test(name)&&truck)cloth.push([mat,mat.map]);
-      if(/glassf|glassblack|doorglass|fakeglass|doorwindow/.test(name))glass.push([mat,mat.opacity,mat.transparent]);
+      if(glazing)glass.push([mat,mat.opacity]);
       if(/rear(tail)?light|glassred|trlamp/.test(name))brakes.push(mat);
       if(/frontlight|headglass|lfy|projector/.test(name))headlights.push(mat);
       if(!/rubber|tyre|seat|inside|glass|upholstery|fab/.test(name))damage.add(mat);
@@ -114,7 +118,7 @@ export async function importedCommercial(car,cockpit){
   if(cockpit){
     const style=cabinStyle(car);
     if(!steering){steering=steeringWheel(body,wheelSpot,style,false);steering.scale.setScalar(1.35);}
-    panel=createSeparateDash(body,wheelSpot,wheelSpot.clone().add(new THREE.Vector3(0,truck?.19:.20,.33)),style,car,{scale:1.17,details:false});
+    panel=createSeparateDash(body,wheelSpot,wheelSpot.clone().add(new THREE.Vector3(0,truck?.09:.15,.35)),style,car,{scale:1.17,details:false});
     const windscreen=lookup.get(truck?'glassf':'frontglass002')?.[0];
     if(windscreen){
       const pane=new THREE.Box3().setFromObject(windscreen),center=pane.getCenter(new THREE.Vector3());
@@ -158,9 +162,7 @@ export async function importedCommercial(car,cockpit){
     const inside=cockpit&&camera===1;
     if(camera!==previous){
       previous=camera;
-      for(const [mat,opacity,transparent] of glass){
-        mat.transparent=inside||transparent;mat.opacity=inside?Math.min(.17,opacity):opacity;mat.depthWrite=!inside;mat.needsUpdate=true;
-      }
+      for(const [mat,opacity] of glass)mat.opacity=inside?Math.min(.13,opacity):opacity;
 
     }
     wheelRig.update(camera,state,options.groundHeight);

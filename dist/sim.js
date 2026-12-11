@@ -371,7 +371,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   let orbitYaw=0,orbitPitch=0,drag=null,mouseArmed=false,mousePitch=0,mouseRoll=0;
   const pointerEvents=new AbortController();
   let cameraMode=Number(options.camera),cameraFresh=true;
-  let paused=false,disposed=false,frame=0,previous=0,accumulator=0,gameTime=0,flightTime=0,time=0,lap=1,lapDistance=0,checkpoint=0,invalid=false;
+  let controlsLocked=false,disposed=false,frame=0,previous=0,accumulator=0,gameTime=0,flightTime=0,time=0,lap=1,lapDistance=0,checkpoint=0,invalid=false;
   let frameTimer=0,timerFallback=false,slowFrames=0,normalFrames=0;
   let lastS=25,notice='',noticeTime=0,hudTime=0,countdown=trial?3:0,fps=0,drawTimes=[],travel=0;
   let viewportWidth=0,viewportHeight=0;
@@ -423,7 +423,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     stopDrag();
   }
   function pointerDown(e) {
-    if(paused||isDialogOpen())return;
+    if(controlsLocked||isDialogOpen())return;
     const screens=flight?(flightCamera===1&&flightDeck.consoleSurfaces):boat?(boatCabin&&boatDeck.consoleSurfaces):cameraMode===1&&visual.consoleSurfaces;
     if(e.button===0&&screens?.length){
       const rect=canvas.getBoundingClientRect();
@@ -447,7 +447,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }
   }
   function pointerMove(e) {
-    if(paused||isDialogOpen()){disarmMouse();return;}
+    if(controlsLocked||isDialogOpen()){disarmMouse();return;}
     if(drag?.id===e.pointerId){
       orbitYaw=(orbitYaw-(e.clientX-drag.x)*.006)%(Math.PI*2);
       orbitPitch=clamp(orbitPitch+(e.clientY-drag.y)*.005,-1.3,1.3);
@@ -477,7 +477,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     message(trial&&invalid?'Car reset · lap invalid':'Car reset and repaired');
   }
   async function toggleFlight(unauthorizedBoarding=false){
-    if(paused||isDialogOpen()||!open||boarding)return;
+    if(controlsLocked||isDialogOpen()||!open||boarding)return;
     if(flight){
       if(!flight.flyover&&(!flight.state.grounded||flight.state.v>4)){message('Land and stop to return to your car');return;}
       flight=null;world.airports.showPilot(null);recenter();disarmMouse();accumulator=0;keys.clear();effects.reset();
@@ -496,13 +496,13 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(!disposed&&epoch===boardingEpoch)message('Aircraft could not load · try boarding again',4);
       return;
     }finally{boarding=false;}
-    if(disposed||paused||epoch!==boardingEpoch||isDialogOpen())return;
+    if(disposed||controlsLocked||epoch!==boardingEpoch||isDialogOpen())return;
     flight=createPlaneFlight(course.data,airport,plane,flyover);if(course.data.live&&flyover){Object.assign(flight.state,{x:state.x,z:state.z,y:course.data.getHeight(state.x,state.z)+580});}flightCamera=0;recenter();disarmMouse();accumulator=0;keys.clear();effects.reset();
     if(unauthorizedBoarding&&airport)addHeat(3);
     message(flyover?'Scenic flight · C cycles cameras':'Runway '+flight.runway.name.split('/')[0]+' · Hold W for thrust, ↑ to rotate',4.0);
   }
   function togglePark(){
-    if(paused||isDialogOpen())return;
+    if(controlsLocked||isDialogOpen())return;
     if(!vehicle.togglePark()){message(state.road.waterDepth>0?'Parking brake needs solid ground':'Slow down to set the parking brake');return;}
     message(state.parked?'Parking brake set':'Parking brake released',1.9);
   }
@@ -513,7 +513,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     recenter();
   }
   function toggleSignal(next){
-    if(paused||flight||isDialogOpen())return;
+    if(controlsLocked||flight||isDialogOpen())return;
     signal=signal===next?0:next;
     signalYaw=state.yaw;
     signalStarted=gameTime;
@@ -521,22 +521,22 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     hudTime=-Infinity;
   }
   function toggleCruise(){
-    if(paused||flight||boat||isDialogOpen())return;
+    if(controlsLocked||flight||boat||isDialogOpen())return;
     message(driver.setCruise(state),2.1);
   }
   function toggleRoute(){
-    if(paused||flight||boat||isDialogOpen())return;
+    if(controlsLocked||flight||boat||isDialogOpen())return;
     message(driver.setRoute(state,readNavigation()),3);
     nextScan=0;
   }
   function toggleAutoland(destination){
-    if(!flight||paused||isDialogOpen())return;
+    if(!flight||controlsLocked||isDialogOpen())return;
     disarmMouse();clearInput();message(flight.toggleAutoland(destination??options.landingAirport??'KJFK'),4);
   }
   function keydown(e) {
     if(!HANDLED.has(e.code)||isDialogOpen()||e.target?.closest?.('select,input')||e.ctrlKey||e.metaKey||e.altKey) return;
-    if (!paused||e.target===canvas) e.preventDefault();
-    if(paused) return;
+    if (!controlsLocked||e.target===canvas) e.preventDefault();
+    if(controlsLocked) return;
     if(e.repeat&&!keys.has(e.code))return;
     audio.wake();
     keys.add(e.code);
@@ -622,7 +622,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(!pad){padNeutralRequired=true;return null;}
     if(isDialogOpen())return null;
     if(pressed&(1<<9))requestPause?.();
-    if(paused)return null;
+    if(controlsLocked)return null;
     if(pressed&1<<3)changeCamera();
     if(open&&(pressed&(1<<2)))requestMap();
     if(isDialogOpen())return null;
@@ -659,13 +659,17 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }
     return {steer:-steer,throttle,brake,hand};
   }
+  function syncVisibility(){
+    audio.setActive(!document.hidden);
+    if(document.hidden){previous=0;accumulator=0;clearInput();}
+  }
   function setPause(value) {
-    paused=value;
+    controlsLocked=value;
     if(value&&boarding)boardingEpoch++;
     clearInput();
     budget.reset();
     drawTimes.length=0;
-    audio.setActive(!value);
+    syncVisibility();
   }
   function restart() {
     if(flight){resetCar();return;}
@@ -794,7 +798,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     const wave=waterWave(state.x,state.z,gameTime,weather.rain);
     const bottom=state.road.y+state.road.bank*state.road.offset+.032;
     const desiredY=water>.035?state.road.y+.032+wave*Math.min(1,water/.5)-Math.min(.73,water*.82)-state.flood*Math.min(2.85,water*.81):bottom;
-    shellHeight=cameraFresh||(!water&&!wasInWater&&Math.abs(shellHeight-desiredY)<.12)?desiredY:fade(shellHeight,desiredY,water>0?4.4:9,dt);
+    // The tyres follow the road immediately. Suspension motion belongs to the sprung body.
+    shellHeight=cameraFresh||(!water&&!wasInWater)?desiredY:fade(shellHeight,desiredY,water>0?4.4:16,dt);
     wasInWater=water>0;
     const h=shellHeight;
     const slope=open?state.road.slopeX*fx+state.road.slopeZ*fz:state.road.slope;
@@ -859,7 +864,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       else scheduleFrame(start);
     });
     // A foreground WebView may briefly deliver animation callbacks just once per second.
-    if(timerFallback&&!paused&&document.visibilityState==='visible')frameTimer=setTimeout(()=>{
+    if(timerFallback&&document.visibilityState==='visible')frameTimer=setTimeout(()=>{
       cancelAnimationFrame(frame);frameTimer=0;normalFrames=0;
       step(performance.now());
     },Math.max(8,Math.ceil(start+1000/30-performance.now())));
@@ -867,7 +872,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function step(now) {
     if(disposed) return;
     const measured=previous?Math.max(0,(now-previous)/1000):0;
-    if(!timerFallback&&!paused&&document.visibilityState==='visible'){
+    if(!timerFallback&&document.visibilityState==='visible'){
       slowFrames=measured>.72&&measured<1.4?slowFrames+1:0;
       if(slowFrames>=3){timerFallback=true;normalFrames=0;}
     }
@@ -875,9 +880,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     previous=now;
     const pad=pollController();
     let input=flight?flightInput(pad):getInput(pad);
-    const dt=paused?0:raw;
+    const dt=document.hidden?0:raw;
     gameTime+=dt;
-    if(!paused)flightTime+=Math.min(measured,1.5);
+    if(!document.hidden)flightTime+=Math.min(measured,1.5);
     const weather=raceWeather(options.weather,course.spec.weather,gameTime);
     state.snow=winter.amount.value;state.snowGrip=car.gripSnow??.46;
     if(dt>0&&open){
@@ -972,7 +977,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
       if(state.impact.speed>3.7)message((state.impact.kind==='wood'?'Tree impact':state.impact.kind==='metal'?'Lamp impact':'Impact')+' · '+Math.round(state.impact.speed*(options.units==='mph'?2.237:3.6))+(options.units==='mph'?' mph':' km/h'),1.62);
     }
-    if(!paused||!viewportWidth) {
+    if(!document.hidden||!viewportWidth) {
       if(budget.observe(measured))viewportWidth=0;
       resize();
       setVisual(dt,weather);
@@ -1030,6 +1035,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     window.removeEventListener('keydown',keydown);
     window.removeEventListener('keyup',keyup);
     window.removeEventListener('blur',clearInput);
+    document.removeEventListener('visibilitychange',syncVisibility);
     host.removeEventListener('pointerdown',audio.wake);
     canvas.removeEventListener('webglcontextlost',contextLost);
     visual.mirrors?.dispose();
@@ -1052,6 +1058,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   window.addEventListener('keydown',keydown);
   window.addEventListener('keyup',keyup);
   window.addEventListener('blur',clearInput);
+  document.addEventListener('visibilitychange',syncVisibility);
   host.addEventListener('pointerdown',audio.wake);
   const pointerOptions={signal:pointerEvents.signal};
   canvas.addEventListener('pointerdown',pointerDown,pointerOptions);
@@ -1105,7 +1112,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     return true;
   }
   function adjustDisplayMount(command){
-    if(paused||!boat||!displayAngles.length)return;
+    if(controlsLocked||!boat||!displayAngles.length)return;
     if(command==='select'){displayMount=(displayMount+1)%displayAngles.length;return;}
     const mount=displayAngles[displayMount];
     if(command==='center'){mount.azimuth=mount.tilt=0;return;}

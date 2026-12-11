@@ -1242,7 +1242,7 @@ function makeRiver(mood,env,data) {
     uniforms:{clock:{value:0},horizon:{value:new THREE.Color(mood.sky[1])},
       wetness:env.wet,nightAmount:env.night,shoreMap:{value:shore},shoreFrame:{value:new THREE.Vector4(m.minX,m.minZ,m.width,m.depth)},
       wakeCenter:{value:new THREE.Vector2()},travel:{value:new THREE.Vector2(0,1)},wakePower:{value:0},
-      boatSize:{value:0},onBoat:{value:0},waveScale:{value:0},nearPatch:{value:0},
+      boatSize:{value:0},onBoat:{value:0},waveScale:{value:0},nearPatch:{value:0},patchActive:{value:0},
       horizonDistance:{value:6500},
       regionalAtlas:{value:null},regionalFrame:{value:new THREE.Vector4()},regionalEnabled:{value:0}},
     side:THREE.DoubleSide,
@@ -1278,6 +1278,7 @@ function makeRiver(mood,env,data) {
       uniform float waveScale;
       uniform float nearPatch;
       uniform float horizonDistance;
+      uniform float patchActive;
       ${waterTint}
       vec2 wake(vec2 p,vec2 d,float size,float phase){
         float angle=dot(p,d)*size;
@@ -1285,7 +1286,8 @@ function makeRiver(mood,env,data) {
       }
       void main(){
         vec2 p=vRiver.xz,q=p-wakeCenter;
-        if(waveScale>0.&&nearPatch<.5&&max(abs(q.x),abs(q.y))<57.)discard;
+        float patchExtent=max(abs(q.x),abs(q.y));
+        if(patchActive>.5&&((nearPatch<.5&&patchExtent<57.)||(nearPatch>.5&&patchExtent>=57.)))discard;
         vec2 uv=(p-shoreFrame.xy)/shoreFrame.zw;
         float depth=64.;
         #if HAS_SHORE == 1
@@ -1323,7 +1325,10 @@ function makeRiver(mood,env,data) {
         if(!gl_FrontFacing)color=mix(color,vec3(.023,.087,.09),.55);
         color*=1.-nightAmount*.56-wetness*.12;
         float fog=smoothstep(horizonDistance*.12,horizonDistance,range);
-        gl_FragColor=vec4(mix(color,horizon,fog),1.);
+        float absorption=mix(.60,.98,smoothstep(.6,8.,depth));
+        float transmission=(1.-smoothstep(28.,56.,patchExtent))*(1.-smoothstep(.25,.94,1.-abs(normalize(cameraPosition-vRiver).y)));
+        float alpha=1.-(1.-absorption)*transmission*nearPatch*(1.-clamp(foam+propFoam,0.,1.));
+        gl_FragColor=vec4(mix(color,horizon,fog),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -1385,6 +1390,7 @@ function makeRiver(mood,env,data) {
   const water=new THREE.Mesh(new THREE.PlaneGeometry(240000,240000).rotateX(-Math.PI/2),shader);
   const nearShader=shader.clone();
   nearShader.uniforms={...shader.uniforms,nearPatch:{value:1}};
+  nearShader.transparent=true;nearShader.depthWrite=false;nearShader.forceSinglePass=true;
   nearShader.polygonOffset=true;
   nearShader.polygonOffsetFactor=-1;
   nearShader.polygonOffsetUnits=-2;
@@ -1412,7 +1418,8 @@ function makeRiver(mood,env,data) {
     water.material=aerial?flightWater:shader;
     const depth=state?.waterDepth??0;
     const boating=!!state?.boat;
-    nearWater.visible=!aerial&&(boating||depth>(nearWater.visible ? .035 : .07));
+    nearWater.visible=!aerial&&(boating||depth>(nearWater.visible ? .035 : .07)||data.isBeach?.(position.x,position.z));
+    u.patchActive.value=Number(nearWater.visible);
     if(nearWater.visible)nearWater.position.set(position.x,waterLevel,position.z);
     u.onBoat.value=Number(boating);
     u.waveScale.value=nearWater.visible?(boating?1:clamp(depth/.5,0,1)):0;
@@ -1723,7 +1730,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
       const retryTime=performance.now();
       const loadRange=Math.min(detailedRange,Math.max(1450,scene.fog.far+330));
       const empty=coarseFlight?[]:tilesNear(carPosition,loadRange).filter(item=>
-        !item.complete&&!item.task&&item.failures<3&&item.retryAt<=retryTime);
+        !item.complete&&!item.task&&item.retryAt<=retryTime);
       const detailedGround=!distantFlight||!(aerial||overview);
       for(const item of resident) {
         updateDistance(item,carPosition);

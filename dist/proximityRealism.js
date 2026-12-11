@@ -1,18 +1,31 @@
+import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
 import * as T from './vendor/three.module.js';
 
-export function worldMaterials(){
+export function worldMaterials(roofs){
   const time={value:0},wet={value:0},night={value:0},wake={value:new T.Vector4()},heading={value:0};
   const common={time,wet,night,wake,heading,origin:{value:new T.Vector2()},trail:{value:Array.from({length:12},()=>new T.Vector4(0,0,-1e5,0))}};
   const standard=(color,roughness)=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide});
   const building=standard(0xe3ded2,.77);
-  building.onBeforeCompile=s=>{
+  const loader=new T.TextureLoader();
+  const facades=['masonry','facade-glass'].map(name=>{
+    const tex=loader.load(new URL('./assets/'+name+'.webp',import.meta.url).href);
+    tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;return tex;
+  });
+  building.addEventListener('dispose',()=>facades.forEach(tex=>tex.dispose()));
+  building.onBeforeCompile=function(s){
+    s.uniforms.roofDetail={value:roofs.map};s.uniforms.roofCenter={value:roofs.center};s.uniforms.tileBase={value:this.userData.base};
+    s.uniforms.brickMap={value:facades[0]};s.uniforms.glassMap={value:facades[1]};
+    s.uniforms.roofAtlas={value:this.userData.roofAtlas};s.uniforms.footprintSpan={value:this.userData.span};
     s.uniforms.dark=night;
-    s.vertexShader='varying vec3 roomPos;varying vec3 face;varying vec3 eyeDir;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nroomPos=position;face=normal;eyeDir=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader='uniform float dark;varying vec3 roomPos;varying vec3 face;varying vec3 eyeDir;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    s.vertexShader='attribute vec2 facadeClass;varying vec2 styleId;varying vec3 roomPos;varying vec3 face;varying vec3 eyeDir;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nstyleId=facadeClass;roomPos=position;face=normal;eyeDir=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;');
+    s.fragmentShader='uniform sampler2D brickMap,glassMap,roofAtlas,roofDetail;uniform vec2 tileBase,roofCenter;uniform float footprintSpan,dark;varying vec2 styleId;varying vec3 roomPos;varying vec3 face;varying vec3 eyeDir;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec3 n=normalize(face);vec3 tangent=normalize(vec3(-n.z+.0001,0.,n.x));
-    vec2 bay=vec2(dot(tangent,roomPos)/2.8,roomPos.y/3.55);
+    float variation=styleId.y,tower=step(1.5,styleId.x),masonry=1.-step(.5,styleId.x);
+    vec2 bay=vec2(dot(tangent,roomPos)/(mix(2.8,1.68,tower)*mix(.84,1.23,variation)),roomPos.y/(mix(3.22,3.82,tower)*mix(.91,1.11,variation)));
     vec2 uv=fract(bay);vec2 border=min(uv,1.-uv);
-    vec2 edge=smoothstep(vec2(.085,.15)-fwidth(bay),vec2(.085,.15)+fwidth(bay),border);
+    vec2 frame=mix(vec2(.19,.205),vec2(.038,.078),tower);
+    vec2 aa=clamp(fwidth(bay),vec2(.001),vec2(.19));
+    vec2 edge=smoothstep(frame-aa,frame+aa,border);
     float pane=edge.x*edge.y*(1.-smoothstep(.25,.7,abs(n.y)));
     float seed=fract(sin(dot(floor(bay),vec2(23.17,71.7)))*4375.6);
     vec3 ray=normalize(eyeDir);vec2 back=uv+.28*vec2(dot(ray,tangent),ray.y)/max(.27,abs(dot(ray,n)));
@@ -21,10 +34,51 @@ export function worldMaterials(){
     float cabinet=step(.16,back.x)*step(back.x,.7)*step(back.y,.38);
     float lamp=1.-smoothstep(.02,.09,length(back-vec2(.74,.52)));
     room=mix(room,vec3(.105,.073,.045),cabinet);
-    room+=vec3(.8,.53,.24)*lamp;
+    float occupied=smoothstep(.31,.74,seed);
+    float blinds=smoothstep(.03,.08,abs(fract(back.y*7.+seed)-.5))*(1.-smoothstep(.3,1.,fwidth(back.y)*7.));
+    room=mix(room,vec3(.30,.30,.28)*(.84+.16*blinds),step(seed,.26)*step(.29+seed,back.y));
+    room+=vec3(.8,.53,.24)*lamp*occupied*dark;
     float brick=fract(roomPos.y*3.8);
-    diffuseColor.rgb*=mix(mix(vec3(.48,.39,.32),vec3(.71,.68,.61),smoothstep(.02,.14,brick)),room,pane);
-    `).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=dark*pane*step(.67,seed)*room*2.4;');
+    float joint=fract(dot(tangent,roomPos)*1.68+.5*mod(floor(roomPos.y*3.8),2.));
+    float mortar=max(1.-smoothstep(.01,.085+fwidth(bay.y),brick),1.-smoothstep(.008,.047+fwidth(bay.x),joint))*masonry;
+    mortar*=1.-smoothstep(.06,.31,max(fwidth(bay.x),fwidth(bay.y)));
+    vec3 wall=mix(vec3(.54,.56,.55),vec3(.49,.30,.22),masonry);
+    wall=mix(wall,vec3(.67,.65,.60),mortar*.43);
+    float grazing=pow(1.-abs(dot(ray,n)),3.);
+    vec2 wallMeters=vec2(dot(tangent,roomPos),roomPos.y);
+    vec3 stone=texture2D(brickMap,wallMeters*vec2(.53,1.06)).rgb;
+    wall*=mix(vec3(1.),.62+1.05*stone,.58+.37*masonry);
+    wall*=mix(vec3(.82,.80,.73),vec3(1.12,1.05,1.0),variation);
+    vec3 reflected=reflect(-ray,n);
+    float angle=atan(reflected.z,reflected.x);
+    vec2 facingUV=vec2(angle*.72+variation,reflected.y*.67+.3);
+    vec3 reflectedCity=texture2D(glassMap,facingUV).rgb;
+    vec3 glassTint=mix(vec3(.38,.53,.63),vec3(.64,.66,.60),variation);
+    vec3 reflection=(reflectedCity*.86+vec3(.12,.20,.27)*smoothstep(.01,.72,reflected.y))*glassTint;
+    vec3 glazing=mix(room*.47,reflection,(.48+.39*grazing)*(.82+.18*tower))*(1.-dark*.68);
+    float spandrel=(1.-smoothstep(.035,.075+aa.y,border.y))*tower;
+    wall=mix(wall,glassTint*.36,spandrel);
+    float curtain=tower*step(.35,variation);
+    float ribbons=tower*(1.-step(.35,variation));
+    vec3 blueGlass=mix(vec3(.12,.24,.29),vec3(.30,.43,.49),reflectedCity.r);
+    glazing=mix(glazing,blueGlass*(.67+.50*reflected.y)*(1.-dark*.78),curtain*.55);
+    wall=mix(wall,glazing*.79,curtain*.88);
+    wall=mix(wall,vec3(.24,.25,.24),ribbons*.65);
+    float floorBand=1.-smoothstep(.04,.08+aa.y,border.y);
+    wall+=floorBand*(ribbons*.10+curtain*.035);
+    vec3 side=mix(wall,glazing,pane);
+    float seam=max(1.-smoothstep(.006,.017+aa.x,border.x),1.-smoothstep(.006,.021+aa.y,border.y));
+    side=mix(side,vec3(.28,.31,.31),tower*seam*.58);
+    vec2 roofUV=vec2(roomPos.x/footprintSpan,1.-roomPos.z/footprintSpan);
+    vec4 photo=texture2D(roofAtlas,roofUV);
+    vec2 subTile=roomPos.xz/footprintSpan*16.;
+    if(all(lessThan(abs(floor(subTile)+tileBase-roofCenter),vec2(1.5)))&&n.y>.65){
+      vec2 detailUV=subTile*.25;vec4 detail=texture2D(roofDetail,vec2(detailUV.x,1.-detailUV.y));
+      photo=mix(photo,detail,detail.a);
+    }
+    vec3 roofing=mix(vec3(.25+.16*variation)*(.84+.28*stone.r),photo.rgb,photo.a*.91);
+    diffuseColor.rgb*=mix(side,roofing,smoothstep(.65,.93,n.y));
+    `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.21,pane);').replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=dark*pane*step(.67,seed)*room*2.4;');
   };
   const road=standard(0x515258,.9);
   road.onBeforeCompile=s=>{
@@ -38,7 +92,7 @@ export function worldMaterials(){
     `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.12,puddle);')
     .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n normal=normalize(normal+vec3((grain-.5)*.044*closeDetail,0.,0.));');
   };
-  const water=new T.ShaderMaterial({side:T.DoubleSide,uniforms:common,
+  const water=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,uniforms:common,
     vertexShader:`varying vec3 sea;varying vec2 localWater;uniform float time,wet;uniform vec2 origin;void main(){
       localWater=position.xz;vec4 wp=modelMatrix*vec4(position,1.);sea=wp.xyz;vec2 p=wp.xz+origin;
       float a=dot(p,vec2(.36,.26))-time*1.55+sin(dot(p,vec2(-.102,.119))+time*.42)*.56;
@@ -47,7 +101,7 @@ export function worldMaterials(){
     fragmentShader:`varying vec3 sea;varying vec2 localWater;uniform sampler2D coast;uniform float tileSize;uniform vec4 trail[12];uniform float time,night,wet,heading;uniform vec4 wake;uniform vec2 origin;
     void main(){vec2 p=sea.xz+origin,wind=normalize(vec2(.8,.45));vec2 n=vec2(0.);
     for(int i=0;i<4;i++){float fi=float(i),phase=dot(p,wind)*(.21+fi*.34)-time*(1.2+fi*.47);
-    n+=wind*cos(phase)*(.075/(1.+fi));wind=mat2(.68,-.73,.73,.68)*wind;}
+    n+=wind*cos(phase)*(.075/(1.+fi))*(1.-smoothstep(.55,2.8,fwidth(phase)));wind=mat2(.68,-.73,.73,.68)*wind;}
     vec3 N=normalize(vec3(n.x,1.,n.y)),V=normalize(cameraPosition-sea);
     float fres=pow(1.-max(.0,dot(N,V)),4.);
     vec2 forward=vec2(sin(heading),cos(heading)),d=p-wake.xy;float behind=-dot(d,forward);
@@ -57,12 +111,19 @@ export function worldMaterials(){
       foam+=.19*trail[i].w*(1.-smoothstep(.3,1.7,abs(reach-age*2.4)))*(1.-age*.2);}}
     vec2 uv=localWater/tileSize;vec2 off=vec2(4./tileSize,0.);
     float deep=(texture2D(coast,uv+off).r+texture2D(coast,uv-off).r+texture2D(coast,uv+off.yx).r+texture2D(coast,uv-off.yx).r)*.25;
-    foam+=(1.-deep)*(.5+.25*sin(time*1.7+p.y*.33));
+    float shoreline=(1.-smoothstep(.04,.32,deep));
+    foam+=shoreline*smoothstep(.4,.9,sin(deep*17.-time*1.5+sin(p.y*.13)))*.55;
+    float ripple=sin(dot(d,forward)*1.6-time*3.8)*exp(-abs(dot(d,vec2(forward.y,-forward.x)))*.21);
+    n+=forward*ripple*wake.z*.12*smoothstep(0.,5.,behind)*(1.-smoothstep(4.,55.,behind));
+    N=normalize(vec3(n.x,1.,n.y));
     vec3 color=mix(mix(vec3(.11,.31,.27),vec3(.026,.13,.16),deep),vec3(.32,.50,.62),fres)+vec3(pow(max(.0,dot(reflect(-V,N),normalize(vec3(-.4,.61,.7)))),82.))*.85;
-    gl_FragColor=vec4(mix(color,vec3(.65,.77,.78),clamp(foam*.8,0.,1.))*(1.-night*.79),1.);
+    float opacity=mix(.38,.982,smoothstep(0.,.93,deep));
+    opacity=mix(opacity,1.,clamp(fres+foam*.56,0.,1.));
+    gl_FragColor=vec4(mix(color,vec3(.65,.77,.78),clamp(foam*.8,0.,1.))*(1.-night*.79),opacity);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
     }`});
-  return {building,water,road,white:standard(0xf1efe4,.68),yellow:standard(0xe6bd56,.74),trim:standard(0x938e81,.84),common};
+  return {building,water,road,roofVent:standard(0x42484a,.86),white:standard(0xf1efe4,.68),yellow:standard(0xe6bd56,.74),trim:standard(0x938e81,.84),common};
 }
 
 export function detailBubble(scene){
@@ -77,14 +138,31 @@ export function detailBubble(scene){
   const bushes=pool(new T.IcosahedronGeometry(1,0),0x697e50,1000),rocks=pool(new T.DodecahedronGeometry(1),0x827f70,400);
   const grass=pool(new T.ConeGeometry(.38,1.2,4),0x78814e,2048);
   const wind={value:0};crowns.material.onBeforeCompile=s=>{s.uniforms.wind=wind;s.vertexShader='uniform float wind;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.x+=.035*sin(wind+instanceMatrix[3].x)*position.y;');};
-  const poles=pool(new T.CylinderGeometry(.07,.13,7,8),0x555f60,180),bulbs=pool(new T.SphereGeometry(.30,8,6),0xffdc9f,180);
-  const hydrants=pool(new T.CapsuleGeometry(.18,.48,3,8),0xa64130,60);
+  function cast(parts){
+    const geometry=mergeGeometries(parts);for(const part of parts)part.dispose();return geometry;
+  }
+  const poles=pool(cast([
+    new T.CylinderGeometry(.055,.105,6.9,12),
+    new T.CylinderGeometry(.15,.19,.39,12).translate(0,-3.28,0),
+    new T.CylinderGeometry(.043,.057,1.37,10).rotateZ(-1.38).translate(.65,3.54,0),
+    new T.SphereGeometry(.23,16,8).scale(1.6,.40,.74).translate(1.36,3.60,0),
+  ]),0x5e656b,180);
+  const bulbs=pool(new T.SphereGeometry(.2,12,6).scale(1.50,.23,.69),0xffe8c9,180);
+  const hydrants=pool(cast([
+    new T.CylinderGeometry(.116,.139,.46,16),
+    new T.SphereGeometry(.124,16,10).scale(1,.82,1).translate(0,.22,0),
+    new T.CylinderGeometry(.164,.17,.049,16).translate(0,-.22,0),
+    new T.CylinderGeometry(.139,.139,.036,16).translate(0,.15,0),
+    new T.CylinderGeometry(.082,.082,.33,12).rotateZ(Math.PI/2),
+    new T.CylinderGeometry(.086,.089,.045,8).rotateZ(Math.PI/2).translate(.174,0,0),
+    new T.CylinderGeometry(.086,.089,.045,8).rotateZ(Math.PI/2).translate(-.174,0,0),
+  ]),0xa64130,60);
   const rails=pool(new T.BoxGeometry(1,.32,.15),0xa8adb0,400);
   const light=new T.PointLight(0xffdfa3,0,35);root.add(light);
   const transform=new T.Object3D();let lastX=Infinity,lastZ=Infinity,lastVersion=-1;
-  function place(mesh,x,y,z,a=1,b=1,c=1){
+  function place(mesh,x,y,z,a=1,b=1,c=1,yaw=0){
     if(mesh.count>=mesh.instanceMatrix.count)return;
-    transform.position.set(x,y,z);transform.scale.set(a,b,c);transform.updateMatrix();mesh.setMatrixAt(mesh.count++,transform.matrix);
+    transform.rotation.y=yaw;transform.position.set(x,y,z);transform.scale.set(a,b,c);transform.updateMatrix();mesh.setMatrixAt(mesh.count++,transform.matrix);
   }
   return {update(pos,tiles,version,t,dark){
     wind.value=t;bulbs.material.emissive.setHex(0xffc97a);bulbs.material.emissiveIntensity=dark*2;
@@ -99,8 +177,11 @@ export function detailBubble(scene){
         if(p.seed!==undefined){const h=4+p.seed*5;place(trunks,x,y+h*.32,z,1,h*.64,1);place(crowns,x,y+h*.77,z,h*.29,h*.4,h*.28);
           place(bushes,x+1,y+.58,z+1,1.1,.75,1);place(grass,x-1,y+.45,z+1);if(p.seed>.72)place(rocks,x+2,y+.19,z-1,.75,.39,.54);
         }else{
-          if(p.highway){const a=p.angle??0;for(const offset of [-10,0,10]){place(rails,x+Math.cos(a)*offset,y+.82,z+Math.sin(a)*offset,10,1,1);if(rails.count){transform.rotation.y=-a;transform.updateMatrix();rails.setMatrixAt(rails.count-1,transform.matrix);transform.rotation.y=0;}}}
-          place(poles,x,y+3.5,z);place(bulbs,x,y+7,z);if(!p.highway)place(hydrants,x+1,y+.4,z+.5);
+          if(p.highway){const a=p.angle??0;for(const offset of [-10,0,10]){place(rails,x+Math.cos(a)*offset,y+.82,z+Math.sin(a)*offset,10,1,1,-a);}}
+          const yaw=-p.angle-Math.PI/2;
+          place(poles,x,y+3.5,z,1,1,1,yaw);
+          place(bulbs,x+1.36*Math.cos(yaw),y+7.04,z-1.36*Math.sin(yaw));
+          if(!p.highway)place(hydrants,x+Math.cos(p.angle)*1.3,y+.25,z+Math.sin(p.angle)*1.3,1,1,1,yaw);
           if(r<nearest){nearest=r;light.position.set(x,y+6.7,z);}}
       }
     }

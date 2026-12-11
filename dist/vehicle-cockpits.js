@@ -51,9 +51,25 @@ export function steeringWheel(parent,origin,style,sport){
   const badge=new THREE.CanvasTexture(canvas);badge.colorSpace=THREE.SRGBColorSpace;
   const plate=new THREE.Mesh(new THREE.PlaneGeometry(.083,.031),new THREE.MeshBasicMaterial({map:badge}));
   plate.position.z=-.028;plate.rotation.y=Math.PI;wheel.add(plate);
+  if(style.formula){
+    // Machined rotary selectors flank the steering-wheel display on the single-seater.
+    const dial=new THREE.CylinderGeometry(.014,.015,.009,36).rotateX(Math.PI/2);
+    const knobs=new THREE.InstancedMesh(dial,alloy,4),marks=new THREE.InstancedMesh(new THREE.BoxGeometry(.002,.009,.002),trim,4);
+    const transform=new THREE.Object3D();
+    for(let i=0;i<4;i++){
+      const side=i%2?1:-1,upper=i<2;
+      transform.position.set(side*.113,upper?.037:-.034,-.031);
+      transform.rotation.z=side*(upper?.45:-.72);
+      transform.updateMatrix();knobs.setMatrixAt(i,transform.matrix);
+      knobs.setColorAt(i,new THREE.Color(upper?0xd95238:0x4c98ce));
+      transform.translateY(.005);transform.position.z-=.006;
+      transform.updateMatrix();marks.setMatrixAt(i,transform.matrix);
+    }
+    wheel.add(knobs,marks);
+  }
   if(!style.formula){
-    const stitchCount=48,stitch=new THREE.MeshBasicMaterial({color:style.accent});
-    const stitching=new THREE.InstancedMesh(new THREE.BoxGeometry(.004,.006,.002),stitch,stitchCount);
+    const stitchCount=48,stitch=new THREE.MeshStandardMaterial({color:new THREE.Color(style.accent).multiplyScalar(.47),roughness:.83});
+    const stitching=new THREE.InstancedMesh(new THREE.BoxGeometry(.0021,.0043,.0013),stitch,stitchCount);
     const transform=new THREE.Object3D();
     for(let i=0;i<stitchCount;i++){
       const a=i/stitchCount*Math.PI*2;

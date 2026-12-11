@@ -55,13 +55,19 @@ const roadAxles={
 function setWheelAttributes(geometry,asset,capacity){
   const hubs=new Float32Array(asset.position.length/3*4);
   const layout=roadAxles[asset.name];
-  if(layout){
-    const [radius,track,rear,front]=layout;
-    for(let i=0,j=0;i<asset.position.length;i+=3,j+=4){
-      const x=asset.position[i],y=asset.position[i+1],z=asset.position[i+2];
-      const axle=z>0?front:rear;
-      if(Math.abs(Math.abs(x)-track)>.193||Math.hypot(y-radius,z-axle)>radius+.023)continue;
-      hubs.set([Math.sign(x)*track,radius,axle,axle>0?1:-1],j);
+  // Tyre centres in metres, measured after normalizing the same DAF and Zedone meshes used by the player.
+  const commercial=asset.name==='daf-xf'
+    ? [[-5.346,1.04,.579,.573],[-4.025,1.04,.579,.573],[-2.704,1.04,.579,.573],[3.459,.98,.554,.552],[7.076,1.09,.553,.552]]
+    : asset.name==='zedone' ? [[-2.308,.981,.62,.62],[3.47,1.19,.608,.523]] : null;
+  const axles=commercial??(layout?[layout[2],layout[3]].map(z=>[z,layout[1],layout[0],layout[0]]):[]);
+  for(let i=0,j=0;i<asset.position.length;i+=3,j+=4){
+    const x=asset.position[i],y=asset.position[i+1],z=asset.position[i+2];
+    for(let k=0;k<axles.length;k++){
+      const [centreZ,track,centreY,radius]=axles[k];
+      if(Math.abs(Math.abs(x)-track)>(commercial?.31:.193)||Math.hypot(y-centreY,z-centreZ)>radius+.023)continue;
+      // Sign selects steering, magnitude converts travel in metres into radians per tyre.
+      hubs.set([Math.sign(x)*track,centreY,centreZ,(k===axles.length-1?1:-1)/radius],j);
+      break;
     }
   }
   geometry.setAttribute('wheelHub',new THREE.BufferAttribute(hubs,4));
@@ -73,9 +79,9 @@ function drawPool(scene,capacity,night,assets) {
   paint.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 wheelHub;
-      attribute vec2 wheelMotion;
+      attribute vec2 wheelMotion;varying float vTyre;
       vec3 turnWheel(vec3 p){
-        float spin=wheelMotion.x;
+        float spin=wheelMotion.x*abs(wheelHub.w);
         float steer=wheelHub.w>0.?wheelMotion.y:0.;
         vec3 spun=vec3(p.x,cos(spin)*p.y-sin(spin)*p.z,sin(spin)*p.y+cos(spin)*p.z);
         return vec3(cos(steer)*spun.x+sin(steer)*spun.z,spun.y,-sin(steer)*spun.x+cos(steer)*spun.z);
@@ -83,8 +89,12 @@ function drawPool(scene,capacity,night,assets) {
     `).replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
       if(abs(wheelHub.w)>.5)objectNormal=turnWheel(objectNormal);
     `).replace('#include <begin_vertex>',`#include <begin_vertex>
-      if(abs(wheelHub.w)>.5)transformed=wheelHub.xyz+turnWheel(transformed-wheelHub.xyz);
+      vTyre=abs(wheelHub.w)>.5?1.:0.;
+      if(vTyre>.5)transformed=wheelHub.xyz+turnWheel(transformed-wheelHub.xyz);
     `);
+    shader.fragmentShader='varying float vTyre;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+      '#include <roughnessmap_fragment>\nfloat rubber=vTyre*(1.-smoothstep(.065,.20,max(max(vColor.r,vColor.g),vColor.b)));roughnessFactor=mix(roughnessFactor,.9,rubber);')
+      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-rubber;');
   };
   const white=new THREE.MeshStandardMaterial({color:0xb4bec9,emissive:0xdcecff,emissiveIntensity:night?2.0:.04});
   const red=new THREE.MeshStandardMaterial({color:0x8d180e,emissive:0xe22210,emissiveIntensity:.75});
@@ -128,15 +138,17 @@ function drawPool(scene,capacity,night,assets) {
       const [w,h,l]=asset.size;
       const x=mix(npc.oldX??npc.x,npc.x,blend),z=mix(npc.oldZ??npc.z,npc.z,blend);
       const yaw=wrapAngle((npc.oldYaw??npc.yaw)+wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*blend);
-      root.position.set(x,course.data.getHeight(x,z)+.04,z);
-      const sx=Math.sin(yaw)*1.4,sz=Math.cos(yaw)*1.4;
-      const slope=course.data.getHeight(x+sx,z+sz)-course.data.getHeight(x-sx,z-sz);
-      root.rotation.set(-Math.atan2(slope,2.8),yaw,npc.lean??0,'YXZ');
+      const sin=Math.sin(yaw),cos=Math.cos(yaw),halfBase=asset.kind?l*.32:1.4;
+      const frontY=course.data.getHeight(x+sin*halfBase,z+cos*halfBase);
+      const rearY=course.data.getHeight(x-sin*halfBase,z-cos*halfBase);
+      const halfTrack=w*.36;
+      const crossSlope=course.data.getHeight(x+cos*halfTrack,z-sin*halfTrack)-course.data.getHeight(x-cos*halfTrack,z+sin*halfTrack);
+      root.position.set(x,(frontY+rearY)*.5+.04,z);
+      root.rotation.set(-Math.atan2(frontY-rearY,2*halfBase),yaw,Math.atan2(crossSlope,2*halfTrack)+(npc.lean??0),'YXZ');
       root.updateMatrix();
       shell.setMatrixAt(shell.count,root.matrix);
-      const radius=roadAxles[asset.name]?.[0]??.36;
       const turn=clamp(wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*24/Math.max(2,npc.speed),-.48,.48);
-      shell.geometry.attributes.wheelMotion.setXY(shell.count,((npc.wheelMeters??0)-(1-blend)*(npc.stepMeters??0))/radius,turn);
+      shell.geometry.attributes.wheelMotion.setXY(shell.count,((npc.wheelMeters??0)-(1-blend)*(npc.stepMeters??0)),turn);
       const scale=1-npc.damage*.24;
       shell.setColorAt(shell.count++,npc.police?tint.setRGB(.56,.69,.85):tint.setRGB(scale*(1+.14*npc.tint),scale,scale*(1-.18*npc.tint)));
       if(npc.police){
@@ -678,7 +690,8 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         const gap=along-(npc.bodyLength+(obj.bodyLength??4.7))*.5-1.7-roadWetness*2.1;
         const keep=emergency&&pursuitLevel===6&&obj!==player&&!obj.police?3.05:0;
         const stopping=Math.sqrt(Math.max(0,gap)*(6.1-roadWetness*1.1));
-        const following=Math.max(0,leadSpeed)+(gap-npc.speed*(1.0+roadWetness*.54))*.54;
+        const headway=(npc.kind==='semi'?1.72:npc.kind==='bus'?1.53:1.05)+(npc.desired-.76)*.4+roadWetness*.54;
+        const following=Math.max(0,leadSpeed)+(gap-npc.speed*headway)*.54;
         desired=Math.min(desired,emergency?Math.max(0,leadSpeed)+stopping+keep:clamp(following,0,Math.max(0,leadSpeed)+stopping));
       }
       const vx=ox-fx*npc.speed,vz=oz-fz*npc.speed;
@@ -691,7 +704,10 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       }
     }
     npc.braking=npc.speed>desired+.42;
-    npc.speed=Math.max(0,npc.speed+clamp(desired-npc.speed,-(npc.braking?11.4:3.2)*dt,(emergency?ramming?11.4:8.6:2.2)*dt));
+    const heavy=npc.kind==='semi'||npc.kind==='bus';
+    const accel=emergency?(ramming?11.4:8.6):heavy?1.28:2.2;
+    const braking=heavy?5.8:9.0;
+    npc.speed=Math.max(0,npc.speed+clamp(desired-npc.speed,-braking*(1.-roadWetness*.2)*dt,accel*dt));
     const advance=Math.min(npc.speed*dt,stopAtLight?Math.max(0,lineGap):Infinity,
       busStop?Math.max(0,busStop.at-npc.s):Infinity,waitForExit?junctionGap:Infinity);
     if(stopAtLight&&lineGap<=.042||waitForExit&&junctionGap<=.042){npc.speed=0;npc.braking=true;}

@@ -198,6 +198,8 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
   const layout=cockpitLayout(car);
   const f={...(families[layout]??families.touring)};
   if(['touring','fleet'].includes(layout))f.accent=style.accent;
+  if(car.commercial==='semi'){f.dial='twins';f.shape=[.37,.131];f.face='#211d19';}
+  if(car.commercial==='bus'){f.media=[.326,.137];f.face='#14252a';}
   const frame=new THREE.Group();frame.visible=false;parent.add(frame);
   const metal=new THREE.MeshStandardMaterial({color:f.chrome,metalness:.75,roughness:.31});
   const housing=new THREE.MeshPhysicalMaterial({color:style.base,roughness:.59,clearcoat:.22,clearcoatRoughness:.39});
@@ -207,6 +209,25 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
   const mediaPos=new THREE.Vector3(wheel.x*.032-.028*scale,anchor.y-(layout==='portrait'?.114:layout==='fighter'?.077:.081)*scale,anchor.z+.010);
   const gauges=makeSurface(gw,gh,gaugePos,metal,housing),media=makeSurface(mw,mh,mediaPos,metal,housing);
   frame.add(gauges.panel,media.panel);
+  if(layout==='fleet'){
+    // Extend the cluster down to the original dash pad. The sloping back forms a glare hood.
+    const cowlShape=new THREE.Shape();
+    cowlShape.moveTo(-gw*.66,-gh*1.8);cowlShape.lineTo(-gw*.60,gh*.28);
+    cowlShape.quadraticCurveTo(-gw*.58,gh*.67,-gw*.38,gh*.69);
+    cowlShape.lineTo(gw*.38,gh*.69);cowlShape.quadraticCurveTo(gw*.58,gh*.67,gw*.60,gh*.28);
+    cowlShape.lineTo(gw*.66,-gh*1.8);cowlShape.closePath();
+    const hood=new THREE.Mesh(new THREE.ExtrudeGeometry(cowlShape,{depth:.12*scale,bevelEnabled:true,bevelSize:.010,bevelThickness:.008,bevelSegments:4,curveSegments:18}),housing);
+    hood.position.z=-.16*scale;gauges.panel.add(hood);
+    const consoleMount=new THREE.Mesh(bezel(mw*1.15,mh*2.12,.027,.118,.008),housing);
+    consoleMount.position.set(0,-mh*.51,-.131);media.panel.add(consoleMount);
+    const keys=new THREE.InstancedMesh(bezel(mw*.112,.018,.003,.007,.001),metal,5);
+    const dummy=new THREE.Object3D();
+    for(let i=0;i<5;i++){
+      dummy.position.set((i-2)*mw*.16,-mh*.65,-.008);dummy.updateMatrix();keys.setMatrixAt(i,dummy.matrix);
+      keys.setColorAt(i,new THREE.Color(i===4?0xb34838:0x75818a));
+    }
+    media.panel.add(keys);
+  }
   if(details){
     const fascia=new THREE.Group();
     fascia.position.set(mediaPos.x,mediaPos.y,mediaPos.z+.036);

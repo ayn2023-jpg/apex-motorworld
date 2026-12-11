@@ -1,3 +1,4 @@
+import {finishVehicleMaterial} from './vehicle-surfaces.js';
 import * as THREE from './vendor/three.module.js';
 import { makeMirrors } from './mirrors.js?v=19';
 import { integrateSignals } from './model-surfaces.js';
@@ -362,7 +363,7 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   const cabin=new THREE.Group();
   const style=Object.assign(cabinStyle(formula?{...car,id:'c44'}:car),{formula});
   const scale=donor?new THREE.Vector3(1.07,1.05,1.09):new THREE.Vector3(1,1,1);
-  const driver=new THREE.Vector3(wheelPoint.x,Math.min(interiorSize.height-.13,wheelPoint.y+(formula?.29:.34)),wheelPoint.z-(formula?.51:.60));
+  const driver=new THREE.Vector3(wheelPoint.x,Math.min(interiorSize.height-.13,wheelPoint.y+(formula?.265:.34)),wheelPoint.z-.60);
   const mirrors=cockpit&&!formula?makeMirrors(body,interior,driver,interiorSize,scale):null;
   const hood=new THREE.Vector3(0,Math.max(.67,interiorSize.height*.61),size.length*.355);
   const wipers=cockpit&&!formula?windshield(interior,driver,interiorSize.height,interiorSize):null;
@@ -376,7 +377,10 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
       const mats=[].concat(o.material);
       for(const m of mats){
         if(!m) continue;
-        if(/glass|windshield/i.test(m.name)&&m.color&&!glass.some(g=>g[0]===m)) {glass.push([m,m.opacity,m.color.clone()]);o.castShadow=false;}
+        if(finishVehicleMaterial(m)){
+          o.castShadow=false;
+          if(!glass.some(g=>g[0]===m))glass.push([m,m.opacity,m.color.clone()]);
+        }
         if(/^LED_Red|^Lamp_Red/i.test(m.name)) brakeLights.push([m,m.emissiveIntensity]);
         if(/^LED$|^Projector/i.test(m.name)) headlights.push([m,m.emissiveIntensity]);
         if(/^Wiper$/i.test(m.name)&&wipers) o.visible=false;
@@ -421,14 +425,14 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
     if(!used)hidden.dispose();
     if(!formula)removeLegacyCowl(interior,wheelPoint,nearestBezel);
     const anchor=wheelPoint.clone();
-    if(formula){anchor.y+=.107;anchor.z-=.049;}
+    if(formula)anchor.set(0,.009,-.043);
     else {
       anchor.x-=style.premium?.13:.15;anchor.y+=style.premium?.185:.174;
       anchor.z=Math.min(anchor.z+.169,nearestBezel-.031);
     }
     const layout=cockpitLayout(car);
-    consoleDisplay=formula||layout==='glass'?createPanoramicDash(mount,anchor,style,car,{
-      formula,width:formula?.244:style.premium?.88:clamp(interiorSize.width*.46,.86,1.02),
+    consoleDisplay=formula||layout==='glass'?createPanoramicDash(formula?detailedWheel:mount,anchor,style,car,{
+      formula,width:formula?.176:style.premium?.88:clamp(interiorSize.width*.46,.86,1.02),
     }):createSeparateDash(mount,wheelPoint,anchor,style,car);
     consoleSurfaces.push(consoleDisplay.surface);
     if(wipers)mount.add(wipers.group);
@@ -463,9 +467,9 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
       for(const [m,opacity] of glass) m.opacity=camera===1?Math.min(opacity,.23):opacity;
     }
     wheelRig.update(camera,state,options.groundHeight);
-    for(const {spin,front} of wheels) {
+    for(const {spin,front,clearance} of wheels) {
       const driven=car.type.endsWith('AWD')||front===car.type.endsWith('FWD');
-      spin.rotation.x+=(state.v+(driven?(state.burnout||0)*21:0))/car.radius*dt;
+      spin.rotation.x+=(state.v+(driven?(state.burnout||0)*21:0))/Math.max(.15,clearance||car.radius)*dt;
     }
     if(detailedWheel){
       steeringAngle=smoothSteeringWheel(steeringAngle,-state.steer*3.2,dt);
