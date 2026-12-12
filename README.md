@@ -10,17 +10,17 @@ A desktop and browser driving, flight, and boating simulator by **Narayan Yadav 
 
 | Platform | Download | How to open |
 |---|---|---|
-| Windows x64 | [Setup.exe](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Windows-x64-Setup.exe) | Run the installer and launch Apex Motorworld from Start. |
-| Mac with Apple silicon | [.app ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-macOS-arm64.zip) | Unzip, then move Apex Motorworld.app to Applications. |
-| Intel Mac | [.app ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-macOS-x64.zip) | Unzip, then move Apex Motorworld.app to Applications. |
-| Linux x64, Debian and Ubuntu | [.deb installer](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Linux-x64.deb) | Open with your package installer or run `sudo apt install ./Apex-Motorworld-Linux-x64.deb` in the download folder. |
-| Linux x64, portable | [AppImage](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Linux-x64.AppImage) | Mark it executable in file properties and open it, or run `chmod +x Apex-Motorworld-Linux-x64.AppImage` followed by `./Apex-Motorworld-Linux-x64.AppImage`. |
+| Windows x64 | [Setup.exe](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/ApexMotorworld-Setup.exe) | Run the installer and launch Apex Motorworld from Start. |
+| Mac with Apple silicon | [.app ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/v1.4.2/Apex-Motorworld-macOS-arm64.zip) | Unzip, then move Apex Motorworld.app to Applications. |
+| Intel Mac | [.app ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/v1.4.2/Apex-Motorworld-macOS-x64.zip) | Unzip, then move Apex Motorworld.app to Applications. |
+| Linux x64, Debian and Ubuntu | [.deb installer](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/v1.4.2/Apex-Motorworld-Linux-x64.deb) | Open with your package installer or run `sudo apt install ./Apex-Motorworld-Linux-x64.deb` in the download folder. |
+| Linux x64, portable | [AppImage](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/v1.4.2/Apex-Motorworld-Linux-x64.AppImage) | Mark it executable in file properties and open it, or run `chmod +x Apex-Motorworld-Linux-x64.AppImage` followed by `./Apex-Motorworld-Linux-x64.AppImage`. |
 
 The downloads and browser game are public and require no GitHub account. The desktop builds bundle the game files, require WebGL 2, and can play offline. They use their own local profile for settings, imported tracks, and mods. Windows and macOS may show a publisher warning because the builds lack a trusted publisher signature.
 
 Use the [browser version](https://ayn2023-jpg.github.io/apex-motorworld/) if your platform has no installer or you prefer to play without installing anything. Each desktop release includes SHA-256 checksums. For a launch problem, [open a GitHub issue](https://github.com/ayn2023-jpg/apex-motorworld/issues) with your operating system, CPU architecture, and the exact error.
 
-The Windows app has a dedicated launcher with searchable Garage, separate Display, Driving, Audio and Content settings, and staged loading with a lower-graphics retry. All editions offer frame rate targets, adaptive resolution, and standard controller support. [Platform compatibility and Xbox browser play](docs/platforms.md)
+The browser game and Windows app share one launcher with searchable Garage, separate Display, Driving, Audio and Content settings, and staged loading with a lower-graphics retry. All editions offer frame rate targets, adaptive resolution, and standard controller support. [Platform compatibility and Xbox browser play](docs/platforms.md)
 
 ## Live USA world
 
@@ -30,7 +30,7 @@ Press **M** to open the live atlas. Drag to pan, scroll to zoom, then click a po
 
 **F10**, **Settings → Display → 10x Photoreal**, or the **/gfx 10x** command toggles the optional cinematic renderer. It adds half-resolution clouds and reflections, exposure adaptation, car-paint reflections and wet-road shading. Performance depends on GPU, drivers, connectivity and scene density.
 
-Every branch push builds a Windows x64 installer. The commit-specific Windows prerelease includes **ApexMotorworld-Setup.exe** and a SHA-256 checksum. Versioned releases continue to include Windows, macOS and Linux. [GitHub Releases](https://github.com/ayn2023-jpg/apex-motorworld/releases)
+Updates to main publish the browser game and a Windows x64 installer from the same game files. Reopen or refresh the site to play an update. Windows downloads include **ApexMotorworld-Setup.exe** and a SHA-256 checksum. Mac and Linux downloads above are from v1.4.2. [GitHub Releases](https://github.com/ayn2023-jpg/apex-motorworld/releases)
 
 ## Map atlas
 
@@ -60,7 +60,7 @@ Use **Fork** on GitHub, clone your fork, and create a branch. With Node.js 22 or
 
 - `dist/` contains the playable web build and bundled runtime assets.
 - `desktop/main.cjs` runs the game in Electron, and `desktop/build.json` configures the installer and app bundles.
-- GitHub Pages publishes `dist/` from `main`. The desktop workflow builds and publishes downloads when a version tag is pushed.
+- GitHub Pages publishes `dist/` from `main`. Windows builds from the same commit. The multi-platform workflow can be run manually on a version tag.
 - The in-game **Full-quality vehicle pack** option can load higher-detail models from your local asset folder.
 
 ## License and ownership

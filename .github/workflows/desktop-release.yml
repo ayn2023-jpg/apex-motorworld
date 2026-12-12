@@ -1,7 +1,6 @@
 name: Build desktop release
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -38,6 +37,7 @@ jobs:
       - name: Check release version
         shell: bash
         run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: node tools/stamp-build.mjs
       - name: Package Electron app
         shell: bash
         run: |
@@ -121,4 +121,4 @@ jobs:
               --notes "Live USA now renders eight architectural styles from streamed footprints and building attributes. Nearby facades gain three-dimensional sills, fins, floor bands and balconies. Eligible roofs gain ridges or setbacks. Windows and Mac builds have no trusted publisher signature."
           fi
           gh release upload "$GITHUB_REF_NAME" ./* --clobber
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest=false

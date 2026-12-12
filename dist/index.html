@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html class="game-launcher" lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -9,9 +9,21 @@
   <link rel="icon" href="assets/mark.png">
   <link rel="preload" href="assets/manhattan/map.webp" as="image">
   <link rel="stylesheet" href="style.css?v=32">
-  <script type="module" src="app.js?v=40"></script>
+  <link rel="stylesheet" href="launcher.css">
+  <script defer src="launcher.js"></script>
+  <script type="module" src="app.js?v=41"></script>
 </head>
 <body>
+<div id="desktop-splash" class="desktop-splash">
+  <div class="desktop-splash-content">
+    <i class="brandmark" aria-hidden="true"></i>
+    <h1>Apex<br>Motorworld</h1>
+    <div class="desktop-boot-indicator" aria-hidden="true"></div>
+    <p id="desktop-boot-status" role="status">Opening the launcher…</p>
+    <button id="desktop-boot-retry" class="desktop-secondary" type="button" hidden>Reload launcher</button>
+  </div>
+</div>
+
   <div id="menu">
     <header class="topbar">
       <button class="brand" id="home" aria-label="Apex Motorworld home"><i class="brandmark"></i><span>APEX<small>MOTORWORLD</small></span></button>
@@ -20,7 +32,7 @@
         <button class="nav-tab" data-tab="garage">Garage</button>
         <button class="nav-tab" data-tab="settings">Settings</button>
       </nav>
-      <div class="system"><span class="system-label"><i></i> DESKTOP EDITION</span><button id="fullscreen" class="icon-button" aria-label="Toggle fullscreen" title="Toggle fullscreen"><span class="expand"></span></button></div>
+      <div class="system"><span class="system-label"><i></i> APEX MOTORWORLD</span><button id="fullscreen" class="icon-button" aria-label="Toggle fullscreen" title="Toggle fullscreen"><span class="expand"></span></button></div>
     </header>
     <main>
       <section id="drive" class="menu-page">
@@ -111,7 +123,7 @@
           </section>
         </div>
         <button class="secondary" data-open="controls"><span class="keyboard-icon"></span> View controls</button>
-        <a class="credits-link" href="https://github.com/ayn2023-jpg/apex-motorworld/releases/latest" target="_blank" rel="noopener noreferrer">Desktop downloads</a> <a class="credits-link" href="assets/credits.txt" target="_blank" rel="noopener noreferrer">Asset credits</a>
+        <a class="credits-link" href="https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/ApexMotorworld-Setup.exe" target="_blank" rel="noopener noreferrer">Download Windows installer</a> <a class="credits-link" href="assets/credits.txt" target="_blank" rel="noopener noreferrer">Asset credits</a>
       </section>
     </main>
   </div>

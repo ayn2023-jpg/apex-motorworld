@@ -80,9 +80,7 @@ async function estimateDisplayCadence() {
 }
 estimateDisplayCadence();
 function reportSessionLoad(stage) {
-  if (document.documentElement.classList.contains('windows-shell')) {
-    document.dispatchEvent(new CustomEvent('apex-session-load', {detail: stage}));
-  }
+  document.dispatchEvent(new CustomEvent('apex-session-load', {detail: stage}));
 }
 
 function toast(message) {
@@ -91,7 +89,10 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>$('toast').hidden=true,4300);
 }
+let libraryTracks=[];
 function showMusic(tracks){
+  libraryTracks=tracks;
+  session?.music.setTracks(tracks);
   infotainment.library(tracks);
   $('music-library-status').textContent=tracks.length?`${tracks.length} local ${tracks.length===1?'track':'tracks'} · O to play`:'No local tracks loaded';
   $('clear-music').disabled=!tracks.length;
@@ -102,10 +103,10 @@ function showMusic(tracks){
 readMusic().then(showMusic).catch(()=>{});
 $('music-picker').onchange=$('drive-music-picker').onchange=async event=>{
   if(!event.target.files.length)return;
-  try{const tracks=await addMusic(event.target.files);showMusic(tracks);session?.music.setTracks(tracks);}catch(error){toast(error.message);}
+  try{const tracks=await addMusic(event.target.files);showMusic(tracks);}catch(error){toast(error.message);}
   event.target.value='';
 };
-$('clear-music').onclick=async()=>{try{await clearMusic();showMusic([]);session?.music.setTracks([]);}catch(error){toast(error.message);}};
+$('clear-music').onclick=async()=>{try{await clearMusic();showMusic([]);}catch(error){toast(error.message);}};
 
 const activeJapan=()=>japanRegions.find(region=>region.id===preferences.japanRegion)??japanRegions[0];
 const regionStarts={
@@ -305,7 +306,7 @@ async function go(next) {
   showroom?.setActive(false);
   if (next==='garage') {
     try {
-      const {makeShowroom}=await import('./sim.js');
+      const {makeShowroom}=await import('./sim.js?v=41');
       if (tab!=='garage'||!$('game').hidden) return;
       showroom??=makeShowroom($('showroom'),currentCar());
       showroom.setActive(true);
@@ -681,9 +682,7 @@ async function start() {
     audio=makeAudio(Number(preferences.volume)/100,audioMix(preferences));
     audio.setShuffle(preferences.shuffle==='on');
     audio.wake();
-    const [{makeSession},music]=await Promise.all([import('./sim.js?v=40'),readMusic().catch(()=>[]),nextFrame().then(nextFrame)]);
-    audio.setTracks(music);
-    infotainment.library(music);
+    const [{makeSession}]=await Promise.all([import('./sim.js?v=41'),nextFrame().then(nextFrame)]);
     if (id!==loadId){audio.dispose();return;}
     reportSessionLoad('world');
     let course;
@@ -695,52 +694,48 @@ async function start() {
     } else course=courses.get(chosen.id);
     if(id!==loadId){audio.dispose();return;}
     reportSessionLoad('vehicle');
-    try {
-      prepareMinimap(course);
-      const created=await makeSession({
-        host:$('world'),course,car,audio,options:{...preferences,refreshHint},updateHud,readNavigation:()=>directions,
-        reportLoad:stage=>{if(id===loadId)reportSessionLoad(stage);},
-        requestPause:()=>{if (!dialog.open&&!mapDialog.open&&session) setPause($('paused').hidden);},
-        requestMap:openMap,requestConsole:()=>infotainment.toggle(),consoleControl(action){
-          if(action==='open')infotainment.toggle(true);
-          else if(action==='map')openMap();
-          else if(action==='play')audio.toggleMusic();
-          else if(action==='next'||action==='prev')audio.skipTrack(action==='next'?1:-1);
-          else if(action==='shuffle'){preferences.shuffle=audio.shuffle?'off':'on';audio.setShuffle(preferences.shuffle==='on');persist();}
-          else infotainment.choose(action);
-        },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||$('live-atlas').open||$('gfx-command').open||mapDialog.open||boatDialog.open||$('controller-options')?.open,
-        requestBoatGarage(dock){
-          if(!session||boatDialog.open)return;
-          selectedDock=dock;$("boat-garage-title").textContent=dock.name;
-          $("boat-model").value=localStorage.getItem("apex-boat")??boats[0].id;
-          describeBoat(true);$("boat-paint").value=localStorage.getItem("apex-boat-paint")??$("boat-paint").value;
-          session.setPause(true);boatDialog.showModal();
-        },
-        requestGarage(garage){
-          garageReturn={...garage,track:chosen.id};
-          leaveGame();
-          go('garage');
-          toast('Change your car or tune, then select Drive to leave this garage.');
-        },
-        bestLap(time) {
-          if (!Number.isFinite(bests[bestKey])||time<bests[bestKey]) {
-            bests[bestKey]=time;
-            save('apex-weather-bests',bests);
-            $('best-time').textContent=`Best ${formatTime(time)}`;
-          }
-        },
-        lost() {
-          leaveGame();
-          toast('The graphics context closed. Try Balanced quality and start a new session.');
-        },
-      });
-      if(id!==loadId){created.dispose();return;}
-      session=created;
-      session.selectAircraft($('aircraft-choice').value);
-    } catch (error) {
-      audio.dispose();
-      throw error;
-    }
+    prepareMinimap(course);
+    const created=await makeSession({
+      host:$('world'),course,car,audio,options:{...preferences,refreshHint},updateHud,readNavigation:()=>directions,
+      reportLoad:stage=>{if(id===loadId)reportSessionLoad(stage);},
+      requestPause:()=>{if (!dialog.open&&!mapDialog.open&&session) setPause($('paused').hidden);},
+      requestMap:openMap,requestConsole:()=>infotainment.toggle(),consoleControl(action){
+        if(action==='open')infotainment.toggle(true);
+        else if(action==='map')openMap();
+        else if(action==='play')audio.toggleMusic();
+        else if(action==='next'||action==='prev')audio.skipTrack(action==='next'?1:-1);
+        else if(action==='shuffle'){preferences.shuffle=audio.shuffle?'off':'on';audio.setShuffle(preferences.shuffle==='on');persist();}
+        else infotainment.choose(action);
+      },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||$('live-atlas').open||$('gfx-command').open||mapDialog.open||boatDialog.open||$('controller-options')?.open,
+      requestBoatGarage(dock){
+        if(!session||boatDialog.open)return;
+        selectedDock=dock;$("boat-garage-title").textContent=dock.name;
+        $("boat-model").value=localStorage.getItem("apex-boat")??boats[0].id;
+        describeBoat(true);$("boat-paint").value=localStorage.getItem("apex-boat-paint")??$("boat-paint").value;
+        session.setPause(true);boatDialog.showModal();
+      },
+      requestGarage(garage){
+        garageReturn={...garage,track:chosen.id};
+        leaveGame();
+        go('garage');
+        toast('Change your car or tune, then select Drive to leave this garage.');
+      },
+      bestLap(time) {
+        if (!Number.isFinite(bests[bestKey])||time<bests[bestKey]) {
+          bests[bestKey]=time;
+          save('apex-weather-bests',bests);
+          $('best-time').textContent=`Best ${formatTime(time)}`;
+        }
+      },
+      lost() {
+        leaveGame();
+        toast('The graphics context closed. Try Balanced quality and start a new session.');
+      },
+    });
+    if(id!==loadId){created.dispose();return;}
+    session=created;
+    audio.setTracks(libraryTracks);
+    session.selectAircraft($('aircraft-choice').value);
     $('loading').hidden=true;
     $('hud').hidden=false;
     $('world').querySelector('canvas').focus();
@@ -752,6 +747,9 @@ async function start() {
     $('loading-note').textContent='Use a desktop browser with WebGL 2 and hardware acceleration. Try Balanced quality if your graphics device is under load.';
     document.querySelector('.loading-line').classList.add('failed');
     reportSessionLoad('failed');
+    if (/asset returned|map data|elevation or road tiles|failed to fetch|networkerror|loading chunk/i.test(error?.message ?? '')) {
+      $('loading-note').textContent='The map or game files could not finish loading. Check your connection, then try again or choose another map.';
+    }
   }
 }
 

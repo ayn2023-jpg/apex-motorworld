@@ -11,7 +11,6 @@
   },
   "files": [
     "desktop/main.cjs",
-    "desktop/ui/**",
     "package.json",
     "LICENSE",
     "NOTICE"

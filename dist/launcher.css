@@ -1,4 +1,4 @@
-.windows-shell {
+.game-launcher {
   --desktop-bg: #111821;
   --desktop-panel: #18232f;
   --desktop-line: #314051;
@@ -9,8 +9,8 @@
   --desktop-space: clamp(14px, 2vw, 29px);
 }
 
-.windows-shell body { overflow: hidden; background: var(--desktop-bg); }
-.windows-shell #menu {
+.game-launcher body { overflow: hidden; background: var(--desktop-bg); }
+.game-launcher #menu {
   display: grid;
   grid-template: 54px minmax(0, 1fr) / clamp(132px, 13vw, 190px) minmax(0, 1fr);
   height: 100dvh;
@@ -90,7 +90,7 @@
 .desktop-header .system { position: static; }
 .desktop-header .system-label { color: var(--desktop-muted); }
 .desktop-header .system-label i { display: none; }
-.windows-shell #menu > main {
+.game-launcher #menu > main {
   grid-area: 2 / 2;
   min-width: 0;
   overflow: auto;
@@ -105,7 +105,7 @@
   border-radius: 5px;
   font-weight: 600;
 }
-.windows-shell #menu .primary.start {
+.game-launcher #menu .primary.start {
   justify-content: center;
   min-height: 45px;
   background: var(--desktop-accent);
@@ -114,7 +114,7 @@
   border-radius: 5px;
   font-style: normal;
 }
-.windows-shell #menu .primary.start .play-icon { border-left-color: currentColor; }
+.game-launcher #menu .primary.start .play-icon { border-left-color: currentColor; }
 .desktop-kicker {
   color: var(--desktop-accent);
   font-size: .78rem;
@@ -123,13 +123,13 @@
   letter-spacing: .13em;
 }
 
-.windows-shell #drive {
+.game-launcher #drive {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(222px, .41fr);
   gap: 16px;
   padding: var(--desktop-space);
 }
-.windows-shell .city-hero {
+.game-launcher .city-hero {
   align-items: end;
   height: auto;
   min-height: clamp(300px, 46vh, 480px);
@@ -138,14 +138,14 @@
   border-radius: var(--desktop-radius);
   border: 1px solid var(--desktop-line);
 }
-.windows-shell .city-hero[data-map-type="map"] { background-position: right center; }
-.windows-shell .city-hero:before {
+.game-launcher .city-hero[data-map-type="map"] { background-position: right center; }
+.game-launcher .city-hero:before {
   background: linear-gradient(95deg, #102032da, #0d182352 68%, #0d182314),
     linear-gradient(0deg, #101923 1%, #10192386 37%, transparent 86%);
 }
-.windows-shell .hero .eyebrow { color: var(--desktop-accent); font-size: .76rem; }
-.windows-shell .hero .eyebrow i { background: var(--desktop-accent); }
-.windows-shell .city-hero h1 {
+.game-launcher .hero .eyebrow { color: var(--desktop-accent); font-size: .76rem; }
+.game-launcher .hero .eyebrow i { background: var(--desktop-accent); }
+.game-launcher .city-hero h1 {
   margin: 8px 0 13px;
   font-size: clamp(2.8rem, 6.6vw, 6.7rem);
   font-style: normal;
@@ -153,11 +153,11 @@
   letter-spacing: -.025em;
   line-height: .91;
 }
-.windows-shell .city-hero h1 span { color: var(--desktop-text); }
-.windows-shell .hero .intro { max-width: 410px; color: #dde6ed; font-size: 1.06rem; }
-.windows-shell .hero-actions { margin-top: 16px; }
-.windows-shell .hero-actions .secondary { min-height: 38px; padding: 6px 12px; }
-.windows-shell .city-coordinate { display: none; }
+.game-launcher .city-hero h1 span { color: var(--desktop-text); }
+.game-launcher .hero .intro { max-width: 410px; color: #dde6ed; font-size: 1.06rem; }
+.game-launcher .hero-actions { margin-top: 16px; }
+.game-launcher .hero-actions .secondary { min-height: 38px; padding: 6px 12px; }
+.game-launcher .city-coordinate { display: none; }
 
 .desktop-session {
   display: flex;
@@ -200,23 +200,23 @@
 .desktop-conditions dd { margin: 3px 0 0; font-size: .94rem; font-weight: 600; }
 .desktop-session .start { margin-top: auto; }
 
-.windows-shell .circuits { grid-column: 1 / -1; padding: 0; }
-.windows-shell .circuits .section-bar { margin: 3px 0 10px; }
-.windows-shell .circuits h2 { font: 600 1.28rem Barlow, sans-serif; }
-.windows-shell .track-list {
+.game-launcher .circuits { grid-column: 1 / -1; padding: 0; }
+.game-launcher .circuits .section-bar { margin: 3px 0 10px; }
+.game-launcher .circuits h2 { font: 600 1.28rem Barlow, sans-serif; }
+.game-launcher .track-list {
   grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 9px;
 }
-.windows-shell .track-card {
+.game-launcher .track-card {
   min-height: 117px;
   padding: 10px 8px;
   border-radius: 6px;
   border-color: var(--desktop-line);
 }
-.windows-shell .track-card.selected { border-color: var(--desktop-accent); }
-.windows-shell .track-card strong { font-size: 1.35rem; }
-.windows-shell .track-card em { display: none; }
-.windows-shell .track-card small { color: #e5edf5; }
+.game-launcher .track-card.selected { border-color: var(--desktop-accent); }
+.game-launcher .track-card strong { font-size: 1.35rem; }
+.game-launcher .track-card em { display: none; }
+.game-launcher .track-card small { color: #e5edf5; }
 .desktop-shortcuts {
   grid-column: 1 / -1;
   display: flex;
@@ -231,13 +231,13 @@
 }
 .desktop-shortcuts kbd { margin-right: 4px; color: var(--desktop-text); }
 
-.windows-shell .interior {
+.game-launcher .interior {
   padding: var(--desktop-space);
   min-height: 100%;
   background: radial-gradient(ellipse at top left, #192838, var(--desktop-bg) 56%);
 }
-.windows-shell .interior-heading h1 { font-size: clamp(2.65rem, 5vw, 4.65rem); font-style: normal; }
-.windows-shell .interior-heading .eyebrow { display: none; }
+.game-launcher .interior-heading h1 { font-size: clamp(2.65rem, 5vw, 4.65rem); font-style: normal; }
+.game-launcher .interior-heading .eyebrow { display: none; }
 .desktop-garage-workspace {
   display: grid;
   align-items: start;
@@ -257,19 +257,19 @@
   border-radius: 4px;
 }
 .desktop-inventory p { padding: 8px 0; color: var(--desktop-muted); }
-.windows-shell .desktop-inventory .car-list { grid-template-columns: 1fr; max-height: 61vh; overflow: auto; gap: 5px; }
-.windows-shell .desktop-inventory .car-card { min-height: 49px; padding: 7px; border-radius: 4px; flex-wrap: wrap; }
-.windows-shell .desktop-inventory .car-card strong { font-size: 1.08rem; }
-.windows-shell .desktop-inventory .car-card img { width: 42px; }
-.windows-shell .garage-layout { min-width: 0; grid-template-columns: minmax(0, 1.4fr) minmax(215px, 1fr); border-radius: 7px; overflow: clip; }
-.windows-shell .garage-layout #showroom { top: 0; min-height: 330px; }
-.windows-shell .garage-info { min-width: 0; }
-.windows-shell .desktop-settings { grid-template-columns: minmax(0, 780px); gap: 12px; }
+.game-launcher .desktop-inventory .car-list { grid-template-columns: 1fr; max-height: 61vh; overflow: auto; gap: 5px; }
+.game-launcher .desktop-inventory .car-card { min-height: 49px; padding: 7px; border-radius: 4px; flex-wrap: wrap; }
+.game-launcher .desktop-inventory .car-card strong { font-size: 1.08rem; }
+.game-launcher .desktop-inventory .car-card img { width: 42px; }
+.game-launcher .garage-layout { min-width: 0; grid-template-columns: minmax(0, 1.4fr) minmax(215px, 1fr); border-radius: 7px; overflow: clip; }
+.game-launcher .garage-layout #showroom { top: 0; min-height: 330px; }
+.game-launcher .garage-info { min-width: 0; }
+.game-launcher .desktop-settings { grid-template-columns: minmax(0, 780px); gap: 12px; }
 .desktop-settings-categories { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; }
 .desktop-settings-categories [aria-pressed="true"] { background: #25423c; border-color: var(--desktop-accent); }
-.windows-shell .desktop-settings .setting-panel label { gap: 12px; }
-.windows-shell .desktop-settings .setting-panel select { flex-shrink: 0; max-width: 48%; }
-.windows-shell .setting-panel { min-width: 0; background: var(--desktop-panel); border-color: var(--desktop-line); border-radius: 7px; }
+.game-launcher .desktop-settings .setting-panel label { gap: 12px; }
+.game-launcher .desktop-settings .setting-panel select { flex-shrink: 0; max-width: 48%; }
+.game-launcher .setting-panel { min-width: 0; background: var(--desktop-panel); border-color: var(--desktop-line); border-radius: 7px; }
 .desktop-audio details { margin: 9px 0; }
 
 .desktop-splash {
@@ -280,7 +280,7 @@
   align-items: center;
   grid-template-columns: minmax(320px, .76fr) minmax(0, 1fr);
   background: linear-gradient(90deg, #101720 4%, #101720ef 30%, #10172012 74%),
-    linear-gradient(0deg, #0b111bec, transparent 42%), #101720 url(/assets/hero.jpg) 65% 52% / cover;
+    linear-gradient(0deg, #0b111bec, transparent 42%), #101720 url(assets/hero.jpg) 65% 52% / cover;
 }
 .desktop-splash-content {
   display: grid;
@@ -306,7 +306,7 @@
 @keyframes desktop-boot { to { background-position: 100% 0, 0 0; } }
 .desktop-boot-failed .desktop-boot-indicator { display: none; }
 
-.windows-shell #loading {
+.game-launcher #loading {
   grid-template-columns: minmax(350px, .77fr) minmax(0, 1fr);
   gap: 0;
   place-items: stretch;
@@ -324,7 +324,7 @@
   background: linear-gradient(90deg, #101923 6%, #101923d9 39%, #10192316 91%),
     linear-gradient(0deg, #101923e0, transparent 58%);
 }
-.windows-shell #loading .overlay-card {
+.game-launcher #loading .overlay-card {
   z-index: 1;
   grid-area: 1 / 1;
   align-self: center;
@@ -340,15 +340,15 @@
 }
 .desktop-load-identity { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; }
 #desktop-load-vehicle { color: var(--desktop-muted); font-size: .87rem; }
-.windows-shell #loading h2 {
+.game-launcher #loading h2 {
   color: var(--desktop-text);
   font-size: clamp(2.5rem, 5.1vw, 4.55rem);
   line-height: .91;
   text-transform: uppercase;
   font-style: normal;
 }
-.windows-shell #loading-note { color: #c4d1df; font-size: 1rem; }
-.windows-shell #loading .loading-line { display: none; }
+.game-launcher #loading-note { color: #c4d1df; font-size: 1rem; }
+.game-launcher #loading .loading-line { display: none; }
 .desktop-load-stages { display: grid; gap: 4px; list-style-type: none; padding: 0; margin: 5px 0; }
 .desktop-load-stages li { display: flex; align-items: center; gap: 9px; padding: 6px; color: var(--desktop-muted); font-size: .94rem; }
 .desktop-load-stages li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1px solid #8195a8; }
@@ -363,23 +363,38 @@
 }
 .desktop-load-stages [data-state="failed"] { color: #ffb6aa; }
 .desktop-load-stages [data-state="failed"]::before { border-color: #ff9b8a; background: #ff9b8a; }
-.windows-shell #cancel-load { justify-self: start; min-height: 36px; padding: 7px 12px; }
+.game-launcher #cancel-load { justify-self: start; min-height: 36px; padding: 7px 12px; }
 .desktop-load-retry { justify-self: start; }
 
 @media (max-width: 1080px) {
-  .windows-shell .garage-layout { grid-template-columns: minmax(0, 1fr); }
-  .windows-shell .garage-layout #showroom { position: relative; }
+  .game-launcher .garage-layout { grid-template-columns: minmax(0, 1fr); }
+  .game-launcher .garage-layout #showroom { position: relative; }
 }
 @media (max-width: 900px) {
-  .windows-shell .desktop-settings { grid-template-columns: minmax(0, 1fr); }
-  .windows-shell .city-hero { min-height: 285px; }
-  .windows-shell #loading { grid-template-columns: minmax(330px, 1fr) minmax(0, .7fr); }
+  .game-launcher .desktop-settings { grid-template-columns: minmax(0, 1fr); }
+  .game-launcher .city-hero { min-height: 285px; }
+  .game-launcher #loading { grid-template-columns: minmax(330px, 1fr) minmax(0, .7fr); }
 }
 @media (max-height: 640px) {
-  .windows-shell #loading .overlay-card { margin-top: 9px; margin-bottom: 9px; gap: 7px; }
+  .game-launcher #loading .overlay-card { margin-top: 9px; margin-bottom: 9px; gap: 7px; }
   .desktop-load-stages li { padding: 3px 6px; }
-  .windows-shell #loading h2 { font-size: clamp(2.2rem, 5vw, 3.7rem); }
+  .game-launcher #loading h2 { font-size: clamp(2.2rem, 5vw, 3.7rem); }
 }
 @media (prefers-reduced-motion: reduce) {
   .desktop-boot-indicator { animation: none; background-position: center; }
+}
+
+@media (max-width: 720px) {
+  .game-launcher #menu { grid-template: auto minmax(0,1fr) / minmax(0,1fr); }
+  .desktop-sidebar { grid-area: 1 / 1; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 7px; padding: 7px 10px; }
+  .desktop-sidebar nav { display: flex; gap: 3px; }
+  .desktop-sidebar .nav-tab { min-height: 36px; }
+  .desktop-sidebar-footer { margin: 0 0 0 auto; }
+  .desktop-sidebar-footer span, .desktop-header #desktop-page-title, .desktop-header .system-label { display: none; }
+  .desktop-header { grid-area: 1 / 1; justify-self: end; align-self: start; padding: 5px; border: 0; background: transparent; }
+  .desktop-sidebar { padding-right: 49px; }
+  .game-launcher #menu > main { grid-area: 2 / 1; }
+  .game-launcher #drive, .desktop-garage-workspace { grid-template-columns: minmax(0,1fr); }
+  .game-launcher .city-hero { min-height: 180px; }
+  .game-launcher #loading, .desktop-splash { grid-template-columns: minmax(0,1fr); }
 }

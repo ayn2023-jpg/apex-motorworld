@@ -4,17 +4,17 @@ const byId = id => document.getElementById(id);
 const selectedText = id => byId(id).selectedOptions[0]?.textContent ?? '';
 const selectedTab = tab => document.querySelector(`[data-tab="${tab}"]`);
 const maps = {
-  manhattan: '/assets/manhattan/map.webp',
-  sapporo: '/assets/sapporo/map.png',
-  mutsu: '/assets/mutsu/map.png',
-  ajigasawa: '/assets/ajigasawa/map.png',
-  morioka: '/assets/morioka/map.png',
-  miyako: '/assets/miyako/map.png',
-  muroran: '/assets/muroran/map.png',
-  sarabetsu: '/assets/sarabetsu/map.png',
-  alpine: '/assets/alpine.jpg',
-  canyon: '/assets/canyon.jpg',
-  coast: '/assets/coast.jpg',
+  manhattan: 'assets/manhattan/map.webp',
+  sapporo: 'assets/sapporo/map.png',
+  mutsu: 'assets/mutsu/map.png',
+  ajigasawa: 'assets/ajigasawa/map.png',
+  morioka: 'assets/morioka/map.png',
+  miyako: 'assets/miyako/map.png',
+  muroran: 'assets/muroran/map.png',
+  sarabetsu: 'assets/sarabetsu/map.png',
+  alpine: 'assets/alpine.jpg',
+  canyon: 'assets/canyon.jpg',
+  coast: 'assets/coast.jpg',
 };
 
 function panel(tag, className, content) {
@@ -30,7 +30,7 @@ function buildNavigation() {
   existing.className = 'desktop-sidebar';
   existing.querySelector('nav').setAttribute('aria-label', 'Launcher');
   const footer = panel('div', 'desktop-sidebar-footer', `
-    <span class="desktop-local">Offline play</span>
+    <span class="desktop-local">Local profile</span>
     <span class="desktop-controller">Controller connected</span>
   `);
   const controls = byId('drive').querySelector('[data-open="controls"]');
@@ -41,7 +41,7 @@ function buildNavigation() {
 
   const header = panel('div', 'desktop-header', '<span id="desktop-page-title"></span>');
   header.append(existing.querySelector('.system'));
-  header.querySelector('.system-label').textContent = 'Windows edition';
+  header.querySelector('.system-label').textContent = location.protocol === 'apex:' ? 'Windows edition' : 'Browser edition';
   const main = menu.querySelector('main');
   main.before(header);
   const sync = () => {
@@ -134,7 +134,7 @@ function buildDrive() {
   function syncSession() {
     const track = drive.querySelector('[data-track].selected')?.dataset.track;
     const selectedMap = track === 'japan' ? byId('japanRegion').value : track === 'usa' ? 'manhattan' : track;
-    const image = maps[selectedMap] ?? maps.manhattan;
+    const image = new URL(maps[selectedMap] ?? maps.manhattan, document.baseURI).href;
     hero.dataset.mapType = track === 'usa' || track === 'manhattan' || track === 'japan' ? 'map' : 'circuit';
     hero.style.setProperty('--desktop-location', `url("${image}")`);
     art.style.backgroundImage = `url("${image}")`;
@@ -230,7 +230,7 @@ function buildSettings() {
 
 document.addEventListener('DOMContentLoaded', () => {
   try {
-    if (!selectedTab('drive').onclick) throw new Error('Game menu did not initialize.');
+    if (!byId('drive').querySelector('.start').onclick) throw new Error('Game menu did not initialize.');
     buildNavigation();
     buildDrive();
     buildGarage();

@@ -1,10 +1,13 @@
 name: Windows installer on push
 on:
   push:
-    branches: ['**']
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: windows-main-release
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-2025
@@ -14,6 +17,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - run: node tools/stamp-build.mjs
       - name: Build Windows x64 NSIS installer
         run: npx --yes electron-builder@26.18.0 --config desktop/build.json --win nsis --x64 --publish never
       - name: Verify bundled app and prepare download
@@ -49,7 +53,7 @@ jobs:
           tag="windows-build-${GITHUB_SHA}"
           sha256sum -c SHA256SUMS.txt
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Windows build ${GITHUB_SHA:0:8}" --notes "Automatically built from commit $GITHUB_SHA. The installer is unsigned."
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Windows build ${GITHUB_SHA:0:8}" --notes "Automatically built from commit $GITHUB_SHA. The installer is unsigned."
           fi
           gh release upload "$tag" ApexMotorworld-Setup.exe SHA256SUMS.txt --clobber
-          gh release edit "$tag" --draft=false --prerelease --latest=false
+          gh release edit "$tag" --draft=false --prerelease=false --latest
