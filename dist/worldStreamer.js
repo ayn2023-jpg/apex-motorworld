@@ -1,3 +1,4 @@
+import {facadeRelief} from './us-architecture.js';
 import {roofImagery} from './roof-imagery.js';
 import {streamSky} from './stream-sky.js';
 import {makeEnvironment} from './landscape.js?v=15';
@@ -59,7 +60,7 @@ function release(tile){
   }});
 }
 export async function makeStreamWorld(scene,renderer,course,quality,options){
-  const data=course.data,tiles=data.chunks,images=data.images,roofs=roofImagery(),materials=worldMaterials(roofs),bubble=detailBubble(scene);
+  const data=course.data,tiles=data.chunks,images=data.images,roofs=roofImagery(),materials=worldMaterials(roofs),bubble=detailBubble(scene),relief=facadeRelief(scene);
   const airports=await makeAirports(scene,course);
   const ambient=new T.HemisphereLight(0xd4e4f6,0x897c67,1.7),sun=new T.DirectionalLight(0xffe0ba,2.8);
   sun.castShadow=true;sun.shadow.mapSize.set(quality.shadow,quality.shadow);
@@ -257,6 +258,7 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
         uniforms.trail.value[trailIndex++%12].set(p.x,p.z,t,Math.min(1,Math.abs(state.v)/10));trailTime=t;
       }
       bubble.update(p,tiles.values(),data.version,t,dark);
+      relief.update(camera.position,tiles.values(),data.version);
       if(info)info.textContent=(failures?'Live USA · Some layers retrying':'Live USA')+' · USGS / AWS / OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · Esri';
     },
     render(camera,draw){
@@ -267,6 +269,6 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       try{draw();}finally{camera.position.x=x;camera.position.z=z;scene.position.set(0,0,0);if(originX||originZ)scene.updateMatrixWorld(true);camera.updateMatrixWorld();}
     },
     dispose(){stopped=true;if(info)info.hidden=true;for(const t of [...tiles.values(),...images.values()])release(t);tiles.clear();images.clear();
-      roofs.dispose();sun.shadow.dispose();scene.environment=null;environment.dispose();sky.dispose();bubble.dispose();for(const m of Object.values(materials))m.dispose?.();scene.remove(ambient,sun,sun.target);}
+      relief.dispose();roofs.dispose();sun.shadow.dispose();scene.environment=null;environment.dispose();sky.dispose();bubble.dispose();for(const m of Object.values(materials))m.dispose?.();scene.remove(ambient,sun,sun.target);}
   };
 }

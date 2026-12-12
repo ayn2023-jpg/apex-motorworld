@@ -1,3 +1,4 @@
+import {architecture,wallEdges,HOUSE,STONE} from './us-architecture.js';
 import * as T from './vendor/three.module.js';
 import Pbf from './vendor/pbf.js';
 import {VectorTile,classifyRings} from './vendor/vector-tile.js';
@@ -34,7 +35,7 @@ export function buildVectorTile(tile,layers,materials){
   const water=materials.water.clone();Object.assign(water.uniforms,materials.common);
   water.uniforms.tileSize={value:size};
   tile.waterMaterial=water;
-  const batches=new Map(),roads=[],trees=[],fixtures=[],strips=[];
+  const batches=new Map(),walls=[],roads=[],trees=[],fixtures=[],strips=[];
   function batch(material,geo){
     const plain=geo.index?geo.toNonIndexed():geo;if(plain!==geo)geo.dispose();
     if(!batches.has(material))batches.set(material,[]);batches.get(material).push(plain);
@@ -72,27 +73,67 @@ export function buildVectorTile(tile,layers,materials){
   });
   polygons(layers.building??layers.buildings,(rings,p,id)=>{
     const outer=rings[0],cx=outer.reduce((v,a)=>v+a[0],0)/outer.length,cz=outer.reduce((v,a)=>v+a[1],0)/outer.length;
-    const top=Math.max(2,Math.min(700,Number(p.render_height??p.height??9)||9)),bottom=Math.max(0,Number(p.render_min_height??p.min_height)||0);
+    const levels=Number(p['building:levels']??p.levels);
+    const measured=Number.parseFloat(p.render_height??p.height);
+    const top=Math.min(700,Number.isFinite(measured)?measured:levels>0?levels*3.15:9);
+    const bottom=Math.max(0,Number(p.render_min_height??p.min_height)||0);
     if(bottom>=top)return;
     if(bottom<2)paint(rings,5,top);
     const base=Math.min(...outer.map(a=>height(...a)))-.15,roof=height(cx,cz)+top;
-    const g=new T.ExtrudeGeometry(shape(rings),{depth:Math.max(.3,roof-base-bottom),bevelEnabled:false}).rotateX(-Math.PI/2).translate(0,base+bottom,0);
-    const type=String(p.class??p.building??'');
-    const facade=top>=45||/office|commercial|hotel/.test(type)?2:top<23&&!/industrial|warehouse/.test(type)?0:1;
-    const style=new Float32Array(g.attributes.position.count*2);
-    const seed=Math.sin(Number(id??(cx*.63+cz*.42))*1.732+top*.18)*4189.32;
-    for(let i=0;i<style.length;i+=2){style[i]=facade;style[i+1]=seed-Math.floor(seed);}
-    g.setAttribute('facadeClass',new T.Float32BufferAttribute(style,2));
-    batch(building,g);
-    if(top>14&&outer.length<48){
+    const profile=architecture(p,id,outer,tile,top),seed=profile.seed;
+    const unique=outer.filter((a,i)=>!i||a[0]!==outer[i-1][0]||a[1]!==outer[i-1][1]);
+    if(unique.length>1&&unique[0][0]===unique.at(-1)[0]&&unique[0][1]===unique.at(-1)[1])unique.pop();
+    const intact=rings.length===1&&unique.every(([x,z])=>x>.02&&x<size-.02&&z>.02&&z<size-.02);
+    const rectangle=intact&&unique.length===4&&unique.every((q,i)=>{
+      const a=unique[(i+3)%4],b=unique[(i+1)%4],ax=a[0]-q[0],az=a[1]-q[1],bx=b[0]-q[0],bz=b[1]-q[1];
+      return Math.abs(ax*bx+az*bz)<.08*Math.hypot(ax,az)*Math.hypot(bx,bz);
+    });
+    const roofShape=p['roof:shape']??p.roof_shape;
+    const whole=bottom===0&&!p['building:part'];
+    const gabled=rectangle&&((whole&&profile.kind===HOUSE&&!roofShape&&seed>.15)||/^(gabled|gable)$/.test(roofShape));
+    const terrace=rectangle&&whole&&!roofShape&&profile.kind===STONE&&top>39&&profile.area>300&&seed>.40;
+    const roofHeight=Number.parseFloat(p['roof:height']??p.roof_height);
+    const crown=Math.min((top-bottom)*.5,gabled?(roofHeight>0?roofHeight:Math.min(3.1,top*.23)):terrace?Math.min(8,top*.105):0);
+    const eaves=roof-crown,start=base+bottom;
+    function skin(geometry){
+      const count=geometry.attributes.position.count,style=new Float32Array(count*4);
+      for(let i=0;i<count;i++){style[4*i]=profile.kind;style[4*i+1]=seed;style[4*i+2]=profile.bay;style[4*i+3]=profile.floor;}
+      geometry.setAttribute('facadeClass',new T.Float32BufferAttribute(style,4));
+      geometry.setAttribute('streetLevel',new T.Float32BufferAttribute(new Float32Array(count).fill(start),1));
+      batch(building,geometry);
+    }
+    function mass(paths,lo,hi){
+      skin(new T.ExtrudeGeometry(shape(paths),{depth:Math.max(.25,hi-lo),bevelEnabled:false}).rotateX(-Math.PI/2).translate(0,lo,0));
+      walls.push(...wallEdges(paths[0],lo,hi,profile,size));
+    }
+    mass(rings,start,eaves);
+    let roofOutline=outer;
+    if(terrace){
+      const center=unique.reduce((v,q)=>[v[0]+q[0]/4,v[1]+q[1]/4],[0,0]);
+      roofOutline=outer.map(q=>q.map((n,i)=>center[i]+(n-center[i])*(.78+.12*seed)));
+      mass([roofOutline],eaves,roof);
+    }
+    if(gabled){
+      const pts=unique.map(q=>new T.Vector3(q[0],eaves,q[1]));
+      if(pts[0].distanceTo(pts[1])>pts[1].distanceTo(pts[2]))pts.push(pts.shift());
+      const r0=pts[0].clone().lerp(pts[1],.5),r1=pts[3].clone().lerp(pts[2],.5);r0.y=r1.y=roof;
+      const verts=[];
+      for(const tri of [[pts[0],r0,r1],[pts[0],r1,pts[3]],[r0,pts[1],pts[2]],[r0,pts[2],r1],[pts[0],pts[1],r0],[pts[3],r1,pts[2]]]){
+        if(new T.Vector3().subVectors(tri[1],tri[0]).cross(new T.Vector3().subVectors(tri[2],tri[0])).y<0)tri.reverse();
+        for(const v of tri)verts.push(v.x,v.y,v.z);
+      }
+      const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+      g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(verts.length*2/3),2));g.computeVertexNormals();skin(g);
+    }
+    if(!gabled&&top>14&&roofOutline.length<48){
       const rise=.38;
-      for(let j=1;j<outer.length;j++){
-        const [x,z]=outer[j-1],[xx,zz]=outer[j],len=Math.hypot(xx-x,zz-z);
+      for(let j=1;j<roofOutline.length;j++){
+        const [x,z]=roofOutline[j-1],[xx,zz]=roofOutline[j],len=Math.hypot(xx-x,zz-z);
         if(len<.6||(x===xx&&(x===0||x===size))||(z===zz&&(z===0||z===size)))continue;
         batch(materials.trim,new T.BoxGeometry(len,rise,.19).rotateY(-Math.atan2(zz-z,xx-x)).translate((xx+x)/2,roof+rise/2,(zz+z)/2));
       }
       if(top>28){
-        const inside=(x,z)=>rings.reduce((hit,ring)=>{
+        const inside=(x,z)=>(terrace?[roofOutline]:rings).reduce((hit,ring)=>{
           for(let i=0,j=ring.length-1;i<ring.length;j=i++){
             const a=ring[i],b=ring[j];
             if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])hit=!hit;
@@ -230,7 +271,7 @@ export function buildVectorTile(tile,layers,materials){
       p.needsUpdate=true;geometry.computeBoundingSphere();
     }
   }
-  return {roads,trees,fixtures,strips,cell,shore,refreshBorders,roofHeight(x,z){const i=index(x,z);return Math.max(3,mask[i+1]*3+mask[i+2]/80);}};
+  return {walls,roads,trees,fixtures,strips,cell,shore,refreshBorders,roofHeight(x,z){const i=index(x,z);return Math.max(3,mask[i+1]*3+mask[i+2]/80);}};
 }
 function clip(points,size){
   for(const [axis,edge,sign] of [[0,0,1],[1,0,1],[0,size,-1],[1,size,-1]]){
