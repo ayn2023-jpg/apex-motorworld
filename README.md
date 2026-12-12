@@ -8,6 +8,8 @@ A desktop and browser driving, flight, and boating simulator by **Narayan Yadav 
 
 ## Desktop downloads
 
+The current release contains the Windows installer, a ZIP of the complete tracked project, and SHA-256 checksums for both files. The source ZIP includes the website, Electron launcher, bundled game assets, and build workflows. [Source ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Source.zip) · [Checksums](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/SHA256SUMS.txt)
+
 | Platform | Download | How to open |
 |---|---|---|
 | Windows x64 | [Setup.exe](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/ApexMotorworld-Setup.exe) | Run the installer and launch Apex Motorworld from Start. |
