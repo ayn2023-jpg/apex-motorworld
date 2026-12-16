@@ -1,4 +1,4 @@
-import {usa,liveData,destinations} from './worldStreamer.js';
+import {worldMap,liveData,destinations} from './worldStreamer.js';
 import {openAtlas} from './live-atlas.js';
 import { cars, cameraNames, cityDistricts, clamp, formatTime, japan, japanRegions, viewDistances } from './data.js?v=33';
 import { factoryTune, normalizeTune, tuneCar, tuneOptions } from './tuning.js?v=31';
@@ -21,7 +21,7 @@ const $=id=>document.getElementById(id);
 for(const plane of fleet)$('aircraft-choice').add(new Option(plane.name,plane.id));
 const settingsKey='apex-weather-settings-v2';
 const defaults={quality:'high',camera:'0',units:'kmh',weather:'circuit',daylight:'golden',traffic:'normal',transmission:'auto',assist:'on',repair:'on',volume:'62',track:'usa',car:'vesper',mode:'free',spawn:'5'};
-const locations=[usa,japan];
+const locations=[worldMap,japan];
 const usDepartures=destinations.slice(3);
 const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free'],spawn:[...cityDistricts.map((_,i)=>String(i+1)),...usDepartures.map((_,i)=>'live:'+i)]};
 function read(key) {
@@ -136,7 +136,7 @@ function selectTrack(id) {
   $('drive-location').textContent=selection.name;
   $('drive-eyebrow').textContent=id==='japan'?'Japan open world':selection.kind;
   $('drive-intro').textContent=id==='japan'?'Explore seven surveyed cities and towns. Use the city selector here or travel from the map while driving.':
-    'Drive the five surveyed NYC boroughs offline. Travel farther across the United States with live map data.';
+    'Drive the five surveyed NYC boroughs offline, or use the live atlas to travel worldwide.';
   for (const el of document.querySelectorAll('[data-track]')) {
     const active=el.dataset.track===id;
     el.classList.toggle('selected',active);
@@ -150,7 +150,7 @@ for (const spec of locations) {
   btn.className='track-card city-card';
   btn.dataset.track=spec.id;
   btn.style.setProperty('--art',spec===japan?'url(assets/sapporo/map.png)':'url(assets/manhattan/map.webp)');
-  const description=spec===usa?'Bundled NYC · Live national atlas':'Sapporo and six more locations';
+  const description=spec===worldMap?'Bundled NYC · Live world atlas':'Sapporo and six more locations';
   btn.innerHTML=`<span><span class="track-kind">${spec.kind}</span><strong>${spec.name}</strong><small>${description}</small></span><em></em>`;
   btn.addEventListener('click',()=>selectTrack(spec.id));
   $('track-list').append(btn);
@@ -295,7 +295,7 @@ for (const btn of document.querySelectorAll('[data-tab]')) btn.onclick=()=>go(bt
 $('home').onclick=()=>go('drive');
 const spawnGroups=new Map();
 const countryStarts=document.createElement('optgroup');
-countryStarts.label='Other U.S. destinations · Internet required';
+countryStarts.label='World destinations · Internet required';
 countryStarts.append(...usDepartures.map(([name],index)=>new Option(name,'live:'+index)));
 $('spawn').append(countryStarts);
 for(const [i,label] of cityDistricts.entries()){

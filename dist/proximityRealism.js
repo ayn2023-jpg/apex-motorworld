@@ -7,18 +7,34 @@ export function worldMaterials(roofs){
   const standard=(color,roughness)=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide});
   const building=standard(0xe3ded2,.77);
   const loader=new T.TextureLoader();
-  const facades=['masonry','facade-glass'].map(name=>{
-    const tex=loader.load(new URL('./assets/'+name+'.webp',import.meta.url).href);
-    tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;return tex;
-  });
-  building.addEventListener('dispose',()=>facades.forEach(tex=>tex.dispose()));
+  function texture(name,color){
+    const tex=loader.load(new URL('./assets/'+name,import.meta.url).href);
+    if(color)tex.colorSpace=T.SRGBColorSpace;
+    tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;
+    return tex;
+  }
+  const brick=texture('nyc-pbr/brick-color.jpg',true),glass=texture('facade-glass.webp',true);
+  const brickNormal=texture('nyc-pbr/brick-normal.jpg',false),brickRoughness=texture('nyc-pbr/brick-roughness.jpg',false);
+  const roadColor=texture('nyc-pbr/asphalt-color.jpg',true),roadNormal=texture('nyc-pbr/asphalt-normal.jpg',false);
+  const roadRoughness=texture('nyc-pbr/asphalt-roughness.jpg',false);
+  const paving=texture('nyc-pbr/sidewalk-color.jpg',true);
+  const walk=standard(0xc3c3ba,.91);
+  walk.addEventListener('dispose',()=>paving.dispose());
+  walk.onBeforeCompile=s=>{
+    s.uniforms.paving={value:paving};
+    s.vertexShader='varying vec2 walkUV;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nwalkUV=position.xz*.29;');
+    s.fragmentShader='uniform sampler2D paving;varying vec2 walkUV;\n'+s.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\ndiffuseColor.rgb*=texture2D(paving,walkUV).rgb+.16;');
+  };
+  building.addEventListener('dispose',()=>[brick,glass,brickNormal,brickRoughness].forEach(tex=>tex.dispose()));
   building.onBeforeCompile=function(s){
     s.uniforms.roofDetail={value:roofs.map};s.uniforms.roofCenter={value:roofs.center};s.uniforms.tileBase={value:this.userData.base};
-    s.uniforms.brickMap={value:facades[0]};s.uniforms.glassMap={value:facades[1]};
+    s.uniforms.brickMap={value:brick};s.uniforms.glassMap={value:glass};
+    s.uniforms.brickNormal={value:brickNormal};s.uniforms.brickRoughness={value:brickRoughness};
     s.uniforms.roofAtlas={value:this.userData.roofAtlas};s.uniforms.footprintSpan={value:this.userData.span};
     s.uniforms.dark=night;
     s.vertexShader='attribute vec4 facadeClass;attribute float streetLevel;varying vec4 styleId;varying float heightAboveStreet;varying vec3 roomPos;varying vec3 face;varying vec3 eyeDir;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nstyleId=facadeClass;heightAboveStreet=position.y-streetLevel;roomPos=position;face=normal;eyeDir=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader='uniform sampler2D brickMap,glassMap,roofAtlas,roofDetail;uniform vec2 tileBase,roofCenter;uniform float footprintSpan,dark;varying vec4 styleId;varying float heightAboveStreet;varying vec3 roomPos;varying vec3 face;varying vec3 eyeDir;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    s.fragmentShader='uniform sampler2D brickMap,glassMap,roofAtlas,roofDetail,brickNormal,brickRoughness;uniform vec2 tileBase,roofCenter;uniform float footprintSpan,dark;varying vec4 styleId;varying float heightAboveStreet;varying vec3 roomPos;varying vec3 face;varying vec3 eyeDir;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec3 n=normalize(face);vec3 tangent=normalize(vec3(-n.z+.0001,0.,n.x));
     float kind=styleId.x,variation=styleId.y;
     bool rows=kind<.5,stoneBlock=kind>.5&&kind<1.5,curtainWall=kind>1.5&&kind<2.5;
@@ -59,7 +75,8 @@ export function worldMaterials(roofs){
     wall=mix(wall,vec3(.67,.65,.60),mortar*.43);
     float grazing=pow(1.-abs(dot(ray,n)),3.);
     vec2 wallMeters=vec2(dot(tangent,roomPos),roomPos.y);
-    vec3 stone=texture2D(brickMap,wallMeters*vec2(.53,1.06)).rgb;
+    vec2 masonryUV=wallMeters*.53;
+    vec3 stone=texture2D(brickMap,masonryUV).rgb;
     wall*=mix(vec3(1.),.62+1.05*stone,.58+.37*masonry);
     wall*=mix(vec3(.82,.80,.73),vec3(1.12,1.05,1.0),variation);
     vec3 reflected=reflect(-ray,n);
@@ -101,19 +118,34 @@ export function worldMaterials(roofs){
     }
     vec3 roofing=mix(vec3(.25+.16*variation)*(.84+.28*stone.r),photo.rgb,photo.a*.91);
     diffuseColor.rgb*=mix(side,roofing,smoothstep(.65,.93,n.y));
-    `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.21,pane);').replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=dark*pane*step(.67,seed)*room*2.4;');
+    `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      roughnessFactor=mix(mix(roughnessFactor,texture2D(brickRoughness,masonryUV).g,masonry*.55),.21,pane);
+    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      vec2 relief=texture2D(brickNormal,masonryUV).xy*2.-1.;
+      normal=normalize(normal+mat3(viewMatrix)*(relief.x*tangent+vec3(0.,relief.y,0.))*masonry*(1.-pane)*(1.-abs(n.y))*.32);
+    `).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=dark*pane*step(.67,seed)*room*2.4;');
   };
-  const road=standard(0x515258,.9);
+  const road=standard(0x8f9096,.9);
+  road.addEventListener('dispose',()=>[roadColor,roadNormal,roadRoughness].forEach(tex=>tex.dispose()));
   road.onBeforeCompile=s=>{
-    s.uniforms.wet=wet;s.vertexShader='varying vec3 pavement;varying float meters;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\npavement=position;meters=length(mvPosition.xyz);');
-    s.fragmentShader='uniform float wet;varying vec3 pavement;varying float meters;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    s.uniforms.wet=wet;
+    s.uniforms.asphaltColor={value:roadColor};s.uniforms.asphaltNormal={value:roadNormal};s.uniforms.asphaltRoughness={value:roadRoughness};
+    s.vertexShader='varying vec3 pavement;varying float meters;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\npavement=position;meters=length(mvPosition.xyz);');
+    s.fragmentShader='uniform float wet;uniform sampler2D asphaltColor,asphaltNormal,asphaltRoughness;varying vec3 pavement;varying float meters;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec2 p=pavement.xz;float closeDetail=1.-smoothstep(45.,80.,meters);
     float grain=fract(sin(dot(floor(p*18.),vec2(12.81,78.23)))*4375.1);
     float fissure=abs(sin(p.x*.61+sin(p.y*.82)*.44+sin(p.y*3.12)*.07));
     float puddle=smoothstep(.1,.7,sin(p.x*.29)*cos(p.y*.37))*wet;
-    diffuseColor.rgb*=1.+closeDetail*((grain-.5)*.23-.38*(1.-smoothstep(.0,.045+fwidth(fissure),fissure)))-.27*puddle;
-    `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.12,puddle);')
-    .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n normal=normalize(normal+vec3((grain-.5)*.044*closeDetail,0.,0.));');
+    vec2 asphaltUV=p*.68;
+    vec3 aggregate=texture2D(asphaltColor,asphaltUV).rgb;
+    float wear=1.+closeDetail*((grain-.5)*.14-.13*(1.-smoothstep(.0,.038+fwidth(fissure),fissure)))-.25*puddle;
+    diffuseColor.rgb*=mix(vec3(.21),aggregate*1.21+vec3(.038),.4+.6*closeDetail)*wear;
+    `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      roughnessFactor=mix(.64+.32*texture2D(asphaltRoughness,asphaltUV).g,.17,puddle);
+    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      vec2 aggregateNormal=texture2D(asphaltNormal,asphaltUV).xy*2.-1.;
+      normal=normalize(normal+mat3(viewMatrix)*vec3(aggregateNormal.x,0.,aggregateNormal.y)*.24*closeDetail);
+    `);
   };
   const water=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,uniforms:common,
     vertexShader:`varying vec3 sea;varying vec2 localWater;uniform float time,wet;uniform vec2 origin;void main(){
@@ -146,7 +178,7 @@ export function worldMaterials(roofs){
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     }`});
-  return {building,water,road,roofVent:standard(0x42484a,.86),white:standard(0xf1efe4,.68),yellow:standard(0xe6bd56,.74),trim:standard(0x938e81,.84),common};
+  return {building,water,road,walk,roofVent:standard(0x42484a,.86),white:standard(0xf1efe4,.68),yellow:standard(0xe6bd56,.74),trim:standard(0x938e81,.84),common};
 }
 
 export function detailBubble(scene){

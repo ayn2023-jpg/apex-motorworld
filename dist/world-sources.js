@@ -90,6 +90,9 @@ export async function pixels(blob){
   return ctx.getImageData(0,0,canvas.width,canvas.height);
 }
 export async function aerialTile(z,x,y,signal,priority){
+  const {lat,lon}=geographic((x+.5)/2**z,(y+.5)/2**z);
+  const us=lon>-171&&lon< -63&&lat>17&&lat<73;
+  if(!us)return fetchTile(tileURL(sources.satellite,z,x,y),signal,priority,false);
   try{return await fetchTile(tileURL(sources.imagery,z,x,y),signal,priority);}
   catch(e){signal.throwIfAborted();return fetchTile(tileURL(sources.satellite,z,x,y),signal,priority,false);}
 }

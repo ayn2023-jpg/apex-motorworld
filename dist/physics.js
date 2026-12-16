@@ -34,7 +34,7 @@ export function createVehicle(car,course,traffic=null) {
     const s=state,p=s.road;
     s.absActive=false;
     const speed=Math.abs(s.v);
-    const wetDepth=course.data?.waterDepth;
+    const wetDepth=p.level>0?null:course.data?.waterDepth;
     const center=p.waterDepth??0;
     const axle=car.wheelbase*.47,ax=Math.sin(s.yaw)*axle,az=Math.cos(s.yaw)*axle;
     const frontDepth=wetDepth?wetDepth(s.x+ax,s.z+az):center;
@@ -192,19 +192,19 @@ export function createVehicle(car,course,traffic=null) {
     if (speed<.18&&drivePedal<.08&&(Math.abs(incline)<.14||brakingPedal>.12||input.hand)) s.v=0;
     s.load=approach(s.load,longAccel,6,dt);
     s.pitch=approach(s.pitch,-clamp(longAccel*.006,-.06,.06),8,dt);
-    const oldX=s.x,oldZ=s.z,oldYaw=s.yaw,from={x:oldX,z:oldZ,yaw:oldYaw};
+    const oldX=s.x,oldZ=s.z,oldYaw=s.yaw,from={x:oldX,z:oldZ,yaw:oldYaw,y:p.y};
     s.yaw=wrapAngle(s.yaw+s.rotation*dt);
     const fx=Math.sin(s.yaw),fz=Math.cos(s.yaw);
     s.x+=(fx*s.v+fz*s.lateral)*dt;
     s.z+=(fz*s.v-fx*s.lateral)*dt;
-    s.road=course.locate(s.x,s.z);
+    s.road=course.locate(s.x,s.z,from.y,s.yaw);
 
     if(open) {
       const collide=(x,z,yaw)=>course.contact(x,z,yaw,car,from)||traffic?.contact(x,z,yaw,car,from);
       const hit=sweepPose(s,from,collide);
       if(hit) {
         resolveImpact(s,car,hit);
-        s.road=course.locate(s.x,s.z);
+        s.road=course.locate(s.x,s.z,from.y,s.yaw);
       }
       useEnergy(economy,car,s,dt,Math.hypot(s.x-oldX,s.z-oldZ),drivePedal,brakingPedal,false);
       return;

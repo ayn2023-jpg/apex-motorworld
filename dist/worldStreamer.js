@@ -12,11 +12,12 @@ import {makeAirports} from './airports.js?v=25';
 import {loadCityData,makeCityLandscape,waterLevel} from './manhattan.js?v=38';
 import {marinas} from './boats.js?v=38';
 
-export const usa={id:'usa',name:'United States',kind:'Open world',tag:'Surveyed NYC and live terrain across the United States',weather:'dynamic'};
+export const worldMap={id:'usa',name:'World',kind:'Open world',tag:'Bundled NYC and worldwide map streaming',weather:'dynamic'};
 export const destinations=[
   ['Midtown',40.7580,-73.9855],['JFK Airport',40.6441,-73.7817],['LaGuardia Airport',40.7734,-73.8722],
   ['Los Angeles International Airport',33.9425,-118.4081],['Chicago',41.882,-87.624],['Seattle',47.609,-122.337],
-  ['Grand Canyon',36.059,-112.137],['Anchorage',61.217,-149.90],['Honolulu',21.307,-157.858]
+  ['Grand Canyon',36.059,-112.137],['Anchorage',61.217,-149.90],['Honolulu',21.307,-157.858],
+  ['Paris',48.857,2.345],['Berlin',52.517,13.389],['Toronto',43.649,-79.385],['São Paulo',-23.55,-46.644],['Mexico City',19.432,-99.138]
 ];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const sleep=ms=>new Promise(done=>setTimeout(done,ms));
@@ -35,6 +36,14 @@ export function liveData(start=destinations[0],initialSurvey=null,surveyStart=nu
   function lookup(x,z){const {u,v}=uv(x,z);return chunks.get(Math.floor(u*16384)+'/'+Math.floor(v*16384));}
   function cell(x,z,render){if(data.usingSurvey&&nearSurvey(x,z))return data.survey.getCell(x,z,render);
     const c=lookup(x,z);return c?.features?.cell(x-c.ox,z-c.oz)??1;}
+  function surface(x,z,previous,heading,level){
+    const c=lookup(x,z);
+    return c?.features?.surface(x-c.ox,z-c.oz,previous,heading,level)??null;
+  }
+  function waterLevelAt(x,z){
+    const c=lookup(x,z);
+    return c?.features?.waterLevel(x-c.ox,z-c.oz)??height(x,z)+.16;
+  }
   function height(x,z){const c=lookup(x,z);if(!c)return 0;
     const u=x-c.ox,v=z-c.oz;
     if(c.features?.cell(u,v)===8){
@@ -50,7 +59,7 @@ export function liveData(start=destinations[0],initialSurvey=null,surveyStart=nu
   let liveTraffic={points:[],edges:[]},liveAirports=[],surveyRequest;
   const surveyAt=(x,z)=>data.usingSurvey&&nearSurvey(x,z);
   const startBounds=local(0,0);
-  const data={live:true,spec:usa,uv,local,span,chunks,images,startPoint,
+  const data={live:true,spec:worldMap,uv,local,span,chunks,images,startPoint,
     survey:initialSurvey,usingSurvey:false,inNewYork:nearSurvey,
     loadNYC(){return data.survey?Promise.resolve(data.survey):
       (surveyRequest??=loadCityData().then(survey=>data.survey=survey).finally(()=>{surveyRequest=null;}));},
@@ -58,9 +67,16 @@ export function liveData(start=destinations[0],initialSurvey=null,surveyStart=nu
       get airports(){return data.usingSurvey?data.survey.meta.airports:liveAirports;},
       set airports(value){liveAirports=value;}},
     getCell:cell,getHeight:(x,z)=>surveyAt(x,z)?data.survey.getHeight(x,z):height(x,z),
+    roadSurface(x,z,previous,heading,level){return surveyAt(x,z)?null:surface(x,z,previous,heading,level);},
+    buildingCell(x,z,type){
+      if(surveyAt(x,z))return data.survey.buildingCell(x,z,type);
+      const c=lookup(x,z);
+      return c?.features?.buildingCell(x-c.ox,z-c.oz)??false;
+    },
+    usesSurvey:surveyAt,
     waterDepth:(x,z)=>{if(surveyAt(x,z))return data.survey.waterDepth(x,z);if(cell(x,z)!==10)return 0;for(const r of [2,6,18,42])if(cell(x-r,z)!==10||cell(x+r,z)!==10||cell(x,z-r)!==10||cell(x,z+r)!==10)return r*.23;return 14;},
     boatDepth:(x,z)=>surveyAt(x,z)?data.survey.boatDepth(x,z):data.waterDepth(x,z),
-    getWaterLevel:(x,z)=>surveyAt(x,z)?waterLevel:height(x,z)+.16,
+    getWaterLevel:(x,z)=>surveyAt(x,z)?waterLevel:waterLevelAt(x,z),
     isCoastalLand:(x,z)=>surveyAt(x,z)?data.survey.isCoastalLand(x,z):cell(x,z)!==10,
     obstacleHeight:(x,z)=>{if(surveyAt(x,z))return data.survey.obstacleHeight(x,z);
       const c=lookup(x,z);return c?.features?.roofHeight(x-c.ox,z-c.oz)??18;},
@@ -133,6 +149,15 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
           const u=x/c.size*w-.5,v=z/c.size*h-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
           return (1-b)*(sample(i,j)*(1-a)+sample(i+1,j)*a)+b*(sample(i,j+1)*(1-a)+sample(i+1,j+1)*a);
         };
+        const demHeight=c.height,step=c.size/192;
+        c.height=(x,z)=>{
+          const u=x/step,v=z/step,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+          const nw=demHeight(i*step,j*step),ne=demHeight((i+1)*step,j*step);
+          const sw=demHeight(i*step,(j+1)*step);
+          if(a+b<=1)return nw+(ne-nw)*a+(sw-nw)*b;
+          const se=demHeight((i+1)*step,(j+1)*step);
+          return se+(sw-se)*(1-a)+(ne-se)*(1-b);
+        };
       }
       if(layers.status==='fulfilled'){
         c.features=buildVectorTile(c,layers.value,materials);
@@ -157,7 +182,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     const g=t.surface?.geometry;if(!g)return;
     const p=g.attributes.position;
     const chunk=tiles.get((t.x>>1)+'/'+(t.y>>1));
-    if(!chunk)return;
+    if(!chunk?.dem)return;
     const edge=t.size/64;
     for(let i=0;i<p.count;i++){
       const u=p.getX(i),v=p.getZ(i);
@@ -165,17 +190,18 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       const x=t.ox+u,z=t.oz+v,lx=x-chunk.ox,lz=z-chunk.oz;
       const surface=chunk.features?.cell(lx,lz);
       const h=surface===8?data.getHeight(x,z):chunk.height(lx,lz);
+      const water=surface===10?chunk.features.waterLevel(lx,lz):undefined;
       const bed=surface===10?.48+1.4*(chunk.features.shore(lx,lz)??1):0;
-      p.setY(i,h-bed-.035);
+      p.setY(i,Math.min(water??Infinity,h)-bed-.035);
     }
-    p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
+    p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();t.surface.visible=true;
   }
   function imageTile(x,y,z,priority){
     if(y<0||y>=2**z||x<0||x>=2**z)return;
     const key=[z,x,y].join('/');let t=images.get(key);
     if(t&&(!t.retry||performance.now()<t.retry))return t;
     if(t)release(t);t=makeTile(x,y,z);images.set(key,t);
-    const div=z===15?64:z===10?24:12,geo=new T.PlaneGeometry(t.size,t.size,div,div).rotateX(-Math.PI/2).translate(t.size/2,0,t.size/2);
+    const div=z===15?96:z===10?24:12,geo=new T.PlaneGeometry(t.size,t.size,div,div).rotateX(-Math.PI/2).translate(t.size/2,0,t.size/2);
     const mat=new T.MeshStandardMaterial({color:z===15?0x87877a:0x678183,roughness:.92,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
     if(z===15)groundDetail(mat,materials.common.wet);
     else{
@@ -187,7 +213,8 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       };
     }
     const mesh=new T.Mesh(geo,mat);mesh.receiveShadow=z===15;mesh.userData.ownMaterial=true;t.group.add(mesh);t.surface=mesh;
-    if(z===15)displace(t);else{mesh.position.y=z===10?-120:-520;mesh.visible=false;}
+    mesh.visible=false;
+    if(z===15)displace(t);else mesh.position.y=z===10?-120:-520;
     const signal=t.controller.signal;
     t.task=aerialTile(z,x,y,signal,priority).then(terrainTexture).then(texture=>{
       if(signal.aborted){disposeTexture(texture);return;}
@@ -199,7 +226,8 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       }).catch(()=>{});
       t.texture=texture;
       if(z===15)tiles.get((x>>1)+'/'+(y>>1))?.addRoofImage?.(t);
-      mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;mesh.visible=true;
+      mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;
+      if(z!==15)mesh.visible=true;
     }).catch(()=>{if(!signal.aborted){t.retry=performance.now()+25000;failures++;}});
     return t;
   }
@@ -281,7 +309,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       }
       bubble.update(p,tiles.values(),data.version,t,dark);
       relief.update(camera.position,tiles.values(),data.version);
-      if(info)info.textContent=(failures?'Live USA · Some layers retrying':'Live USA')+' · USGS / AWS / OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · Esri';
+      if(info)info.textContent=(failures?'Live World · Some layers retrying':'Live World')+' · USGS / AWS / OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · Esri';
     },
     render(camera,draw){
       if(Math.hypot(camera.position.x-originX,camera.position.z-originZ)>2000){originX=camera.position.x;originZ=camera.position.z;}
@@ -369,7 +397,7 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
       scene.background=layer.background;
       scene.environment=layer.environment;
       scene.environmentIntensity=layer.environmentIntensity;
-      if(data.usingSurvey&&info)info.textContent='United States · New York City survey · Bundled map data';
+      if(data.usingSurvey&&info)info.textContent='World · New York City survey · Bundled map data';
     },
     render(camera,draw){if(data.usingSurvey)draw();else live.render(camera,draw);},
     dispose(){stopped=true;live.dispose();survey?.dispose();},

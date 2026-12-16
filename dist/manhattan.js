@@ -223,15 +223,24 @@ export function cityCourse(data,preferredSpawn=5) {
     return spawnPoint;
   }
   const destination=id=>destinations.find(point=>point.id===id);
-  function locate(x,z) {
+  function locate(x,z,previous,heading) {
+    const pavement=data.roadSurface?.(x,z,previous??getHeight(x,z),heading);
+    if(pavement)return {x,z,...pavement,waterDepth:0,heading:0,slope:0,bank:0,offset:0,s:0,surface:'road'};
     const waterDepth=getWetDepth(x,z);
     if(waterDepth>0)return {x,z,y:data.getWaterLevel?.(x,z)??waterLevel,waterDepth,slopeX:0,slopeZ:0,heading:0,slope:0,bank:0,offset:0,s:0,surface:'water'};
     return {x,z,y:getHeight(x,z),slopeX:(getHeight(x+2,z)-getHeight(x-2,z))*.25,slopeZ:(getHeight(x,z+2)-getHeight(x,z-2))*.25,
       heading:0,slope:0,bank:0,offset:0,s:0,surface:labels[getCell(x,z)]};
   }
-  function solid(x,z) {
+  function solid(x,z,altitude,heading) {
     const k=getCell(x,z);
-    if((data.buildingCell?data.buildingCell(x,z,k):k===5)||k===8||k===9||(k===0&&getWetDepth(x,z)===0))return true;
+    const stream=data.live&&!data.usesSurvey?.(x,z);
+    if(stream){
+      const pavement=data.roadSurface(x,z,altitude,heading);
+      // Imported airfield pixels and roof footprints can overlap a public road.
+      // A mapped driving surface takes priority over those two-dimensional masks.
+      if(!pavement&&data.buildingCell(x,z,k))return true;
+      if((pavement?.y??altitude)>getHeight(x,z)+2.8)return false;
+    }else if((data.buildingCell?data.buildingCell(x,z,k):k===5)||k===8||k===9||(k===0&&getWetDepth(x,z)===0))return true;
     const tx=Math.floor(x/16),tz=Math.floor(z/16);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
       const near=props.get(propKey(tx+i,tz+j));
@@ -250,7 +259,7 @@ export function cityCourse(data,preferredSpawn=5) {
     const hit=[];
     for(const a of [length*.46,0,-length*.46])for(const b of [-width*m,0,width*m]){
       const xx=x+fX*a+fZ*b,zz=z+fZ*a-fX*b;
-      const obstacle=solid(xx,zz);
+      const obstacle=solid(xx,zz,from?.y??car?.roadY,yaw);
       if(obstacle) {
         const priority=from?((xx-x)*(x-from.x)+(zz-z)*(z-from.z)):0;
         hit.push({x:xx,z:zz,priority,breakable:obstacle.breakable});
@@ -271,7 +280,7 @@ export function cityCourse(data,preferredSpawn=5) {
     for(const radius of [.5,1.09,1.67]){
       for(let i=0;i<12;i++){
         const a=i*Math.PI/6,ux=Math.sin(a),uz=Math.cos(a);
-        if(!solid(point.x+ux*radius,point.z+uz*radius)){
+        if(!solid(point.x+ux*radius,point.z+uz*radius,from.y,yaw)){
           const weight=(.66+.34*Math.max(0,(ux*dx+uz*dz)/movement))/radius;
           nx+=ux*weight;nz+=uz*weight;
         }

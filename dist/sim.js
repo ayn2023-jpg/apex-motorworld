@@ -339,7 +339,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const lamps=makeLamps(scene,visual.size);
   const trafficRoot=new THREE.Group();scene.add(trafficRoot);
   const createTraffic=()=>makeTraffic(trafficRoot,course,quality,options.traffic,world.night,trafficModels,audio);
-  let activeTraffic=open?createTraffic():null,trafficGraph=course.data?.traffic,trafficCenter=null;
+  let activeTraffic=open?createTraffic():null,trafficGraph=course.data?.traffic,
+    trafficCenter=null,trafficRegion=course.data?.usingSurvey;
   const traffic=open?new Proxy({},{get:(_,prop)=>activeTraffic[prop]}):null;
   const film=cinema(renderer,scene,visual.root);
   const vehicle=createVehicle({...car,collisionWidth:visual.size.width,collisionLength:visual.size.length},course,traffic);
@@ -358,7 +359,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       state.panels.fill(0);state.damagePoints.set([0,1,0,-1,1,0,-1,0]);state.damage=0;state.repairing=false;
     }
   }
-  const tyreGround=course.data?.getHeight;
+  const tyreGround=course.data?.roadSurface?
+    (x,z)=>course.data.roadSurface(x,z,state.road.y,state.yaw)?.y??course.data.getHeight(x,z):course.data?.getHeight;
   const screenRay=new THREE.Raycaster(),screenPointer=new THREE.Vector2();
   state.bodyWidth=visual.size.width;state.bodyLength=visual.size.length;
   state.bodyMass=car.mass;state.bodyWheelbase=car.wheelbase;
@@ -909,8 +911,15 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
     }
     if(dt>0&&traffic){
-      if(course.data.live&&course.data.traffic!==trafficGraph&&(!trafficCenter||Math.hypot(state.x-trafficCenter.x,state.z-trafficCenter.z)>650||!trafficGraph?.edges?.length)){
-        disposeScene(trafficRoot);trafficRoot.clear();activeTraffic=createTraffic();trafficGraph=course.data.traffic;trafficCenter={x:state.x,z:state.z};
+      const pose=flight?.state??boat?.state??state;
+      const regionChanged=trafficRegion!==course.data?.usingSurvey;
+      if(course.data.live&&course.data.traffic!==trafficGraph&&(regionChanged||!trafficCenter||
+        Math.hypot(pose.x-trafficCenter.x,pose.z-trafficCenter.z)>420||!trafficGraph?.edges?.length)){
+        const prior=activeTraffic;
+        disposeScene(trafficRoot);trafficRoot.clear();
+        activeTraffic=createTraffic();
+        if(!regionChanged)prior.transferTo?.(activeTraffic);
+        trafficGraph=course.data.traffic;trafficRegion=course.data.usingSurvey;trafficCenter={x:pose.x,z:pose.z};
       }
       if(traffic.crossedRed(state,gameTime,!!flight||!!boat))addHeat(1);
       if(gameTime-lastOffense>24&&!traffic.inSight(state))wantedHeat=Math.max(0,wantedHeat-dt*.16);

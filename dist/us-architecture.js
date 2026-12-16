@@ -44,7 +44,7 @@ export function wallEdges(ring,base,top,profile,size) {
 export function facadeRelief(scene){
   const root=new T.Group(),material=new T.MeshStandardMaterial({roughness:.72,metalness:.14});
   const mesh=new T.InstancedMesh(new T.BoxGeometry(1,1,1),material,16000);
-  mesh.name='USA facade relief';mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
+  mesh.name='Streamed facade detail';mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
   root.add(mesh);scene.add(root);
   const transform=new T.Object3D(),color=new T.Color(),last=new T.Vector3(Infinity,0,0);
   let version=-1;
@@ -92,16 +92,23 @@ export function facadeRelief(scene){
         if(y+.28>=e.top)break;
         if(kind===RIBBON||kind===GLASS||kind===STONE&&story%3===0||kind===LOFT){
           beam(0,e.length,y+.14,kind===RIBBON?.47:kind===GLASS?.075:.18,kind===RIBBON?.45:.19);
-        }else if(d<95){
+        }
+        if(d<85&&!([GLASS,SHED,RIBBON].includes(kind))){
           for(let a=first-bay;a<stop;a+=bay){
             const mid=a+bay*.5;
             if(kind===BALCONY&&story>0&&((Math.floor((coord+a)/bay)+Math.floor(seed*17))%3!==0)){
               beam(mid-bay*.40,mid+bay*.40,y+.13,.19,.84);
               beam(mid-bay*.40,mid+bay*.40,y+.97,.045,.043,0x586064,.79);
               for(const side of [-1,0,1])beam(mid+side*bay*.37-.024,mid+side*bay*.37+.024,y+.55,.82,.045,0x55595b,.78);
-            }else if(kind===ROW||kind===HOUSE){
-              beam(mid-bay*.33,mid+bay*.33,y+floor*.24,.12,.19);
-              beam(mid-bay*.33,mid+bay*.33,y+floor*.84,.16,.15);
+            }else {
+              const low=story===0&&kind===LOFT?.11:.19,high=.83;
+              const jamb=kind===STONE?.38:kind===LOFT?.39:kind===HOUSE?.29:.34;
+              beam(mid-bay*jamb,mid+bay*jamb,y+floor*low,.13,.22);
+              beam(mid-bay*jamb,mid+bay*jamb,y+floor*high,.14,.19);
+              for(const side of [-1,1]){
+                const post=mid+side*bay*jamb;
+                beam(post-.042,post+.042,y+floor*(high+low)*.5,floor*(high-low),.14,finish);
+              }
               if(kind===HOUSE&&story===0&&Math.abs(mid-e.length*.5)<bay*.6)
                 beam(mid-.93,mid+.93,y+2.68,.12,.82,0x665948);
             }

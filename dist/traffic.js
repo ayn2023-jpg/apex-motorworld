@@ -53,7 +53,7 @@ const roadAxles={
   'grand-tourer':[.366,.823,-1.33,1.51],
 };
 
-function setWheelAttributes(geometry,asset,capacity){
+function setWheelAttributes(geometry,asset){
   const hubs=new Float32Array(asset.position.length/3*4);
   const layout=roadAxles[asset.name];
   // Tyre centres in metres, measured after normalizing the same DAF and Zedone meshes used by the player.
@@ -66,32 +66,23 @@ function setWheelAttributes(geometry,asset,capacity){
     for(let k=0;k<axles.length;k++){
       const [centreZ,track,centreY,radius]=axles[k];
       if(Math.abs(Math.abs(x)-track)>(commercial?.31:.193)||Math.hypot(y-centreY,z-centreZ)>radius+.023)continue;
-      // Sign selects steering, magnitude converts travel in metres into radians per tyre.
+      // Use the tyre footprint for material shading on the baked vehicle mesh.
       hubs.set([Math.sign(x)*track,centreY,centreZ,(k===axles.length-1?1:-1)/radius],j);
       break;
     }
   }
   geometry.setAttribute('wheelHub',new THREE.BufferAttribute(hubs,4));
-  geometry.setAttribute('wheelMotion',new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2).setUsage(THREE.DynamicDrawUsage));
 }
 
 function drawPool(scene,capacity,night,assets) {
-  const paint=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.34,roughness:.47,envMapIntensity:.96});
+  const anchor=new THREE.Group();scene.add(anchor);
+  const paint=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.20,roughness:.43,envMapIntensity:.96});
   paint.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 wheelHub;
-      attribute vec2 wheelMotion;varying float vTyre;
-      vec3 turnWheel(vec3 p){
-        float spin=wheelMotion.x*abs(wheelHub.w);
-        float steer=wheelHub.w>0.?wheelMotion.y:0.;
-        vec3 spun=vec3(p.x,cos(spin)*p.y-sin(spin)*p.z,sin(spin)*p.y+cos(spin)*p.z);
-        return vec3(cos(steer)*spun.x+sin(steer)*spun.z,spun.y,-sin(steer)*spun.x+cos(steer)*spun.z);
-      }
-    `).replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
-      if(abs(wheelHub.w)>.5)objectNormal=turnWheel(objectNormal);
+      varying float vTyre;
     `).replace('#include <begin_vertex>',`#include <begin_vertex>
       vTyre=abs(wheelHub.w)>.5?1.:0.;
-      if(vTyre>.5)transformed=wheelHub.xyz+turnWheel(transformed-wheelHub.xyz);
     `);
     shader.fragmentShader='varying float vTyre;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',
       '#include <roughnessmap_fragment>\nfloat rubber=vTyre*(1.-smoothstep(.065,.20,max(max(vColor.r,vColor.g),vColor.b)));roughnessFactor=mix(roughnessFactor,.9,rubber);')
@@ -107,7 +98,7 @@ function drawPool(scene,capacity,night,assets) {
     g.setAttribute('position',new THREE.BufferAttribute(asset.position,3));
     g.setAttribute('normal',new THREE.BufferAttribute(asset.normal,3,true));
     g.setAttribute('color',new THREE.BufferAttribute(asset.color,3,true));g.setIndex(new THREE.BufferAttribute(asset.index,1));
-    setWheelAttributes(g,asset,capacity);
+    setWheelAttributes(g,asset);
     const mesh=new THREE.InstancedMesh(g,paint,capacity);
     mesh.castShadow=false;mesh.receiveShadow=true;return mesh;
   });
@@ -124,14 +115,15 @@ function drawPool(scene,capacity,night,assets) {
   const decals=[-1,1].map(side=>new THREE.InstancedMesh(new THREE.PlaneGeometry(1.16,.29).rotateY(side*Math.PI/2),new THREE.MeshBasicMaterial({map:badgeMap}),capacity));
   const instances=[...shells,head,tail,blink,...policeLights,...decals],root=new THREE.Object3D(),part=new THREE.Object3D(),matrix=new THREE.Matrix4(),tint=new THREE.Color();
   for(const mesh of instances){
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;scene.add(mesh);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;anchor.add(mesh);
   }
   function mount(mesh,index,x,y,z) {
     part.position.set(x,y,z);part.updateMatrix();
     mesh.setMatrixAt(index,matrix.multiplyMatrices(root.matrix,part.matrix));
   }
-  function render(cars,course,player,blend=1,dark=night) {
+  function render(cars,player,blend=1,dark=night) {
     white.emissiveIntensity=dark?2.0:.04;
+    anchor.position.set(Math.floor(player.x/256)*256,0,Math.floor(player.z/256)*256);
     for(const mesh of instances)mesh.count=0;
     for(const npc of cars){
       if(Math.hypot(npc.x-player.x,npc.z-player.z)>390)continue;
@@ -139,17 +131,11 @@ function drawPool(scene,capacity,night,assets) {
       const [w,h,l]=asset.size;
       const x=mix(npc.oldX??npc.x,npc.x,blend),z=mix(npc.oldZ??npc.z,npc.z,blend);
       const yaw=wrapAngle((npc.oldYaw??npc.yaw)+wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*blend);
-      const sin=Math.sin(yaw),cos=Math.cos(yaw),halfBase=asset.kind?l*.32:1.4;
-      const frontY=course.data.getHeight(x+sin*halfBase,z+cos*halfBase);
-      const rearY=course.data.getHeight(x-sin*halfBase,z-cos*halfBase);
-      const halfTrack=w*.36;
-      const crossSlope=course.data.getHeight(x+cos*halfTrack,z-sin*halfTrack)-course.data.getHeight(x-cos*halfTrack,z+sin*halfTrack);
-      root.position.set(x,(frontY+rearY)*.5+.04,z);
-      root.rotation.set(-Math.atan2(frontY-rearY,2*halfBase),yaw,Math.atan2(crossSlope,2*halfTrack)+(npc.lean??0),'YXZ');
+      const y=mix(npc.oldY??npc.y,npc.y,blend);
+      root.position.set(x-anchor.position.x,y+.04,z-anchor.position.z);
+      root.rotation.set(mix(npc.oldPitch??npc.pitch,npc.pitch,blend),yaw,mix(npc.oldBank??npc.bank,npc.bank,blend),'YXZ');
       root.updateMatrix();
       shell.setMatrixAt(shell.count,root.matrix);
-      const turn=clamp(wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*24/Math.max(2,npc.speed),-.48,.48);
-      shell.geometry.attributes.wheelMotion.setXY(shell.count,((npc.wheelMeters??0)-(1-blend)*(npc.stepMeters??0)),turn);
       const scale=1-npc.damage*.24;
       shell.setColorAt(shell.count++,npc.police?tint.setRGB(.56,.69,.85):tint.setRGB(scale*(1+.14*npc.tint),scale,scale*(1-.18*npc.tint)));
       if(npc.police){
@@ -168,17 +154,24 @@ function drawPool(scene,capacity,night,assets) {
       }
     }
     for(const mesh of instances){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
-    for(const shell of shells)if(shell.count)shell.geometry.attributes.wheelMotion.needsUpdate=true;
   }
   return render;
 }
 
 function drawSignals(scene,course,nearSignal) {
-  const maximum=156,mat=new THREE.MeshStandardMaterial({color:0xb39732,roughness:.77,metalness:.34});
-  const body=new THREE.InstancedMesh(new THREE.BoxGeometry(.48,1.22,.36),mat,maximum);
-  const poles=new THREE.InstancedMesh(new THREE.CylinderGeometry(.068,.10,4.08,10),mat,maximum);
+  const maximum=118,anchor=new THREE.Group();
+  scene.add(anchor);
+  const mat=new THREE.MeshStandardMaterial({color:0xb68b25,roughness:.79,metalness:.16});
+  const steel=new THREE.MeshStandardMaterial({color:0x899193,roughness:.75,metalness:.4});
+  const dark=new THREE.MeshStandardMaterial({color:0x212527,roughness:.82});
+  const body=new THREE.InstancedMesh(new THREE.BoxGeometry(.36,1.02,.23),mat,maximum);
+  const plates=new THREE.InstancedMesh(new THREE.BoxGeometry(.5,1.13,.045),dark,maximum);
+  const poles=new THREE.InstancedMesh(new THREE.CylinderGeometry(.10,.168,1,10),steel,maximum);
+  const arms=new THREE.InstancedMesh(new THREE.BoxGeometry(1,.14,.14),steel,maximum);
+  const shroud=new THREE.CylinderGeometry(.125,.14,.19,12,1,true,0,Math.PI*1.45).rotateX(Math.PI/2).rotateZ(-.8);
+  const visors=new THREE.InstancedMesh(shroud,dark,maximum*3);
   const stripes=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,.34).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0xd8d8cf,roughness:.81,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),maximum);
-  const lens=new THREE.CylinderGeometry(.145,.145,.046,20).rotateX(Math.PI/2);
+  const lens=new THREE.CylinderGeometry(.115,.115,.025,16).rotateX(Math.PI/2);
   const lampColors=[0xff3021,0xffc433,0x32ff89];
   const dots=lampColors.map(()=>{
     const bulb=new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:1.36,onBeforeCompile(shader){
@@ -187,72 +180,91 @@ function drawSignals(scene,course,nearSignal) {
     }});
     return new THREE.InstancedMesh(lens,bulb,maximum);
   });
-  const meshes=[body,poles,stripes,...dots],o=new THREE.Object3D(),color=new THREE.Color();
-  for(const mesh of meshes){mesh.frustumCulled=false;mesh.count=0;scene.add(mesh);}
+  const meshes=[body,plates,poles,arms,visors,stripes,...dots],o=new THREE.Object3D(),color=new THREE.Color();
+  for(const mesh of meshes){mesh.frustumCulled=false;mesh.count=0;anchor.add(mesh);}
   let rendered=-Infinity,lastX=Infinity,lastZ=Infinity;
   return (player,time)=>{
     if(time>=rendered&&time-rendered<.12&&Math.hypot(player.x-lastX,player.z-lastZ)<3.5)return;
     rendered=time;lastX=player.x;lastZ=player.z;
+    anchor.position.set(Math.floor(player.x/256)*256,0,Math.floor(player.z/256)*256);
+    const ax=anchor.position.x,az=anchor.position.z;
     const all=nearSignal(player.x,player.z);
     const visible=all.filter(s=>Math.hypot(s.x-player.x,s.z-player.z)<285).sort((a,b)=>
       (a.x-player.x)**2+(a.z-player.z)**2-(b.x-player.x)**2-(b.z-player.z)**2).slice(0,maximum);
     for(const [i,s] of visible.entries()){
+      const {route:r}=s,overhead=!course.data.leftHandTraffic;
       const height=course.data.getHeight(s.x,s.z);
-      o.position.set(s.x,height+2.04,s.z);o.rotation.set(0,s.route.yaw,0);o.updateMatrix();poles.setMatrixAt(i,o.matrix);
-      o.position.y=height+4.13;o.updateMatrix();body.setMatrixAt(i,o.matrix);
-      const lineX=s.route.x+s.route.fx*s.route.stop,lineZ=s.route.z+s.route.fz*s.route.stop;
-      o.position.set(lineX,course.data.getHeight(lineX,lineZ)+.034,lineZ);
-      o.scale.x=clamp(s.route.width*.33,2.1,3.25);o.updateMatrix();stripes.setMatrixAt(i,o.matrix);o.scale.x=1;
-      const lit=signalColor(s.route,time);
+      const along=(s.x-r.x)*r.fx+(s.z-r.z)*r.fz;
+      const x=overhead?r.x+r.fx*along:s.x,z=overhead?r.z+r.fz*along:s.z;
+      const deck=course.data.roadSurface?.(x,z,undefined,r.yaw,r.level)?.y??course.data.getHeight(x,z);
+      const armY=Math.max(height,deck)+(overhead?6.55:4.6);
+      o.rotation.set(0,r.yaw,0);o.scale.set(1,armY-height,1);
+      o.position.set(s.x-ax,(height+armY)*.5,s.z-az);o.updateMatrix();poles.setMatrixAt(i,o.matrix);
+      o.position.set((s.x+x)*.5-ax,armY,(s.z+z)*.5-az);o.scale.set(Math.hypot(x-s.x,z-s.z)+.21,1,1);
+      o.updateMatrix();arms.setMatrixAt(i,o.matrix);
+      o.scale.set(1,1,1);o.position.set(x-ax,armY-.54,z-az);o.updateMatrix();body.setMatrixAt(i,o.matrix);
+      o.position.x-=r.fx*.06;o.position.z-=r.fz*.06;o.updateMatrix();plates.setMatrixAt(i,o.matrix);
+      const lineX=r.x+r.fx*r.stop,lineZ=r.z+r.fz*r.stop;
+      const line=course.data.roadSurface?.(lineX,lineZ,undefined,r.yaw,r.level);
+      o.position.set(lineX-ax,(line?.y??course.data.getHeight(lineX,lineZ))+(line?.level===undefined?.034:.125),lineZ-az);
+      o.rotation.x=line?-Math.atan(line.slopeX*r.fx+line.slopeZ*r.fz):0;
+      o.scale.x=clamp(r.width*(r.twoWay?.43:.83),2.4,5.4);o.updateMatrix();stripes.setMatrixAt(i,o.matrix);
+      o.scale.x=1;o.rotation.x=0;
+      const lit=signalColor(r,time);
       for(let j=0;j<3;j++){
-        o.position.set(s.x-s.route.fx*.194,height+4.49-.36*j,s.z-s.route.fz*.194);
+        o.position.set(x-ax-r.fx*.125,armY-.24-.30*j,z-az-r.fz*.125);
         o.updateMatrix();dots[j].setMatrixAt(i,o.matrix);
+        o.position.x-=r.fx*.072;o.position.z-=r.fz*.072;o.updateMatrix();visors.setMatrixAt(i*3+j,o.matrix);
         dots[j].setColorAt(i,color.setHex(lampColors[j]).multiplyScalar(j===lit?1.52:.018));
       }
     }
     for(const mesh of meshes){mesh.count=visible.length;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+    visors.count=visible.length*3;
   };
 }
 
 export function makeTraffic(scene,course,quality,setting,night=false,assets=[],audio=null) {
   const target=trafficSettings[setting]?.cars??trafficSettings.normal.cars;
   const max=Math.round(target*Math.min(1.23,quality.scenery+.23));
-  const graph=course.data?.traffic;
+  const graph=course.data?.traffic,streaming=course.data.live&&!course.data.usingSurvey;
   const npcs=[];
   const regular=assets.flatMap((asset,i)=>asset.kind?[]:[i]);
   const compatible=(kind,route)=>kind==='semi'?route.highway||route.width>=8.2:
-    kind==='bus'?route.width>=(route.highway?6:6.8):route.width>=6.7;
+    kind==='bus'?route.width>=(route.highway?6:6.8):route.width>=4.4;
   const trafficSpeed=route=>route.highway&&route.priority===undefined?26:route.limit;
   if(!graph?.edges?.length)return {update(){},render(){},contact(){return null;},crossedRed(){return false;},inSight(){return false;},reset(){},get count(){return 0;}};
   const rng=random(527199);
   const adjacent=new Map(),incoming=new Map(),near=new Map();
   const actorCells=new Map(),actorCellSize=48;
-  const routes=[];
+  const routes=[],routeByKey=new Map();
   const renderPool=assets.length?drawPool(scene,max+responseSize[6],night,assets):()=>{};
   const countLimit=assets.length?max:0;
   const signalBuckets=new Map(),signalAt=new Set(),arms=new Map();
   let clock=0,serial=0,pursuitLevel=0,dispatchTime=-Infinity,roadWetness=0;
   let pursuitCosts=new Map();
   let previousPosition=null,lastRed=-Infinity;
-  const airside=(x,z)=>{
+  const airside=(x,z,level)=>{
     const type=course.data.getCell?.(x,z,true);
-    return type===8||type===9;
+    return (type===8||type===9)&&!(streaming&&course.data.roadSurface(x,z,undefined,undefined,level));
   };
-  function routeClear(x,z,dx,dz,length) {
+  function routeClear(x,z,dx,dz,length,level) {
     if(!course.data.meta?.airports?.some(field=>Math.hypot(x-field.terminal[0],z-field.terminal[1])<4700+length))return true;
     const steps=Math.max(1,Math.ceil(length/6));
-    for(let i=0;i<=steps;i++)if(airside(x+dx*i/steps,z+dz*i/steps))return false;
+    for(let i=0;i<=steps;i++)if(airside(x+dx*i/steps,z+dz*i/steps,level))return false;
     return true;
   }
-  function lane(start,end,width,limit,twoWay,priority) {
+  function lane(start,end,width,limit,twoWay,priority,level) {
     const a=graph.points[start],b=graph.points[end],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
     if(length<.6)return;
     const fx=dx/length,fz=dz/length;
     const offset=(course.data.leftHandTraffic?-1:1)*(twoWay?clamp(width*.23,1.42,3.65):clamp(width*.06,.25,.90));
     const x=a[0]-fz*offset,z=a[1]+fx*offset;
-    if(!routeClear(x,z,dx,dz,length))return;
-    const r={start,end,x,z,fx,fz,length,yaw:Math.atan2(fx,fz),limit,width,twoWay,priority,highway:priority===undefined?limit>=17.95:priority>=4};
+    if(!routeClear(x,z,dx,dz,length,level))return;
+    const id=[a[0],a[1],b[0],b[1]].map(Math.round).join('/')+'/'+level;
+    const r={id,start,end,x,z,fx,fz,length,yaw:Math.atan2(fx,fz),limit,width,twoWay,priority,level,
+      highway:priority===undefined?limit>=17.95:priority>=4};
     routes.push(r);
+    routeByKey.set(id,r);
     if(!adjacent.has(start))adjacent.set(start,[]);
     adjacent.get(start).push(r);
     if(!incoming.has(end))incoming.set(end,[]);
@@ -264,21 +276,21 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       near.get(id).push(r);
     }
   }
-  for(const [a,b,mode,w,v,priority] of graph.edges) {
+  for(const [a,b,mode,w,v,priority,level] of graph.edges) {
     if(!arms.has(a))arms.set(a,new Set());
     if(!arms.has(b))arms.set(b,new Set());
     arms.get(a).add(b);arms.get(b).add(a);
-    if(mode!==2)lane(a,b,w,v,mode===0,priority);
-    if(mode!==1)lane(b,a,w,v,mode===0,priority);
+    if(mode!==2)lane(a,b,w,v,mode===0,priority,level);
+    if(mode!==1)lane(b,a,w,v,mode===0,priority,level);
   }
 
   for(const r of routes){
     const connected=[...(adjacent.get(r.end)??[]),...(incoming.get(r.start)??[])];
     r.connector=r.priority===0||r.priority===undefined&&!r.highway&&(r.limit>=15||(!r.twoWay&&r.width>=7.2&&
       connected.some(next=>next.highway&&Math.abs(wrapAngle(next.yaw-r.yaw))<.73)));
-    if(r.highway||r.connector||(arms.get(r.end)?.size??0)<3||r.width<6.6||r.length<9.5)continue;
+    if(r.highway||r.level>0||r.connector||(arms.get(r.end)?.size??0)<3||r.width<6.6||r.length<9.5)continue;
     const approaches=incoming.get(r.end);
-    if(course.data.live&&!approaches.some(next=>next.priority>=2&&next.priority<4))continue;
+    if(streaming&&!approaches.some(next=>next.priority>=2&&next.priority<4))continue;
     const [cx,cz]=graph.points[r.end];
     const start=Math.min(3.3,r.width*.32);
     let marker=null;
@@ -396,20 +408,22 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       if(police&&pursuitCosts.size&&!pursuitCosts.has(route.end)&&tries<attempts*.84)continue;
       const s=3+rng()*Math.max(1,route.length-6);
       const x=route.x+route.fx*s,z=route.z+route.fz*s;
-      if(airside(x,z))continue;
+      if(airside(x,z,route.level))continue;
       const distance=Math.hypot(x-player.x,z-player.z);
       if(distance<(initial?24:police?pursuitLevel===6?73:118:83)||distance>(initial?225:police?400:365))continue;
       const forward=(x-player.x)*forwardX+(z-player.z)*forwardZ;
       if(initial&&tries<8&&forward<-14)continue;
       if(!initial&&distance<165&&forward>distance*.68)continue;
       const [bodyWidth,,bodyLength]=asset.size;
-      if(course.blocked(x,z,route.yaw,{collisionWidth:bodyWidth,collisionLength:bodyLength})||
-        npcs.some(n=>Math.hypot(n.x-x,n.z-z)<(pursuitLevel===6?8.2:12)))continue;
-      npcs.push({route,s,x,z,yaw:route.yaw,speed:trafficSpeed(route)*(police?.88+rng()*.36:.55+rng()*.25),vx:0,vz:0,
+      const y=roadHeight(x,z,route);
+      if(course.blocked(x,z,route.yaw,{collisionWidth:bodyWidth,collisionLength:bodyLength,roadY:y})||
+        npcs.some(n=>sameHeight(y,n.y)&&Math.hypot(n.x-x,n.z-z)<(pursuitLevel===6?8.2:12)))continue;
+      const npc={route,s,x,z,y,yaw:route.yaw,speed:trafficSpeed(route)*(police?.88+rng()*.36:.55+rng()*.25),vx:0,vz:0,
         desired:.76+rng()*.36,model,bodyWidth,bodyLength,id:serial++,tint:rng()*2-1,mass:asset.mass??(1380+rng()*560),kind:asset.kind,
         roll:0,damage:0,kickX:0,kickZ:0,pushX:0,pushZ:0,turn:null,laneShift:0,lean:0,
         braking:false,hold:0,choice:0,missing:0,indicator:0,hornAt:-8,planned:null,police,lightPhase:0,
-        nextBusStop:clock+5+rng()*14});
+        nextBusStop:clock+5+rng()*14};
+      ride(npc,1);npcs.push(npc);
       return;
     }
   }
@@ -446,6 +460,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   }
 
   function footprintsOverlap(x,z,yaw,a,b) {
+    if(!sameHeight(a.y,b.road?.y??b.y))return false;
     const radius=((a.bodyLength??4.7)+(b.bodyLength??4.7))*.58+1;
     if(Math.abs(x-b.x)>radius||Math.abs(z-b.z)>radius)return false;
     return !!vehicleOverlap({x,z,yaw,bodyWidth:a.bodyWidth,bodyLength:a.bodyLength},b);
@@ -604,9 +619,9 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   function drive(npc,dt,player,time) {
     const route=npc.route,remain=route.length-npc.s;
     const lookahead=clamp(npc.speed*1.12+npc.speed*npc.speed/12,38,91);
-    const nearby=nearbyActors(npc,npc.x,npc.z,lookahead+8);
+    const nearby=nearbyActors(npc,npc.x,npc.z,lookahead+8).filter(other=>sameHeight(npc.y,other.y));
     const fx=Math.sin(npc.yaw),fz=Math.cos(npc.yaw);
-    const playerNear=!player.airborne;
+    const playerNear=!player.airborne&&sameHeight(npc.y,player.road?.y);
     const pdx=player.x-npc.x,pdz=player.z-npc.z;
     const playerAlong=pdx*fx+pdz*fz,playerAcross=pdx*fz-pdz*fx;
     const playerVX=Math.sin(player.yaw)*player.v+Math.cos(player.yaw)*(player.lateral??0);
@@ -678,7 +693,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       audio?.horn(npc.x,npc.z,player,.54+npc.tint*.11);npc.hornAt=time;
     }
     const pursuitSpeed=clamp(Math.max(route.limit*(1.18+pursuitLevel*.07),Math.abs(player.v)+4.7),0,pursuitLevel===6?32:39);
-    let desired=(npc.police&&pursuitLevel?pursuitSpeed:trafficSpeed(route)*npc.desired)*(1-npc.damage*.28);
+    let desired=(npc.police&&pursuitLevel?pursuitSpeed:trafficSpeed(route)*Math.min(1,npc.desired))*(1-npc.damage*.28);
     if(!emergency)desired*=1-roadWetness*(route.limit>19?.19:.11);
     if(npc.kind)desired=Math.min(desired,npc.kind==='semi'?(route.highway?32:19):npc.kind==='bus'?(route.highway?26:16):22);
     if(busStop)desired=Math.min(desired,Math.sqrt(Math.max(0,busStop.at-npc.s)*4.8));
@@ -717,7 +732,11 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       const clearance=Math.hypot(dx+travel*vx,dz+travel*vz);
       const crossing=leadSpeed<.63*Math.hypot(ox,oz)||npc.turn||isPlayer;
       if(crossing&&travel>.14&&clearance<(emergency?2.65:4.23)&&along>-1.1&&Math.abs(across+intendedShift)<3.7){
-        const priority=isPlayer||Boolean(obj.turn)!==Boolean(npc.turn)&&!!obj.turn||Boolean(obj.turn)===Boolean(npc.turn)&&obj.id<npc.id;
+        const yieldsAcross=!npc.turn&&npc.planned&&wrapAngle(npc.planned.yaw-route.yaw)*(course.data.leftHandTraffic?-1:1)>.38&&
+          leadSpeed<-2&&Math.abs(across)<5;
+        const priority=isPlayer||yieldsAcross||!!obj.turn&&!npc.turn||
+          Boolean(obj.turn)===Boolean(npc.turn)&&((obj.route?.priority??1)>(route.priority??1)||
+          (obj.route?.priority??1)===(route.priority??1)&&obj.id<npc.id);
         if(priority)desired=Math.min(desired,Math.max(0,(travel-.64)*4.7));
       }
     }
@@ -763,7 +782,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     npc.kickX*=Math.exp(-2.8*dt);npc.kickZ*=Math.exp(-2.8*dt);
     x+=pushX;z+=pushZ;
     const direction=wrapAngle(npc.yaw+wrapAngle(yaw-npc.yaw)*Math.min(1,dt*9.1));
-    const obstacle=course.blocked(x,z,direction,{collisionWidth:npc.bodyWidth*.93,collisionLength:npc.bodyLength*.94});
+    const obstacle=course.blocked(x,z,direction,{collisionWidth:npc.bodyWidth*.93,collisionLength:npc.bodyLength*.94,roadY:npc.y});
     if(!obstacle&&playerNear&&blockPlayer(npc,x,z,direction,player,time,fx,fz))return true;
     const occupied=nearby.find(obj=>footprintsOverlap(x,z,direction,npc,obj)&&
       (!footprintsOverlap(npc.x,npc.z,npc.yaw,npc,obj)||Math.hypot(x-obj.x,z-obj.z)<=Math.hypot(npc.x-obj.x,npc.z-obj.z)+.012));
@@ -791,6 +810,28 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       }else{arc.distance+=advance;npc.turn=arc;}
     }else npc.s=s;
     return true;
+  }
+
+  function roadHeight(x,z,route){
+    return course.data.roadSurface?.(x,z,undefined,route.yaw,route.level)?.y??course.data.getHeight(x,z);
+  }
+  function sameHeight(a,b){return !Number.isFinite(a)||!Number.isFinite(b)||Math.abs(a-b)<2.7;}
+  function ride(npc,dt){
+    const {x,z,yaw,route}=npc,sin=Math.sin(yaw),cos=Math.cos(yaw),l=assets[npc.model].size[2];
+    const wheelbase=assets[npc.model].kind?l*.32:1.4,halfTrack=npc.bodyWidth*.38;
+    const road=course.data.roadSurface?.(x,z,undefined,yaw,route.level);
+    let h,slope,across;
+    if(road){
+      h=road.y;slope=road.slopeX*sin+road.slopeZ*cos;across=road.slopeX*cos-road.slopeZ*sin;
+    }else{
+      const front=roadHeight(x+sin*wheelbase,z+cos*wheelbase,route),rear=roadHeight(x-sin*wheelbase,z-cos*wheelbase,route);
+      h=(front+rear)*.5;slope=(front-rear)/(wheelbase*2);
+      across=(roadHeight(x+cos*halfTrack,z-sin*halfTrack,route)-roadHeight(x-cos*halfTrack,z+sin*halfTrack,route))/(halfTrack*2);
+    }
+    const blend=1-Math.exp(-dt*12);
+    npc.y=mix(npc.y,h,blend);
+    npc.pitch=mix(npc.pitch??0,-Math.atan(clamp(slope,-.43,.43)),blend);
+    npc.bank=mix(npc.bank??0,Math.atan(clamp(across,-.18,.18))+(npc.lean??0),blend);
   }
 
   const interval=.05;
@@ -834,14 +875,13 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       for(let i=npcs.length-1;i>=0;i--){
         const n=npcs[i];
         n.lightPhase=Math.floor(time*7+n.id)%2;
-        n.oldX=n.x;n.oldZ=n.z;n.oldYaw=n.yaw;
-        if(Math.hypot(n.x-player.x,n.z-player.z)>510||n.retired!==undefined&&time-n.retired>8||!drive(n,interval,player,time)||airside(n.x,n.z)){
+        n.oldX=n.x;n.oldZ=n.z;n.oldY=n.y;n.oldYaw=n.yaw;n.oldPitch=n.pitch;n.oldBank=n.bank;
+        if(Math.hypot(n.x-player.x,n.z-player.z)>510||n.retired!==undefined&&time-n.retired>8||!drive(n,interval,player,time)||airside(n.x,n.z,n.route.level)){
           n.removedThisStep=true;
           npcs.splice(i,1);
         }
         else{
-          n.stepMeters=Math.hypot(n.x-n.oldX,n.z-n.oldZ);
-          n.wheelMeters=(n.wheelMeters??0)+n.stepMeters;
+          ride(n,interval);
         }
       }
       acc-=interval;
@@ -864,11 +904,11 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     }
   }
 
-  function contact(x,z,yaw,car) {
+  function contact(x,z,yaw,car,from) {
     const pose={x,z,yaw,collisionWidth:car.collisionWidth,collisionLength:car.collisionLength};
     for(const n of npcs){
       const radius=((car.collisionLength??4.6)+n.bodyLength)*.62+1;
-      if(Math.abs(x-n.x)>radius||Math.abs(z-n.z)>radius)continue;
+      if(Math.abs(x-n.x)>radius||Math.abs(z-n.z)>radius||!sameHeight(n.y,from?.y))continue;
       const hit=vehicleOverlap(pose,n);
       if(!hit)continue;
       return {...hit,other:collidingActor(n,x,z,yaw)};
@@ -976,6 +1016,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
 
     let lead=null,left=false,right=false;
     for(const n of npcs){
+      if(!sameHeight(n.y,player.road?.y))continue;
       const dx=n.x-player.x,dz=n.z-player.z;
       if(Math.abs(dx)>155||Math.abs(dz)>155)continue;
       const along=dx*fx+dz*fz,across=dx*fz-dz*fx,rel=n.vx*fx+n.vz*fz;
@@ -999,6 +1040,21 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};
     return {lead,left,right,lane};
   }
-  return {update,crossedRed,inSight,scan,render(player,dark){renderPool(npcs,course,player,Math.min(1,acc/interval),dark);renderSignals(player,clock);},contact,
+  return {update,crossedRed,inSight,scan,render(player,dark){renderPool(npcs,player,Math.min(1,acc/interval),dark);renderSignals(player,clock);},contact,
+    transferTo(next){next.restore?.(npcs,serial);},
+    restore(previous,nextSerial){
+      for(const npc of previous){
+        const route=routeByKey.get(npc.route.id);
+        if(!route)continue;
+        npc.route=route;
+        if(npc.planned)npc.planned=routeByKey.get(npc.planned.id)??null;
+        if(npc.turn){
+          const exit=routeByKey.get(npc.turn.next.id);
+          if(exit)npc.turn.next=exit;else npc.turn=null;
+        }
+        npcs.push(npc);
+      }
+      ready=npcs.length>0;serial=nextSerial;
+    },
     reset(){npcs.length=0;ready=false;acc=0;refresh=.4;previousPosition=null;lastLane=null;lastRed=dispatchTime=-Infinity;pursuitCosts.clear();},get count(){return npcs.length;}};
 }

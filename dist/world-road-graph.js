@@ -38,12 +38,15 @@ export function buildRoadGraph(tiles){
         if(!part)continue;
         const [x,z,ex,ez]=part,level=road.level;
         if(Math.hypot(ex-x,ez-z)<.55)continue;
-        const start=node(tile.ox+x,tile.oz+z,level),end=node(tile.ox+ex,tile.oz+ez,level);
+        const atGrade=(x,z)=>x>.05&&z>.05&&x<tile.size-.05&&z<tile.size-.05;
+        const startLevel=level>0&&i===1&&atGrade(x,z)?0:level;
+        const endLevel=level>0&&i===path.length-1&&atGrade(ex,ez)?0:level;
+        const start=node(tile.ox+x,tile.oz+z,startLevel),end=node(tile.ox+ex,tile.oz+ez,endLevel);
         if(start===end)continue;
         // Roads that terminate at another feature may need a connecting vertex
         // after the vector source's line simplification.
-        if(i===1||x!==path[i-1].x||z!==path[i-1].z)endpoint(start,level);
-        if(i===path.length-1||Math.abs(ex-path[i].x)+Math.abs(ez-path[i].z)>.001)endpoint(end,level);
+        if(i===1||x!==path[i-1].x||z!==path[i-1].z)endpoint(start,startLevel);
+        if(i===path.length-1||Math.abs(ex-path[i].x)+Math.abs(ez-path[i].z)>.001)endpoint(end,endLevel);
         segments.push({start,end,road});
       }
     }
@@ -53,7 +56,7 @@ export function buildRoadGraph(tiles){
     const id=Math.min(start,end)+'/'+Math.max(start,end)+'/'+mode;
     if(written.has(id))return;
     written.add(id);
-    edges.push([start,end,road.mode,road.width,road.speed,road.priority]);
+    edges.push([start,end,road.mode,road.width,road.speed,road.priority,road.level]);
   }
   for(const {start,end,road} of segments){
     const [x,z]=points[start],[ex,ez]=points[end],dx=ex-x,dz=ez-z,len2=dx*dx+dz*dz;

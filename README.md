@@ -39,9 +39,9 @@ Use the [browser version](https://ayn2023-jpg.github.io/apex-motorworld/) if you
 
 The browser game and Windows app share one launcher with searchable Garage, separate Display, Driving, Audio and Content settings, and staged loading with a lower-graphics retry. All editions offer frame rate targets, adaptive resolution, and standard controller support. [Platform compatibility and Xbox browser play](docs/platforms.md)
 
-## Live USA world
+## World
 
-Select **United States** in Drive to explore the detailed New York City survey and the nationwide atlas. Start in a New York district or choose a destination on the atlas after launching. Outside the bundled NYC coverage, the game streams aerial imagery, elevation, roads, buildings, and water. An internet connection is required for uncached live tiles. Select **Japan** for seven bundled regions.
+Select **World** in Drive to explore the detailed New York City survey and the worldwide atlas. Start in a New York district or choose a destination from the launcher or atlas. Outside the bundled NYC coverage, the game streams aerial imagery, elevation, roads, buildings, and water. An internet connection is required for uncached live tiles. Select **Japan** for seven bundled regions.
 
 Press **M** to open the live atlas. Drag to pan, scroll to zoom, then click a point and choose **Travel here** or **Set waypoint**. The location menu includes JFK, LaGuardia, LAX and boat garages. Regional coverage, imagery dates and building heights vary by source. If a layer fails, other layers continue loading. Road guidance uses the currently streamed road network.
 
@@ -53,7 +53,7 @@ Updates to main publish the browser game and a Windows x64 installer from the sa
 
 | Region | Explore | Data and in-game details |
 |---|---|---|
-| United States · New York City | Manhattan, Brooklyn, Queens, the Bronx, and Staten Island | NYC building surveys and street centerlines, USGS elevation, harbor shorelines, bridges, and a section of the elevated 7 line in Queens. |
+| World · New York City | Manhattan, Brooklyn, Queens, the Bronx, and Staten Island | NYC building surveys and street centerlines, USGS elevation, harbor shorelines, bridges, and a section of the elevated 7 line in Queens. |
 | New York airports | JFK and LaGuardia | Runways, taxiways, terminals, simulated gate traffic, and player autoland. |
 | New York waterways | Hudson River, East River, Jamaica Bay | Three launch points and garages for runabouts, yachts, and larger vessels. |
 | Japan · Hokkaidō | Sapporo, Muroran, Sarabetsu | Project PLATEAU surveys span an urban grid, a port city, and rural roads. |
