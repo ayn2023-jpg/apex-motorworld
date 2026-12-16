@@ -1,12 +1,12 @@
 .game-launcher {
-  --desktop-bg: #111821;
-  --desktop-panel: #18232f;
-  --desktop-line: #314051;
-  --desktop-text: #eef4f8;
-  --desktop-muted: #a7b6c6;
-  --desktop-accent: #72e1c4;
-  --desktop-radius: 9px;
-  --desktop-space: clamp(14px, 2vw, 29px);
+  --desktop-bg: #0b1017;
+  --desktop-panel: #141c26;
+  --desktop-line: #323f4f;
+  --desktop-text: #f1f3f4;
+  --desktop-muted: #afbdcc;
+  --desktop-accent: #ffc386;
+  --desktop-radius: 12px;
+  --desktop-space: clamp(16px, 2.3vw, 36px);
 }
 
 .game-launcher body { overflow: hidden; background: var(--desktop-bg); }
@@ -15,7 +15,7 @@
   grid-template: 54px minmax(0, 1fr) / clamp(132px, 13vw, 190px) minmax(0, 1fr);
   height: 100dvh;
   color: var(--desktop-text);
-  background: var(--desktop-bg);
+  background: radial-gradient(ellipse at 76% 0%, #1c2a3a, var(--desktop-bg) 64%);
 }
 .desktop-sidebar {
   grid-area: 1 / 1 / -1 / 2;
@@ -23,7 +23,7 @@
   flex-direction: column;
   padding: 19px 12px 13px;
   gap: 26px;
-  background: #0c131b;
+  background: #0b1119;
   border-right: 1px solid var(--desktop-line);
 }
 .desktop-sidebar .brand {
@@ -58,9 +58,9 @@
   background: #586b7f;
 }
 .desktop-sidebar .nav-tab.selected {
-  background: #192e37;
-  border-color: #2b4c55;
-  color: #e7fffa;
+  background: #221d1a;
+  border-color: #514033;
+  color: #fff3e4;
 }
 .desktop-sidebar .nav-tab.selected::before { background: var(--desktop-accent); }
 .desktop-sidebar-footer { display: grid; gap: 12px; margin-top: auto; }
@@ -83,7 +83,7 @@
   justify-content: space-between;
   padding: 0 var(--desktop-space);
   border-bottom: 1px solid var(--desktop-line);
-  background: #121d28;
+  background: #0e151f;
   font-size: 1.06rem;
   font-weight: 600;
 }
@@ -108,11 +108,13 @@
 .game-launcher #menu .primary.start {
   justify-content: center;
   min-height: 45px;
-  background: var(--desktop-accent);
-  color: #10241f;
+  background: linear-gradient(110deg, #ffc489, #ed9c63);
+  color: #1e120e;
   border: 0;
-  border-radius: 5px;
+  border-radius: 7px;
   font-style: normal;
+  font-weight: 800;
+  box-shadow: 0 6px 24px #f0a26824;
 }
 .game-launcher #menu .primary.start .play-icon { border-left-color: currentColor; }
 .desktop-kicker {
@@ -125,36 +127,39 @@
 
 .game-launcher #drive {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(222px, .41fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(250px, .36fr);
+  gap: clamp(12px, 1.5vw, 22px);
   padding: var(--desktop-space);
+  max-width: 1860px;
+  margin-inline: auto;
 }
 .game-launcher .city-hero {
   align-items: end;
   height: auto;
-  min-height: clamp(300px, 46vh, 480px);
+  min-height: clamp(330px, 53vh, 640px);
   padding: clamp(18px, 3vw, 38px);
-  background: #152638 var(--desktop-location) center / cover no-repeat;
+  background: #152638 var(--desktop-location, url(assets/nyc-launcher.jpg)) center 57% / cover no-repeat;
   border-radius: var(--desktop-radius);
   border: 1px solid var(--desktop-line);
 }
 .game-launcher .city-hero[data-map-type="map"] { background-position: right center; }
 .game-launcher .city-hero:before {
-  background: linear-gradient(95deg, #102032da, #0d182352 68%, #0d182314),
-    linear-gradient(0deg, #101923 1%, #10192386 37%, transparent 86%);
+  background: linear-gradient(90deg, #101722a3, #0d18231c 68%, transparent),
+    linear-gradient(0deg, #080d15fa 3%, #0a101884 44%, transparent 78%);
 }
 .game-launcher .hero .eyebrow { color: var(--desktop-accent); font-size: .76rem; }
 .game-launcher .hero .eyebrow i { background: var(--desktop-accent); }
 .game-launcher .city-hero h1 {
   margin: 8px 0 13px;
-  font-size: clamp(2.8rem, 6.6vw, 6.7rem);
+  font-size: clamp(3rem, 6vw, 7.3rem);
   font-style: normal;
   text-transform: uppercase;
-  letter-spacing: -.025em;
-  line-height: .91;
+  letter-spacing: -.038em;
+  line-height: .88;
+  text-wrap: balance;
 }
 .game-launcher .city-hero h1 span { color: var(--desktop-text); }
-.game-launcher .hero .intro { max-width: 410px; color: #dde6ed; font-size: 1.06rem; }
+.game-launcher .hero .intro { max-width: 500px; color: #e0e6ed; font-size: clamp(1rem, 1.14vw, 1.24rem); text-wrap: pretty; }
 .game-launcher .hero-actions { margin-top: 16px; }
 .game-launcher .hero-actions .secondary { min-height: 38px; padding: 6px 12px; }
 .game-launcher .city-coordinate { display: none; }
@@ -167,19 +172,10 @@
   padding: clamp(13px, 1.5vw, 23px);
   border-radius: var(--desktop-radius);
   border: 1px solid var(--desktop-line);
-  background: var(--desktop-panel);
+  background: linear-gradient(155deg, #1c2837, var(--desktop-panel) 65%);
 }
 .desktop-session h2 { font: 600 1.27rem Barlow, sans-serif; }
-.desktop-session .mode-picker { display: flex; gap: 3px; }
-.desktop-session .mode-picker button {
-  flex: 1;
-  white-space: nowrap;
-  padding: 7px;
-  font-size: .88rem;
-  letter-spacing: 0;
-  text-transform: none;
-}
-.desktop-session .mode-picker button.selected { background: #2b474b; border-color: #517c79; color: #d6fff4; }
+.desktop-session-controls label { font-weight: 600; }
 .desktop-session .city-options { display: grid; gap: 4px; margin-top: 10px; }
 .desktop-session .city-options label { font-size: .88rem; color: var(--desktop-muted); }
 .desktop-session .city-options select {
@@ -202,19 +198,24 @@
 
 .game-launcher .circuits { grid-column: 1 / -1; padding: 0; }
 .game-launcher .circuits .section-bar { margin: 3px 0 10px; }
-.game-launcher .circuits h2 { font: 600 1.28rem Barlow, sans-serif; }
+.game-launcher .circuits h2 { font: 600 1.4rem Barlow, sans-serif; }
 .game-launcher .track-list {
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(9px, 1.5vw, 19px);
 }
 .game-launcher .track-card {
-  min-height: 117px;
-  padding: 10px 8px;
-  border-radius: 6px;
+  min-height: 132px;
+  padding: 14px 17px;
+  border-radius: var(--desktop-radius);
   border-color: var(--desktop-line);
+  background-image: linear-gradient(95deg, #111923f7, #11192377 70%, #10172155), var(--art);
+  background-position: center;
+  transition: border-color 130ms, filter 130ms;
 }
-.game-launcher .track-card.selected { border-color: var(--desktop-accent); }
-.game-launcher .track-card strong { font-size: 1.35rem; }
+.game-launcher .track-card[data-track="usa"] { --art: url(assets/nyc-launcher.jpg) !important; background-position: center 62%; }
+.game-launcher .track-card:hover { filter: brightness(1.14); }
+.game-launcher .track-card.selected { border-color: var(--desktop-accent); box-shadow: inset 0 -3px var(--desktop-accent); }
+.game-launcher .track-card strong { font-size: clamp(1.38rem, 2.25vw, 2.2rem); }
 .game-launcher .track-card em { display: none; }
 .game-launcher .track-card small { color: #e5edf5; }
 .desktop-shortcuts {
@@ -266,7 +267,7 @@
 .game-launcher .garage-info { min-width: 0; }
 .game-launcher .desktop-settings { grid-template-columns: minmax(0, 780px); gap: 12px; }
 .desktop-settings-categories { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; }
-.desktop-settings-categories [aria-pressed="true"] { background: #25423c; border-color: var(--desktop-accent); }
+.desktop-settings-categories [aria-pressed="true"] { background: #33271f; border-color: var(--desktop-accent); }
 .game-launcher .desktop-settings .setting-panel label { gap: 12px; }
 .game-launcher .desktop-settings .setting-panel select { flex-shrink: 0; max-width: 48%; }
 .game-launcher .setting-panel { min-width: 0; background: var(--desktop-panel); border-color: var(--desktop-line); border-radius: 7px; }
@@ -280,7 +281,7 @@
   align-items: center;
   grid-template-columns: minmax(320px, .76fr) minmax(0, 1fr);
   background: linear-gradient(90deg, #101720 4%, #101720ef 30%, #10172012 74%),
-    linear-gradient(0deg, #0b111bec, transparent 42%), #101720 url(assets/hero.jpg) 65% 52% / cover;
+    linear-gradient(0deg, #0b111bec, transparent 42%), #101720 url(assets/nyc-launcher.jpg) 65% 52% / cover;
 }
 .desktop-splash-content {
   display: grid;
@@ -334,9 +335,10 @@
   margin: 20px clamp(20px, 5vw, 70px);
   padding: clamp(16px, 2.7vw, 34px);
   gap: 11px;
-  background: #101a26eb;
-  border: 1px solid #465c70;
+  background: #101822ee;
+  border: 1px solid #5d5126;
   border-radius: var(--desktop-radius);
+  box-shadow: 0 16px 76px #050911a8;
 }
 .desktop-load-identity { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; }
 #desktop-load-vehicle { color: var(--desktop-muted); font-size: .87rem; }
@@ -349,12 +351,22 @@
 }
 .game-launcher #loading-note { color: #c4d1df; font-size: 1rem; }
 .game-launcher #loading .loading-line { display: none; }
+.desktop-load-progress {
+  height: 5px;
+  width: 100%;
+  accent-color: var(--desktop-accent);
+  border: 0;
+  border-radius: 3px;
+  background: #303b48;
+}
+.desktop-load-progress::-webkit-progress-bar { background: #303b48; border-radius: 3px; }
+.desktop-load-progress::-webkit-progress-value { background: var(--desktop-accent); border-radius: 3px; }
 .desktop-load-stages { display: grid; gap: 4px; list-style-type: none; padding: 0; margin: 5px 0; }
 .desktop-load-stages li { display: flex; align-items: center; gap: 9px; padding: 6px; color: var(--desktop-muted); font-size: .94rem; }
 .desktop-load-stages li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1px solid #8195a8; }
 .desktop-load-stages [data-state="active"] {
-  color: #ecfffc;
-  background: #25423c;
+  color: #fff3e4;
+  background: #33271f;
   border-radius: 4px;
 }
 .desktop-load-stages [data-state="active"]::before, .desktop-load-stages [data-state="done"]::before {
@@ -365,6 +377,76 @@
 .desktop-load-stages [data-state="failed"]::before { border-color: #ff9b8a; background: #ff9b8a; }
 .game-launcher #cancel-load { justify-self: start; min-height: 36px; padding: 7px 12px; }
 .desktop-load-retry { justify-self: start; }
+
+.race-label h2 {
+  font-style: normal;
+  line-height: .94;
+  text-shadow: 0 2px 12px #050a10dd;
+}
+.race-label p, #timer-box > span { color: var(--desktop-accent); }
+.hud-condition span, .hud-tools #fps, .hud-tools button, .gauges:not(.cockpit-instruments) {
+  border-radius: 6px;
+}
+.hud-course canvas {
+  display: block;
+  border-radius: 9px;
+  box-shadow: 0 8px 30px #04070b77;
+}
+.game-launcher #paused .overlay-card, .game-launcher #infotainment {
+  border: 1px solid var(--desktop-line);
+  border-radius: var(--desktop-radius);
+  background: #111b27f2;
+}
+#world-source-status {
+  position: fixed;
+  bottom: 2px;
+  left: 6px;
+  z-index: 8;
+  padding: 2px 5px;
+  background: #121a20dc;
+  color: white;
+  font: 10px system-ui, sans-serif;
+  pointer-events: none;
+}
+#live-atlas {
+  width: min(94vw, 1100px);
+  padding: clamp(12px, 2vw, 24px);
+  background: var(--desktop-panel);
+  color: var(--desktop-text);
+  border: 1px solid var(--desktop-line);
+  border-radius: var(--desktop-radius);
+  box-shadow: 0 18px 70px #05080c9c;
+}
+#live-atlas header, #live-atlas footer, .atlas-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 8px;
+}
+#live-atlas header strong, #live-atlas footer span { margin-right: auto; }
+#live-atlas header strong { font: 800 clamp(1.3rem, 2.3vw, 1.9rem) Condensed, sans-serif; }
+#live-atlas canvas {
+  width: 100%;
+  height: min(58vh, 650px);
+  display: block;
+  border: 1px solid var(--desktop-line);
+  border-radius: 6px;
+  touch-action: none;
+  cursor: crosshair;
+}
+#live-atlas a { color: inherit; }
+#live-atlas button, #live-atlas select {
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--desktop-text);
+  background: #202d3b;
+  border: 1px solid #46586b;
+  border-radius: 5px;
+}
+#live-atlas button[data-go]:not(:disabled) { background: var(--desktop-accent); color: #1e120e; font-weight: 700; }
+#live-atlas small { color: var(--desktop-muted); font-size: .75rem; }
+#gfx-command { color: var(--desktop-text); background: var(--desktop-panel); }
 
 @media (max-width: 1080px) {
   .game-launcher .garage-layout { grid-template-columns: minmax(0, 1fr); }
@@ -395,6 +477,24 @@
   .desktop-sidebar { padding-right: 49px; }
   .game-launcher #menu > main { grid-area: 2 / 1; }
   .game-launcher #drive, .desktop-garage-workspace { grid-template-columns: minmax(0,1fr); }
-  .game-launcher .city-hero { min-height: 180px; }
+  .game-launcher .city-hero { min-height: 235px; }
   .game-launcher #loading, .desktop-splash { grid-template-columns: minmax(0,1fr); }
+  .race-label h2 { max-width: 42vw; font-size: clamp(1.35rem, 5.4vw, 2rem); }
+  .hud-tools { gap: 4px; }
+  .hud-tools #fps { display: none; }
 }
+
+@media (max-width: 400px) {
+  .game-launcher .track-list { grid-template-columns: minmax(0, 1fr); }
+  .game-launcher .track-card { min-height: 102px; }
+}
+#room-form input { width: min(16rem, 53%); }
+.room-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .8rem; }
+#room-status, #room-chat-status { min-height: 1.2em; margin: .65rem 0 0; }
+#room-hud { position: absolute; top: 6.5rem; right: 1rem; pointer-events: auto; }
+#room-chat { width: min(440px, calc(100% - 2rem)); }
+#room-chat form { display: flex; gap: .5rem; }
+#room-chat input { flex: 1; min-width: 0; }
+#room-messages { height: min(240px, 38vh); overflow: auto; padding: 0; list-style: none; }
+#room-messages li { margin-bottom: .55rem; overflow-wrap: anywhere; }
+#room-messages strong { margin-right: .3rem; }

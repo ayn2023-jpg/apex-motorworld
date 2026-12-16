@@ -192,7 +192,10 @@ export function buildVectorTile(tile,layers,materials){
       for(const line of f.loadGeometry()){
         const way=line.map(q=>new T.Vector3(q.x*size/f.extent,0,q.y*size/f.extent));
         if(way.length<2)continue;
-        const highway=/motorway|trunk/.test(kind),w=air?(kind==='runway'?46:18):highway?15:/primary|secondary/.test(kind)?11:6.8;
+        const highway=/motorway|trunk/.test(kind);
+        const ramp=!air&&(Number(p.ramp)===1||kind.endsWith('_link'));
+        const lanes=Number(p.lanes);
+        const w=air?(kind==='runway'?46:18):ramp?(lanes>=2?7.4:4.6):highway?15:/primary|secondary/.test(kind)?11:6.8;
         const curve=new T.CatmullRomCurve3(way,false,'centripetal'),length=curve.getLength();
         if(length<1)continue;
         const points=curve.getPoints(Math.min(400,Math.max(way.length-1,Math.ceil(length/9))));
@@ -200,12 +203,23 @@ export function buildVectorTile(tile,layers,materials){
         const ground=air?()=>elev:height;
         if(air)strips.push({points,width:w,elev,name:p.ref??p.name});
         ctx.beginPath();points.forEach((v,j)=>j?ctx.lineTo(v.x,v.z):ctx.moveTo(v.x,v.z));ctx.strokeStyle='rgb('+(air?8:2)+',0,0)';ctx.lineWidth=w;ctx.stroke();
-        ribbon(points,w,0,.09,materials.road,ground);
-        ribbon(points,air?.42:.13,0,.12,air?materials.white:materials.yellow,ground);
+        const lift=air?.09:ramp?.08:highway?.10:.09;
+        ribbon(points,w,0,lift,materials.road,ground);
+        if(!ramp||lanes>=2)ribbon(points,air?.42:.13,0,lift+.035,air||ramp?materials.white:materials.yellow,ground);
         if(!air){
-          roads.push({points,width:w,mode:p.oneway===1?1:p.oneway===-1?2:0,speed:highway?28:12});
-          ribbon(points,highway?.25:.42,w*.5,.19,materials.trim,ground);
-          ribbon(points,highway?.25:.42,-w*.5,.19,materials.trim,ground);
+          const priority=ramp?0:highway?4:/primary|secondary/.test(kind)?3:/tertiary/.test(kind)?2:1;
+          const direction=Number(p.oneway);
+          const mode=direction===-1?2:direction===1||p.oneway==='yes'?1:0;
+          const speedTag=String(p.maxspeed??'');
+          const signed=Number.parseFloat(speedTag)*(speedTag.includes('mph')?.44704:1/3.6);
+          const speed=signed>=3&&signed<=42?signed:[14,10,13,15,28][priority];
+          const level=Number(p.layer)||(p.brunnel==='bridge'?1:0);
+          const restricted=p.access==='no'||p.access==='private'||/^(driveway|parking_aisle)$/.test(p.service);
+          roads.push({points,drivePoints:restricted?null:way,width:w,mode,speed,priority,level});
+          const edgeMaterial=ramp?materials.white:materials.trim;
+          const edgeWidth=ramp?.12:highway?.25:.42;
+          ribbon(points,edgeWidth,w*.5-edgeWidth*.5,lift+(ramp?.035:.10),edgeMaterial,ground);
+          ribbon(points,edgeWidth,-w*.5+edgeWidth*.5,lift+(ramp?.035:.10),edgeMaterial,ground);
           let next=15;for(let j=1;j<points.length;j++){
             next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=30;
             const v=points[j],d=v.clone().sub(points[j-1]).normalize();

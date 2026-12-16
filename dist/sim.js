@@ -1,4 +1,5 @@
 import {makeStreamWorld} from './worldStreamer.js';
+import {roomVehicles} from './room-vehicles.js';
 import {cinema} from './ultraGraphics10x.js';
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
@@ -300,7 +301,7 @@ function contactShadow() {
   return new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,opacity:.78,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
 }
 
-export async function makeSession({host,course,car,audio,options,updateHud,readNavigation=()=>null,readConsole=()=>undefined,readMinimap=()=>null,reportLoad=()=>{},requestConsole,consoleControl,requestPause,requestMap,requestGarage,requestBoatGarage,isDialogOpen,bestLap,lost}) {
+export async function makeSession({host,course,car,audio,options,updateHud,readNavigation=()=>null,readConsole=()=>undefined,readMinimap=()=>null,reportLoad=()=>{},requestConsole,consoleControl,requestPause,requestMap,requestGarage,requestBoatGarage,isDialogOpen,bestLap,lost,readRoomPeers=()=>[],roomRegion}) {
   const drawHud=updateHud;
   const quality=qualityLevels[options.quality];
   const [visual,trafficModels]=await Promise.all([
@@ -343,6 +344,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const film=cinema(renderer,scene,visual.root);
   const vehicle=createVehicle({...car,collisionWidth:visual.size.width,collisionLength:visual.size.length},course,traffic);
   const state=vehicle.state;
+  let otherVehicles;
   const driver=driverAssistance(options);
   let radar=null,nextScan=0;
   state.damageEnabled=options.damageModel!=='off';
@@ -990,6 +992,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }else if(boat){const b=boat.state;audio.tick({...b,rpm:700+b.throttle*3000,slip:0,burnout:0,surface:"water"},weather,car,jet,boatCabin);}
       else audio.tick(state,weather,car,jet,cameraMode===1);
       const pose=flight?.state??boat?.state??state;
+      const peers=readRoomPeers();
+      if(peers.length&&!otherVehicles)otherVehicles=roomVehicles(scene);
+      otherVehicles?.update(peers,roomRegion,position,dt);
       if(open&&(Math.hypot(pose.x-shadowX,pose.z-shadowZ)>(flight?23:.95)||Math.abs(pose.yaw-shadowYaw)>.038)){
         renderer.shadowMap.needsUpdate=true;shadowX=pose.x;shadowZ=pose.z;shadowYaw=pose.yaw;
       }
@@ -1039,6 +1044,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     host.removeEventListener('pointerdown',audio.wake);
     canvas.removeEventListener('webglcontextlost',contextLost);
     visual.mirrors?.dispose();
+    otherVehicles?.dispose();
     disposeScene(scene);
     world.dispose();
     renderer.dispose();
@@ -1144,6 +1150,10 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     message(location.name,2.2);
   }
   return {setPause,restart,clearInput,dispose,respawn,togglePark,toggleFlight,toggleSignal,toggleCruise,toggleRoute,toggleAutoland,setDrivingOptions,music:audio,openBoatGarage,launchBoat,returnToCar,adjustDisplayMount,docks,
+    roomPose(){
+      const {x,y,z}=position;
+      return {region:roomRegion,x,y,z,yaw:(flight?.state??boat?.state??state).yaw,type:flight?'plane':boat?'boat':'car'};
+    },
     setGraphics(settings){
       Object.assign(options,{ultraFx:settings.ultraFx,resolution:settings.resolution,viewDistance:settings.viewDistance,
         frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint});

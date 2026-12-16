@@ -2,6 +2,10 @@ Apex Weather Motorclub
 
 New York City map
 
+Photographic PBR materials by ambientCG. The NYC renderer uses resized maps
+from Asphalt031, Bricks074, Facade018A, and PavingStones136.
+https://ambientcg.com/
+
 NYC Department of City Planning, NYC 3D Model by Community District.
 https://data.cityofnewyork.us/City-Government/NYC-3D-Model-by-Community-District/u5j4-zxpn
 The Manhattan, Bronx, Brooklyn, parks and Queens airport surveys use their shared coordinate system. Building foundations follow the reconstructed local terrain. The airport causeways are game-world bridges connecting the available surveys.

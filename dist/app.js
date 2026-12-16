@@ -1,7 +1,6 @@
-import {usa,liveData} from './worldStreamer.js';
+import {usa,liveData,destinations} from './worldStreamer.js';
 import {openAtlas} from './live-atlas.js';
-import { tracks, cars, cameraNames, cityDistricts, clamp, formatTime, manhattan, japan, japanRegions, viewDistances } from './data.js?v=33';
-import { buildCourse } from './course.js';
+import { cars, cameraNames, cityDistricts, clamp, formatTime, japan, japanRegions, viewDistances } from './data.js?v=33';
 import { factoryTune, normalizeTune, tuneCar, tuneOptions } from './tuning.js?v=31';
 import { makeAudio } from './audio.js?v=27';
 import { addMusic,readMusic,clearMusic } from './music-library.js?v=21';
@@ -16,13 +15,15 @@ import { mapBearing, mapEdgePoint, sameRunway } from './navigation.js';
 import {chooseAssetPack} from './asset-pack.js?v=29';
 import { setupInfotainment } from './infotainment.js?v=30';
 import { controllerMenus } from './controller.js';
+import { setupRooms } from './rooms.js';
 
 const $=id=>document.getElementById(id);
 for(const plane of fleet)$('aircraft-choice').add(new Option(plane.name,plane.id));
 const settingsKey='apex-weather-settings-v2';
 const defaults={quality:'high',camera:'0',units:'kmh',weather:'circuit',daylight:'golden',traffic:'normal',transmission:'auto',assist:'on',repair:'on',volume:'62',track:'usa',car:'vesper',mode:'free',spawn:'5'};
-const locations=[usa,manhattan,japan,...tracks];
-const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free','trial'],spawn:cityDistricts.map((_,i)=>String(i+1))};
+const locations=[usa,japan];
+const usDepartures=destinations.slice(3);
+const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free'],spawn:[...cityDistricts.map((_,i)=>String(i+1)),...usDepartures.map((_,i)=>'live:'+i)]};
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key))||{}; }
   catch { return {}; }
@@ -48,14 +49,14 @@ for (const [key,values] of Object.entries(choices)) if (!values.includes(prefere
 if (!Number.isFinite(Number(preferences.volume))) preferences.volume=defaults.volume;
 for(const key of ['musicMix','engineMix','effectsMix'])preferences[key]=String(clamp(Number(preferences[key])||0,0,100));
 preferences.cruiseMph=String(clamp(Number(preferences.cruiseMph)||65,20,120));
-const bests=read('apex-weather-bests');
 const storedTunes=read('apex-weather-tunes');
 const tunes=Object.fromEntries(cars.map(car=>[car.id,normalizeTune(storedTunes[car.id])]));
-const courses=new Map(tracks.map(spec=>[spec.id,buildCourse(spec)]));
 const currentCar=()=>tuneCar(cars.find(car=>car.id===preferences.car),tunes[preferences.car]);
 const persist=()=>save(settingsKey,preferences);
 let session=null,showroom=null,tab='drive',loadId=0,toastTimer;
-let activeCity=null,activeTrial=false,returnToPause=false,lastRace=null,waypoint=null,midtown=null;
+const rooms=setupRooms({get:$,preferences,save:persist,session:()=>session,
+  canChat:()=>!!session&&$('paused').hidden&&!document.querySelector('dialog[open]')});
+let activeCity=null,returnToPause=false,lastRace=null,waypoint=null,midtown=null;
 let garageReturn=null;
 const audioMix=prefs=>({music:Number(prefs.musicMix)/100,engine:Number(prefs.engineMix)/100,effects:Number(prefs.effectsMix)/100,duck:prefs.ducking==='on'});
 const infotainment=setupInfotainment({get:$,session:()=>session,openMap,drawRoads:drawGpsRoads,settings:preferences,save:persist,apply(settings){
@@ -128,20 +129,14 @@ function refreshJapan(){
 }
 function selectTrack(id) {
   preferences.track=id;
-  const city=id==='manhattan'||id==='japan'||id==='usa';
-  $('city-options').hidden=id!=='manhattan';
+  $('city-options').hidden=id!=='usa';
   $('sapporo-options').hidden=id!=='japan';
   const selection=id==='japan'?activeJapan():locations.find(place=>place.id===id);
-  $('drive-region').textContent=id==='manhattan'?'New York':selection.name;
+  $('drive-region').textContent=selection.name;
   $('drive-location').textContent=selection.name;
-  $('drive-eyebrow').textContent=id==='japan'?'Japan open world':id==='manhattan'?'New York City open world':selection.kind;
+  $('drive-eyebrow').textContent=id==='japan'?'Japan open world':selection.kind;
   $('drive-intro').textContent=id==='japan'?'Explore seven surveyed cities and towns. Use the city selector here or travel from the map while driving.':
-    id==='manhattan'?'Drive all five boroughs in one map. Cross the Verrazzano Narrows or take off from JFK and LaGuardia.':selection.tag;
-  for(const btn of document.querySelectorAll('[data-mode]')) {
-    btn.disabled=city&&btn.dataset.mode==='trial';
-    btn.title=btn.disabled?'Time Trial is available on the three closed circuits.':'';
-  }
-  if(city&&preferences.mode==='trial') setMode('free');
+    'Drive the five surveyed NYC boroughs offline. Travel farther across the United States with live map data.';
   for (const el of document.querySelectorAll('[data-track]')) {
     const active=el.dataset.track===id;
     el.classList.toggle('selected',active);
@@ -152,12 +147,10 @@ function selectTrack(id) {
 }
 for (const spec of locations) {
   const btn=document.createElement('button');
-  btn.className='track-card';
+  btn.className='track-card city-card';
   btn.dataset.track=spec.id;
-  const city=spec===manhattan||spec===japan||spec===usa;
-  btn.style.setProperty('--art',spec===japan?'url(assets/sapporo/map.png)':city?'url(assets/manhattan/map.webp)':`url(assets/${spec.id}.jpg)`);
-  if(city)btn.classList.add('city-card');
-  const description=spec===usa?'Stream terrain, streets and buildings by GPS':spec===japan?'Sapporo and six more locations':city?'Five boroughs · JFK · LaGuardia':`${(courses.get(spec.id).length/1000).toFixed(2)} km · ${spec.tag}`;
+  btn.style.setProperty('--art',spec===japan?'url(assets/sapporo/map.png)':'url(assets/manhattan/map.webp)');
+  const description=spec===usa?'Bundled NYC · Live national atlas':'Sapporo and six more locations';
   btn.innerHTML=`<span><span class="track-kind">${spec.kind}</span><strong>${spec.name}</strong><small>${description}</small></span><em></em>`;
   btn.addEventListener('click',()=>selectTrack(spec.id));
   $('track-list').append(btn);
@@ -165,23 +158,6 @@ for (const spec of locations) {
 refreshJapan();
 selectTrack(preferences.track);
 $('japanRegion').onchange=()=>{preferences.japanRegion=$('japanRegion').value;preferences.sapporoSpawn='5';refreshJapan();selectTrack('japan');};
-$('open-japan').onclick=()=>{
-  if(preferences.track!=='japan'){preferences.sapporoSpawn='5';refreshJapan();}
-  selectTrack('japan');$('japanRegion').focus();
-};
-for (const btn of document.querySelectorAll('[data-mode]')) {
-  btn.addEventListener('click',()=>setMode(btn.dataset.mode));
-}
-function setMode(mode) {
-  preferences.mode=mode;
-  for (const btn of document.querySelectorAll('[data-mode]')) {
-    const active=btn.dataset.mode===mode;
-    btn.classList.toggle('selected',active);
-    btn.setAttribute('aria-pressed',active);
-  }
-  persist();
-}
-setMode(preferences.mode);
 function addCarCard(car) {
   const btn=document.createElement('button');
   btn.className='car-card';
@@ -318,6 +294,10 @@ async function go(next) {
 for (const btn of document.querySelectorAll('[data-tab]')) btn.onclick=()=>go(btn.dataset.tab);
 $('home').onclick=()=>go('drive');
 const spawnGroups=new Map();
+const countryStarts=document.createElement('optgroup');
+countryStarts.label='Other U.S. destinations · Internet required';
+countryStarts.append(...usDepartures.map(([name],index)=>new Option(name,'live:'+index)));
+$('spawn').append(countryStarts);
 for(const [i,label] of cityDistricts.entries()){
   const id=i+1;
   const borough=label.endsWith('Airport')?'Airports':id>=61?'Staten Island':id>=47?'Queens':
@@ -548,7 +528,7 @@ function updateHud(race) {
   $('speed-unit').textContent=flying?'KIAS':boating?'KN':units?'MPH':'KM/H';
   $('gear-label').textContent=flying?'LANDING GEAR':boating?'PROPULSION':'GEAR';
   $('gear').textContent=flying?(race.gearExtension>.96&&race.gearDown?'DOWN':race.gearExtension<.04&&!race.gearDown?'UP':'TRANSIT'):boating?(race.parked?'⚓':race.gear<0?'R':'D'):race.parked?'P':race.gear<0?'R':race.gear;
-  $('hud-mode').textContent=flying?race.plane.name:boating?race.boatName:activeCity?'Open world':activeTrial?'Time trial':'Free drive';
+  $('hud-mode').textContent=flying?race.plane.name:boating?race.boatName:'Open world';
   const gauges=document.querySelector('.gauges');
   gauges.classList.toggle('flight-panel',flying);
   gauges.classList.toggle('cockpit-instruments',boating?race.boatCabin:race.camera===1);
@@ -606,7 +586,7 @@ function updateHud(race) {
   $('signal-hazards').classList.toggle('lit',race.signal===2);
   for(const id of ['signal-left','signal-hazards','signal-right'])$(id).disabled=flying||boating;
   $('vignette').style.setProperty('--flood',String(clamp((race.water??0)*.61,0,.61)));
-  $('lap-label').textContent=activeTrial?`Lap ${race.lap}`:'Session';
+  $('lap-label').textContent='Session';
   $('lap-time').textContent=formatTime(race.time);
   if(activeCity){
     const target=waypoint??(flying?midtown:null);
@@ -654,17 +634,13 @@ async function start() {
   if (!$('game').hidden) return;
   const id=++loadId;
   const chosen=preferences.track==='japan'?activeJapan():locations.find(place=>place.id===preferences.track);
-  const isJapan=preferences.track==='japan',city=chosen===manhattan||isJapan||chosen===usa;
-  activeTrial=!city&&preferences.mode==='trial';
+  const isJapan=preferences.track==='japan';
   const car=currentCar();
-  const tuneKey=[car.tune.tyres,car.tune.gearbox,car.tune.chassis];
-  if(car.tune.steering!=='road'||car.tune.brakes!=='balanced')tuneKey.push(car.tune.steering,car.tune.brakes);
-  const bestKey=[car.id,chosen.id,preferences.weather,...(tuneKey.join('/')==='street/standard/road'?[]:tuneKey)].join('/');
-  $('hud-mode').textContent=city?'Open world':activeTrial?'Time trial':'Free drive';
+  $('hud-mode').textContent='Open world';
   $('hud-track').textContent=chosen.name;
   $('pause-label').textContent=chosen.name+' · '+car.name;
   $('loading-title').textContent=chosen.name;
-  $('loading-note').textContent=city?`Loading ${chosen.name} streets, terrain and your car.`:'Preparing terrain, weather and car.';
+  $('loading-note').textContent=`Loading ${chosen.name} streets, terrain and your car.`;
   $('cancel-load').textContent='Back to menu';
   document.querySelector('.loading-line').classList.remove('failed');
   showroom?.setActive(false);
@@ -672,11 +648,11 @@ async function start() {
   $('loading').hidden=false;
   $('menu').hidden=true;
   reportSessionLoad('engine');
-  $('best-time').textContent=activeTrial?`Best ${formatTime(bests[bestKey])}`:'';
-  $('map-button').disabled=!city;
+  $('best-time').textContent='';
+  $('map-button').disabled=false;
   $('map-button').setAttribute('aria-label','Open '+chosen.name+' map');
   $('flight-switch').title=isJapan?'G to start or leave a scenic flight':'G to board normally · Shift+G for unauthorized boarding';
-  $('map-key').hidden=$('pause-map').hidden=!city;
+  $('map-key').hidden=$('pause-map').hidden=false;
   let audio;
   try {
     audio=makeAudio(Number(preferences.volume)/100,audioMix(preferences));
@@ -685,18 +661,27 @@ async function start() {
     const [{makeSession}]=await Promise.all([import('./sim.js?v=41'),nextFrame().then(nextFrame)]);
     if (id!==loadId){audio.dispose();return;}
     reportSessionLoad('world');
-    let course;
-    if(city){
-      const {loadCityData,cityCourse}=await import('./manhattan.js?v=38');
-      const data=chosen===usa?liveData():isJapan?await (await import('./sapporo.js?v=27')).loadJapan(chosen.id):await loadCityData();
-      course=cityCourse(data,data.live?100:isJapan?preferences.sapporoSpawn:preferences.spawn);
-      if(garageReturn?.track===chosen.id){course.spawn(garageReturn);garageReturn=null;}
-    } else course=courses.get(chosen.id);
+    const {loadCityData,cityCourse}=await import('./manhattan.js?v=38');
+    let data;
+    if(isJapan)data=await (await import('./sapporo.js?v=27')).loadJapan(chosen.id);
+    else if(preferences.spawn.startsWith('live:'))data=liveData(usDepartures[Number(preferences.spawn.slice(5))]);
+    else{
+      const survey=await loadCityData();
+      const departure=survey.meta.spawns.find(point=>point.id===Number(preferences.spawn))??survey.meta.spawns[4];
+      data=liveData(destinations[0],survey,departure);
+    }
+    if(garageReturn?.track===chosen.id&&data.live)Object.assign(data.startPoint,garageReturn,{id:100});
+    const course=cityCourse(data,isJapan?preferences.sapporoSpawn:100);
+    if(garageReturn?.track===chosen.id){
+      if(!data.live)course.spawn(garageReturn);
+      garageReturn=null;
+    }
     if(id!==loadId){audio.dispose();return;}
     reportSessionLoad('vehicle');
     prepareMinimap(course);
     const created=await makeSession({
       host:$('world'),course,car,audio,options:{...preferences,refreshHint},updateHud,readNavigation:()=>directions,
+      readRoomPeers:rooms.getPeers,roomRegion:isJapan?preferences.japanRegion:'usa',
       reportLoad:stage=>{if(id===loadId)reportSessionLoad(stage);},
       requestPause:()=>{if (!dialog.open&&!mapDialog.open&&session) setPause($('paused').hidden);},
       requestMap:openMap,requestConsole:()=>infotainment.toggle(),consoleControl(action){
@@ -706,7 +691,7 @@ async function start() {
         else if(action==='next'||action==='prev')audio.skipTrack(action==='next'?1:-1);
         else if(action==='shuffle'){preferences.shuffle=audio.shuffle?'off':'on';audio.setShuffle(preferences.shuffle==='on');persist();}
         else infotainment.choose(action);
-      },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||$('live-atlas').open||$('gfx-command').open||mapDialog.open||boatDialog.open||$('controller-options')?.open,
+      },readConsole:()=>infotainment.page,readMinimap:()=>$('minimap'),isDialogOpen:()=>dialog.open||$('live-atlas').open||$('gfx-command').open||$('room-chat').open||mapDialog.open||boatDialog.open||$('controller-options')?.open,
       requestBoatGarage(dock){
         if(!session||boatDialog.open)return;
         selectedDock=dock;$("boat-garage-title").textContent=dock.name;
@@ -719,13 +704,6 @@ async function start() {
         leaveGame();
         go('garage');
         toast('Change your car or tune, then select Drive to leave this garage.');
-      },
-      bestLap(time) {
-        if (!Number.isFinite(bests[bestKey])||time<bests[bestKey]) {
-          bests[bestKey]=time;
-          save('apex-weather-bests',bests);
-          $('best-time').textContent=`Best ${formatTime(time)}`;
-        }
       },
       lost() {
         leaveGame();
@@ -762,7 +740,7 @@ function openMap() {
       close:()=>{if(session===current&&!wasPaused)current.setPause(false);}});return;
   }
   const activeSession=session;
-  $('map-title').textContent=activeCity.spec?.name??manhattan.name;
+  $('map-title').textContent=activeCity.spec.name;
   $('japan-travel').hidden=preferences.track!=='japan';
   $('travel-city').value=preferences.japanRegion;
   returnToPause=!$('paused').hidden;
@@ -824,6 +802,10 @@ function toggleCinema(){const e=$('ultraFx');e.value=e.value==='on'?'off':'on';e
 window.addEventListener('keydown',event=>{
   if(event.repeat||event.target.matches?.('input,textarea,select'))return;
   if(event.code==='F10'){event.preventDefault();toggleCinema();}
-  else if(event.key==='/'&&!document.querySelector('dialog[open]')){event.preventDefault();const d=$('gfx-command');d.showModal();d.querySelector('input').value='/';d.querySelector('input').focus();}
+  else if(event.key==='/'&&!document.querySelector('dialog[open]')){
+    event.preventDefault();
+    if(rooms.openChat())return;
+    const d=$('gfx-command');d.showModal();d.querySelector('input').value='/';d.querySelector('input').focus();
+  }
 });
 $('gfx-command').querySelector('form').onsubmit=e=>{const input=e.currentTarget.querySelector('input');if(input.value.trim().toLowerCase()==='/gfx 10x')toggleCinema();};

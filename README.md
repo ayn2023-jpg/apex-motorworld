@@ -1,14 +1,29 @@
 # Apex Motorworld
 
+## Multiplayer rooms
+
+Run `npm start` and open the displayed URL. In **Settings → Multiplayer**,
+enable multiplayer and select **Create room**. Other players using the same
+server can enter its eight-character code and select **Join room**. Start
+driving in the same region to see nearby room vehicles. Enable **Room chat**
+separately and press **/** while driving to open it. Messages appear as
+unfiltered plain text within the room.
+
+For a LAN, run the server with `APEX_HOST=0.0.0.0` and share its LAN address
+with the other players. For the hosted GitHub Pages game, run this Node server
+behind an HTTPS endpoint, set `APEX_ROOM_ORIGIN=https://ayn2023-jpg.github.io`
+on the server, and enter the HTTPS address under **Room server** in the game.
+Room membership and recent chat are held in memory for the life of the room.
+
 A desktop and browser driving, flight, and boating simulator by **Narayan Yadav and contributors**.
 
 [Play in your browser](https://ayn2023-jpg.github.io/apex-motorworld/) · [Download the desktop app](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest) · [View contributors](https://github.com/ayn2023-jpg/apex-motorworld/graphs/contributors)
 
-[Downloads](#desktop-downloads) · [Console and controller support](docs/platforms.md) · [Map atlas](#map-atlas) · [Controls](#playing) · [Contributing](#edit-and-contribute)
+[Downloads](#desktop-downloads) · [Map atlas](#map-atlas) · [Controls](#playing) · [Project guide for contributors and Google AI Studio](docs/PROJECT_GUIDE.md)
 
 ## Desktop downloads
 
-The current release contains the Windows installer, a ZIP of the complete tracked project, and SHA-256 checksums for both files. The source ZIP includes the website, Electron launcher, bundled game assets, and build workflows. [Source ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Source.zip) · [Checksums](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/SHA256SUMS.txt)
+The current release contains the Windows installer, the complete tracked project, and a smaller code and documentation archive for review. The complete source ZIP includes the website, Electron launcher, bundled game assets, and build workflows. [Source ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Source.zip) · [Code and docs ZIP](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Apex-Motorworld-Code-and-Docs.zip) · [Checksums](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/SHA256SUMS.txt)
 
 | Platform | Download | How to open |
 |---|---|---|
@@ -26,7 +41,7 @@ The browser game and Windows app share one launcher with searchable Garage, sepa
 
 ## Live USA world
 
-Select **United States** in Drive to stream aerial imagery, elevation, roads, buildings and water as you travel. The first visit needs internet access. Regular visits reuse downloaded tiles through IndexedDB. Select **New York City** or one of the seven Japanese regions for the bundled offline surveys.
+Select **United States** in Drive to explore the detailed New York City survey and the nationwide atlas. Start in a New York district or choose a destination on the atlas after launching. Outside the bundled NYC coverage, the game streams aerial imagery, elevation, roads, buildings, and water. An internet connection is required for uncached live tiles. Select **Japan** for seven bundled regions.
 
 Press **M** to open the live atlas. Drag to pan, scroll to zoom, then click a point and choose **Travel here** or **Set waypoint**. The location menu includes JFK, LaGuardia, LAX and boat garages. Regional coverage, imagery dates and building heights vary by source. If a layer fails, other layers continue loading. Road guidance uses the currently streamed road network.
 
@@ -38,13 +53,12 @@ Updates to main publish the browser game and a Windows x64 installer from the sa
 
 | Region | Explore | Data and in-game details |
 |---|---|---|
-| New York City | Manhattan, Brooklyn, Queens, the Bronx, and Staten Island | NYC building surveys and street centerlines, USGS elevation, harbor shorelines, bridges, and a section of the elevated 7 line in Queens. |
+| United States · New York City | Manhattan, Brooklyn, Queens, the Bronx, and Staten Island | NYC building surveys and street centerlines, USGS elevation, harbor shorelines, bridges, and a section of the elevated 7 line in Queens. |
 | New York airports | JFK and LaGuardia | Runways, taxiways, terminals, simulated gate traffic, and player autoland. |
 | New York waterways | Hudson River, East River, Jamaica Bay | Three launch points and garages for runabouts, yachts, and larger vessels. |
 | Japan · Hokkaidō | Sapporo, Muroran, Sarabetsu | Project PLATEAU surveys span an urban grid, a port city, and rural roads. |
 | Japan · Aomori | Mutsu and Ajigasawa | Two northern Honshū maps with city and coastal routes. |
 | Japan · Iwate | Morioka and Miyako | Inland city blocks and Pacific coastal terrain. |
-| Standalone circuits | Alpine Pass, Redline Canyon, Midnight Coast | Fictional courses for free driving and time trials. |
 
 The atlas reflects the game world. Terrain, shorelines, and road clearances include gameplay adjustments. See [map and asset credits](dist/assets/credits.txt) for source datasets and acknowledgments.
 

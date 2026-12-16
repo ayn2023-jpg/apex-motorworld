@@ -4,7 +4,7 @@ const byId = id => document.getElementById(id);
 const selectedText = id => byId(id).selectedOptions[0]?.textContent ?? '';
 const selectedTab = tab => document.querySelector(`[data-tab="${tab}"]`);
 const maps = {
-  manhattan: 'assets/manhattan/map.webp',
+  usa: 'assets/nyc-launcher.jpg',
   sapporo: 'assets/sapporo/map.png',
   mutsu: 'assets/mutsu/map.png',
   ajigasawa: 'assets/ajigasawa/map.png',
@@ -12,9 +12,6 @@ const maps = {
   miyako: 'assets/miyako/map.png',
   muroran: 'assets/muroran/map.png',
   sarabetsu: 'assets/sarabetsu/map.png',
-  alpine: 'assets/alpine.jpg',
-  canyon: 'assets/canyon.jpg',
-  coast: 'assets/coast.jpg',
 };
 
 function panel(tag, className, content) {
@@ -58,8 +55,6 @@ function buildNavigation() {
 function buildDrive() {
   const drive = byId('drive');
   const hero = drive.querySelector('.hero');
-  hero.querySelector('h1').replaceChildren(byId('drive-region'));
-  hero.querySelector('.city-coordinate').setAttribute('aria-hidden', 'true');
   const actions = hero.querySelector('.hero-actions');
   const options = panel('section', 'desktop-session', `
     <h2>Session setup</h2>
@@ -74,7 +69,7 @@ function buildDrive() {
     </dl>
   `);
   options.querySelector('.desktop-session-controls').append(
-    drive.querySelector('.mode-picker'), byId('city-options'), byId('sapporo-options'),
+    byId('city-options'), byId('sapporo-options'),
   );
   options.querySelector('.desktop-vehicle button').onclick = () => {
     const garage = selectedTab('garage');
@@ -86,7 +81,7 @@ function buildDrive() {
   drive.append(panel('ul', 'desktop-shortcuts', `
     <li><kbd>C</kbd> Change camera</li>
     <li><kbd>M</kbd> City map</li>
-    <li><kbd>Esc</kbd> Pause</li>
+    <li><kbd>Esc</kbd> Session menu</li>
   `));
 
   const loading = byId('loading');
@@ -108,6 +103,12 @@ function buildDrive() {
   stages.setAttribute('aria-label', 'Loading stages');
   card.querySelector('.brandmark').after(identity);
   byId('loading-note').after(stages);
+  const progress = document.createElement('progress');
+  progress.className = 'desktop-load-progress';
+  progress.setAttribute('aria-label', 'Completed loading stages');
+  progress.max = stages.children.length;
+  progress.value = 0;
+  stages.before(progress);
   const retry = panel('button', 'desktop-secondary desktop-load-retry', 'Retry with Balanced graphics');
   retry.type = 'button';
   retry.hidden = true;
@@ -123,7 +124,7 @@ function buildDrive() {
   };
   byId('cancel-load').before(retry);
   const messages = {
-    engine: 'Starting the simulator and reading your local radio library.',
+    engine: 'Starting the simulator.',
     world: 'Reading the selected map and preparing the starting location.',
     vehicle: 'Preparing your selected vehicle and the traffic fleet.',
     terrain: 'Preparing roads, weather and scenery around your starting point.',
@@ -133,9 +134,9 @@ function buildDrive() {
 
   function syncSession() {
     const track = drive.querySelector('[data-track].selected')?.dataset.track;
-    const selectedMap = track === 'japan' ? byId('japanRegion').value : track === 'usa' ? 'manhattan' : track;
-    const image = new URL(maps[selectedMap] ?? maps.manhattan, document.baseURI).href;
-    hero.dataset.mapType = track === 'usa' || track === 'manhattan' || track === 'japan' ? 'map' : 'circuit';
+    const selectedMap = track === 'japan' ? byId('japanRegion').value : 'usa';
+    const image = new URL(maps[selectedMap] ?? maps.usa, document.baseURI).href;
+    hero.dataset.mapType = track === 'japan' ? 'map' : 'road';
     hero.style.setProperty('--desktop-location', `url("${image}")`);
     art.style.backgroundImage = `url("${image}")`;
     byId('desktop-vehicle-name').textContent = byId('car-name').textContent;
@@ -146,6 +147,7 @@ function buildDrive() {
   for (const id of ['drive-region', 'car-name']) {
     locationObserver.observe(byId(id), { childList: true, characterData: true, subtree: true });
   }
+  locationObserver.observe(byId('track-list'), { attributes: true, attributeFilter: ['aria-pressed'], subtree: true });
   for (const id of ['japanRegion', 'resolution', 'weather']) byId(id).addEventListener('change', syncSession);
   syncSession();
 
@@ -154,6 +156,7 @@ function buildDrive() {
   document.addEventListener('apex-session-load', ({ detail: stage }) => {
     const index = steps.indexOf(stage);
     if (index !== -1) currentStage = index;
+    progress.value = currentStage;
     loading.dataset.stage = stage;
     identity.firstElementChild.textContent = stage === 'failed' ? 'Launch failed' : 'Session loading';
     byId('desktop-load-vehicle').textContent = byId('car-name').textContent;

@@ -300,21 +300,25 @@ export function cityCourse(data,preferredSpawn=5) {
     }};
 }
 
-function cityRoadTextures(renderer) {
+function cityRoadTextures(renderer, japan) {
   const loader=new THREE.TextureLoader();
+  const local=(name)=>loader.load(new URL('./assets/nyc-pbr/'+name+'.jpg',import.meta.url).href);
   const options={
-    grain:loader.load('assets/asphalt-color.webp'),
-    asphaltNormal:loader.load('assets/asphalt-normal.webp'),
-    sidewalk:loader.load('assets/city-concrete.webp'),
+    grain:japan?loader.load('assets/asphalt-color.webp'):local('asphalt-color'),
+    asphaltNormal:japan?loader.load('assets/asphalt-normal.webp'):local('asphalt-normal'),
+    sidewalk:japan?loader.load('assets/city-concrete.webp'):local('sidewalk-color'),
     grass:loader.load('assets/grass-color.webp'),
     sand:loader.load('assets/sand-color.webp'),
-    masonry:loader.load('assets/masonry.webp'),
-    curtainWall:loader.load('assets/facade-glass.webp'),
+    masonry:japan?loader.load('assets/masonry.webp'):local('brick-color'),
+    curtainWall:japan?loader.load('assets/facade-glass.webp'):local('facade-color'),
   };
+  if(!japan)Object.assign(options,{asphaltRoughness:local('asphalt-roughness'),
+    masonryNormal:local('brick-normal'),masonryRoughness:local('brick-roughness'),
+    curtainRoughness:local('facade-roughness')});
   for(const [name,t] of Object.entries(options)) {
     t.wrapS=t.wrapT=THREE.RepeatWrapping;
-    if(name!=='asphaltNormal')t.colorSpace=THREE.SRGBColorSpace;
-    t.anisotropy=Math.min(12,renderer.capabilities.getMaxAnisotropy());
+    if(!/(?:Normal|Roughness)$/.test(name))t.colorSpace=THREE.SRGBColorSpace;
+    t.anisotropy=Math.min(japan?12:4,renderer.capabilities.getMaxAnisotropy());
   }
   return options;
 }
@@ -366,6 +370,7 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
       aerialAtlas:{value:aerial??textures.grain},
       aerialDark:weather.night,
       aerialBounds:{value:new THREE.Vector4(data.meta.minX,data.meta.minZ,data.meta.width,data.meta.depth)}});
+    if(textures.asphaltRoughness)shader.uniforms.asphaltRoughness={value:textures.asphaltRoughness};
     shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+terrainVertex+'\nuniform vec3 zoneFrame;')
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         vStreet=position;
@@ -376,6 +381,7 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
       uniform float snowCover;
       uniform float waterClock;
       uniform sampler2D aerialAtlas;
+      ${textures.asphaltRoughness?'uniform sampler2D asphaltRoughness;':''}
       uniform vec4 aerialBounds;
       uniform float aerialDark;
     `)
@@ -399,7 +405,7 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
         float slabEdge=min(joints.x,joints.y);
         float slabPixel=max(fwidth(slabUV.x),fwidth(slabUV.y));
         float seam=(1.-smoothstep(.007,.015+slabPixel,slabEdge))*(1.-smoothstep(.012,.09,slabPixel));
-        sidewalk*=1.-seam*.22;
+        ${textures.asphaltRoughness?'':'sidewalk*=1.-seam*.22;'}
         vec3 park=texture2D(sod,groundUV*.59).rgb*.74+vec3(.023,.037,.016);
         float sandMask=smoothstep(.07,.37,zones.g)*(1.-smoothstep(.49,.83,zones.g));
         float dampSand=max(wetness*.56,1.-smoothstep(.13,1.55,vStreet.y-${waterLevel.toFixed(2)}));
@@ -428,7 +434,7 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
         #include <normal_fragment_maps>
         normal=normalize(mix(surfaceNormal,normal,.16+.84*roadMask*grit));
       `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        float roadRoughness=clamp(.82+(aggregate-.34)*.18-wetness*.22,.49,.97);
+        float roadRoughness=clamp(${textures.asphaltRoughness?'mix(.64,.98,texture2D(asphaltRoughness,groundUV*.68).g)':'(.82+(aggregate-.34)*.18)'}-wetness*.22,.42,.97);
         float groundRoughness=mix(.94,.94-dampSand*.16,sandMask);
         roughnessFactor=mix(mix(groundRoughness,roadRoughness,roadMask),.97,photoMix);
       `).replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
@@ -473,6 +479,8 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
     shader.uniforms.curtainWall={value:textures.curtainWall};
     shader.uniforms.surveyRoof={value:aerial??textures.curtainWall};
     shader.uniforms.roofFrame={value:new THREE.Vector4(bounds.minX,bounds.minZ,bounds.width,bounds.depth)};
+    if(!japan)Object.assign(shader.uniforms,{brickNormal:{value:textures.masonryNormal},
+      brickRoughness:{value:textures.masonryRoughness},facadeRoughness:{value:textures.curtainRoughness}});
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       varying vec3 vFacade;
       varying vec3 vFacadeNormal;
@@ -501,6 +509,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       uniform sampler2D bricks;
       uniform sampler2D curtainWall;
       uniform sampler2D surveyRoof;
+      ${japan?'':'uniform sampler2D brickNormal,brickRoughness,facadeRoughness;'}
       uniform vec4 roofFrame;
       float facadeRandom(vec2 v) {
         vec3 q=fract(vec3(v.xyx)*.1031);
@@ -549,7 +558,8 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       float warmth=step(.41,seed);
       vec3 limestone=mix(vec3(.32,.32,.29),vec3(.48,.46,.41),seed);
       vec3 stone=mix(limestone,vec3(.46,.49,.49),warmth*.65);
-      vec3 brick=texture2D(bricks,vec2(along*.53,height*1.06)).rgb;
+      vec2 brickUV=vec2(along*.53,height*${japan?'1.06':'.53'});
+      vec3 brick=texture2D(bricks,brickUV).rgb;
       vec3 masonry=mix(vec3(.22,.182,.159),stone,smoothstep(.15,.51,seed));
       masonry*=(.67+.66*brick)*(.83+.12*reveal+.11*grain)*(.74+coping*.26);
       vec3 siding=mix(${japan?'vec3(.46,.43,.38),vec3(.28,.33,.34)':'vec3(.38,.35,.29),vec3(.22,.30,.32)'},smoothstep(.45,.92,seed));
@@ -562,7 +572,8 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       masonry=mix(masonry,vec3(.075,.086,.090)*(1.+grain*.35),stores*.67*step(.31,seed));
       masonry*=1.+cornice*.58+(lintel*.33+windowSill*.43)*(1.-curtain)-horizontalBand*(1.-curtain)*.085;
       float darkGlass=facadeRandom(floor(cell)+vec2(22.3*seed,34.));
-      vec3 facade=texture2D(curtainWall,vec2(along*.12,p.y*.106)).rgb;
+      vec2 facadeUV=vec2(along*.12,p.y*.106);
+      vec3 facade=texture2D(curtainWall,facadeUV).rgb;
       vec3 reflection=vec3(.12,.22,.30)*(.34+.28*highrise+.36*darkGlass);
       vec3 view=normalize(cameraPosition-p);
       float glancing=pow(1.-clamp(abs(dot(view,fn)),0.,1.),3.1);
@@ -611,7 +622,13 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       float lamp=mix(step(.70,room),.30,smoothstep(.22,.95,max(fwidth(cell.x),fwidth(cell.y))))*(.71+.25*darkGlass);
       vec3 lampColor=mix(vec3(1.,.56,.23),vec3(.68,.83,1.),step(.60,darkGlass));
     `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-      roughnessFactor=mix(.83+grain*.12,mix(.25,.15,wetness),useGlass);
+      roughnessFactor=${japan?'mix(.83+grain*.12,mix(.25,.15,wetness),useGlass)':
+        'mix(mix(.88,mix(.58,.98,texture2D(brickRoughness,brickUV).g),vertical),mix(.19,.56,texture2D(facadeRoughness,facadeUV).g)-wetness*.09,useGlass)'};
+    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      ${japan?'':`vec3 brickRelief=texture2D(brickNormal,brickUV).xyz*2.-1.;
+      vec3 wallTangent=mat3(viewMatrix)*tangent;
+      vec3 wallUp=mat3(viewMatrix)*vec3(0.,1.,0.);
+      normal=normalize(normal+(wallTangent*brickRelief.x+wallUp*brickRelief.y)*vertical*(1.-useGlass)*.38);`}
     `).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
       metalnessFactor=mix(.05,mix(.47,.72,curtain),useGlass);
     `).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
@@ -1506,7 +1523,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   const distant=makeAerialTerrain(data,aerial??overview,environment.wet,environment.night,waterLevel,coverage,environment.snow);
   if(data.edgeCoast)distant.add(coastOverview(data,night));
   scene.add(sky,river,sun,sun.target,fill,distant);
-  const textures=cityRoadTextures(renderer);
+  const textures=cityRoadTextures(renderer,!!data.leftHandTraffic);
   const mats={
     buildings:buildingMaterial(environment,textures,aerial,meta,!!data.leftHandTraffic),
     mark:new THREE.MeshStandardMaterial({color:0xc0aa6a,roughness:.81,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),

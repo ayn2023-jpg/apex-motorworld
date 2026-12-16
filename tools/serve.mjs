@@ -3,6 +3,7 @@ import {createReadStream} from 'node:fs';
 import {realpath,stat} from 'node:fs/promises';
 import {extname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {handleRooms} from './rooms.mjs';
 
 const root=fileURLToPath(new URL('../dist',import.meta.url));
 const defaultPack=fileURLToPath(new URL('../asset-pack',import.meta.url));
@@ -10,7 +11,7 @@ const pack=await realpath(process.env.APEX_ASSET_PACK||defaultPack).catch(()=>nu
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json',
   '.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.ttf':'font/ttf','.txt':'text/plain',
   '.glb':'model/gltf-binary','.gz':'application/gzip','.bin':'application/octet-stream'};
-const host='127.0.0.1';
+const host=process.env.APEX_HOST||'127.0.0.1';
 const port=Number(process.env.APEX_PORT??4138);
 
 async function findAsset(directory,path) {
@@ -31,9 +32,10 @@ function parseRange(value,size){
 }
 
 createServer(async (req,res)=>{
-  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405,{Allow:'GET, HEAD'}).end();return;}
   try{
-    const path=decodeURIComponent(new URL(req.url,'http://'+host).pathname);
+    const path=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+    if(path==='/api/rooms'){await handleRooms(req,res,req.headers.host);return;}
+    if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405,{Allow:'GET, HEAD'}).end();return;}
     const requested=path==='/'?'/index.html':path;
     const local=pack&&requested.startsWith('/assets/')?await findAsset(pack,requested):null;
     const asset=local??await findAsset(root.replace(/[\\/]$/,''),requested);

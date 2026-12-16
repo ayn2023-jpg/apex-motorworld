@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#101116">
-  <meta name="description" content="Drive New York City and seven surveyed cities and towns in Japan.">
+  <meta name="description" content="Drive, fly, and explore the United States and seven surveyed regions of Japan.">
   <title>Apex Motorworld</title>
   <link rel="icon" href="assets/mark.png">
-  <link rel="preload" href="assets/manhattan/map.webp" as="image">
+  <link rel="preload" href="assets/nyc-launcher.jpg" as="image">
   <link rel="stylesheet" href="style.css?v=32">
   <link rel="stylesheet" href="launcher.css">
   <script defer src="launcher.js"></script>
@@ -38,12 +38,11 @@
       <section id="drive" class="menu-page">
         <div class="hero city-hero">
           <div class="hero-content">
-            <p class="eyebrow"><i></i> <span id="drive-eyebrow">NEW YORK CITY OPEN WORLD</span></p>
-            <h1>DRIVE<span id="drive-region">NEW YORK</span></h1>
-            <p class="intro" id="drive-intro">Drive all five boroughs in one map. Cross the Verrazzano Narrows or take off from JFK and LaGuardia.</p>
+            <p class="eyebrow"><span id="drive-eyebrow">Open world</span></p>
+            <h1><span id="drive-region">United States</span></h1>
+            <p class="intro" id="drive-intro">Explore all five New York City boroughs or travel across the country with the live atlas.</p>
             <div class="hero-actions">
               <button class="primary start"><span class="play-icon"></span> Start driving</button>
-              <button class="secondary" id="open-japan" type="button">Japan maps</button>
               <button class="secondary" data-open="controls"><span class="keyboard-icon"></span> Controls</button>
             </div>
           </div>
@@ -51,15 +50,11 @@
         </div>
         <div class="circuits">
           <div class="section-bar">
-            <h2>Choose where to drive</h2>
-            <div class="mode-picker" aria-label="Driving mode">
-              <button class="selected" data-mode="free" aria-pressed="true">Free drive</button>
-              <button data-mode="trial" aria-pressed="false">Time trial</button>
-            </div>
+            <h2>Worlds</h2>
           </div>
           <div id="track-list" class="track-list" aria-label="Driving locations"></div>
           <div id="city-options" class="city-options">
-            <label for="spawn">New York starting district</label>
+            <label for="spawn">Starting district</label>
             <select id="spawn"></select>
           </div>
           <div id="sapporo-options" class="city-options" hidden>
@@ -121,6 +116,19 @@
             <details><summary>View imported songs</summary><ol id="music-list"></ol></details>
             <button class="secondary" id="clear-music" type="button" disabled>Clear local radio library</button>
           </section>
+          <section class="setting-panel"><h2>Multiplayer</h2>
+            <label><span>Multiplayer rooms</span><input id="room-multiplayer" type="checkbox"></label>
+            <label><span>Room chat</span><input id="room-chat-enabled" type="checkbox"></label>
+            <form id="room-form" hidden>
+              <label><span>Display name</span><input id="room-name" maxlength="24" placeholder="Driver"></label>
+              <label><span>Room server</span><input id="room-server" type="url" autocomplete="off" placeholder="https://your-server.example"></label>
+              <label><span>Join code</span><input id="room-code" maxlength="8" autocapitalize="characters" autocomplete="off"></label>
+              <div class="room-actions"><button class="secondary" id="room-create" type="submit">Create room</button>
+                <button class="secondary" id="room-join" type="submit">Join room</button>
+                <button class="secondary" id="room-leave" type="button">Leave room</button></div>
+              <p id="room-status" role="status"></p>
+            </form>
+          </section>
         </div>
         <button class="secondary" data-open="controls"><span class="keyboard-icon"></span> View controls</button>
         <a class="credits-link" href="https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/ApexMotorworld-Setup.exe" target="_blank" rel="noopener noreferrer">Download Windows installer</a> <a class="credits-link" href="assets/credits.txt" target="_blank" rel="noopener noreferrer">Asset credits</a>
@@ -131,6 +139,7 @@
     <div id="world"></div>
     <div id="vignette"></div>
     <div id="hud" hidden>
+      <button id="room-hud" type="button" title="Open room chat (/)" hidden></button>
       <div class="race-label"><p id="hud-mode"></p><h2 id="hud-track"></h2><div class="hud-condition"><span id="hud-weather"></span><span id="hud-camera"></span></div><div id="wanted-stars" aria-label="Wanted level" style="color:#ffcc67;letter-spacing:.15em;font-size:1.25rem" hidden></div></div>
       <div class="hud-tools"><div class="hud-music"><button type="button" id="music-play" title="Play or pause My Music (O)" hidden>Play My Music</button><label class="music-import">Add music<input id="drive-music-picker" type="file" multiple accept="audio/*,.aac,.m4a,.flac,.opus"></label><span id="music-track"></span></div><button id="console-open" type="button" aria-controls="infotainment" aria-expanded="false" title="Open center console (Y)">Console</button><span id="fps"></span><button id="pause" class="icon-button" aria-label="Session menu" title="Session menu (Esc)"><span class="pause-icon"></span></button></div>
       <div id="timer-box"><span id="lap-label"></span><strong id="lap-time">0:00.000</strong><small id="best-time"></small></div>
@@ -202,12 +211,12 @@
         <label class="console-option"><span>Lower engine and road sounds during music</span><input id="console-ducking" type="checkbox"></label>
       </div>
     </section>
-    <div id="loading" class="game-overlay" role="status" hidden><div class="overlay-card"><i class="brandmark"></i><h2 id="loading-title">Loading circuit</h2><div class="loading-line"></div><p class="copy" id="loading-note">Preparing terrain, weather and car.</p><button class="secondary" id="cancel-load">Back to menu</button></div></div>
+    <div id="loading" class="game-overlay" aria-labelledby="loading-title" hidden><div class="overlay-card"><i class="brandmark" aria-hidden="true"></i><h2 id="loading-title">Loading world</h2><div class="loading-line" aria-hidden="true"></div><p class="copy" id="loading-note" role="status">Preparing terrain, weather and car.</p><button class="secondary" id="cancel-load">Back to menu</button></div></div>
     <div id="paused" class="game-overlay" hidden><div class="overlay-card">
       <p id="pause-label" class="eyebrow"></p><h2>Session menu</h2>
       <button class="primary" id="resume"><span class="play-icon"></span> Resume driving</button>
       <button class="secondary" id="restart">Restart session</button>
-      <button class="secondary" id="pause-map">New York map</button>
+      <button class="secondary" id="pause-map">Open map</button>
       <button class="secondary" data-open="controls">Controls</button>
       <button class="secondary" id="leave">Back to menu</button>
     </div></div>
@@ -224,7 +233,7 @@
       <span>Change camera / look up</span><span><kbd>C</kbd> Hold <kbd>U</kbd></span>
       <span>Look around / recenter</span><span>Right-drag · <kbd>Home</kbd></span>
       <span>Mouse flight controls</span><span>Click the 3D view to toggle</span>
-      <span>New York map</span><span><kbd>M</kbd></span>
+      <span>Open map</span><span><kbd>M</kbd></span>
       <span>Headlights / high beams</span><span><kbd>H</kbd> <kbd>L</kbd></span>
       <span>Set / release parking brake</span><span><kbd>P</kbd></span>
       <span>Left / right turn signal</span><span><kbd>Z</kbd> <kbd>X</kbd></span>
@@ -311,5 +320,11 @@
 <canvas aria-label="Pan or select a GPS destination"></canvas><footer><span data-note></span><button data-waypoint>Set waypoint</button><button data-go>Travel here</button></footer>
 <small>USGS · Esri and imagery contributors · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · OpenTopoMap (CC BY-SA) · OpenRailwayMap · ESA WorldCover 2021</small></dialog>
 <dialog id="gfx-command"><form method="dialog"><label>Game command <input autocomplete="off" aria-label="Game command" placeholder="/gfx 10x"></label><button>Run</button></form></dialog>
-<style>#world-source-status{position:fixed;bottom:2px;left:6px;background:#121a20cb;color:white;padding:2px 5px;z-index:8;font:10px system-ui;pointer-events:none}#live-atlas{width:min(94vw,1100px);background:#152028;color:white;padding:16px;border:1px solid #58707c}#live-atlas header,#live-atlas footer,.atlas-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}#live-atlas header strong,#live-atlas footer span{margin-right:auto}#live-atlas canvas{width:100%;height:min(58vh,650px);display:block;touch-action:none;cursor:crosshair}#live-atlas a{color:inherit}#live-atlas button,#live-atlas select{padding:7px 10px}#gfx-command{color:white;background:#152028}</style></body>
+<dialog id="room-chat">
+  <div class="dialog-heading"><h2>Room chat</h2><button class="icon-button" id="room-chat-close" type="button" aria-label="Close chat">×</button></div>
+  <ol id="room-messages" aria-label="Messages" aria-live="polite"></ol>
+  <form><input id="room-message" aria-label="Message" maxlength="240" autocomplete="off" placeholder="Message your room"><button class="secondary" type="submit">Send</button></form>
+  <p id="room-chat-status" role="status"></p>
+</dialog>
+</body>
 </html>

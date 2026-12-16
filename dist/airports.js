@@ -8,6 +8,24 @@ const rgba=(color,intensity=1)=>new THREE.MeshStandardMaterial({color,roughness:
 const xyz=(p,y=0)=>new THREE.Vector3(p[0],y,p[1]);
 const easing=t=>t*t*(3-2*t);
 let aircraft;
+let contingencyAirframe;
+function fallbackAirliner(){
+  if(contingencyAirframe)return contingencyAirframe;
+  const fuselage=new THREE.CapsuleGeometry(2.02,32,6,16).rotateX(Math.PI/2).translate(0,3.9,0);
+  function surface(points,y){
+    const outline=new THREE.Shape(points.map(([x,z])=>new THREE.Vector2(x,-z)));
+    return new THREE.ExtrudeGeometry(outline,{depth:.38,bevelEnabled:false}).rotateX(-Math.PI/2).translate(0,y,0);
+  }
+  const parts=[fuselage,
+    surface([[-16,-8],[-4,4],[4,4],[16,-8],[4,-6],[-4,-6]],3.2),
+    surface([[-6,-15],[0,-9],[6,-15]],4.6),
+    new THREE.BoxGeometry(.33,4.8,5.5).rotateX(-.26).translate(0,6.8,-13.4)];
+  const triangles=parts.map(part=>part.index?part.toNonIndexed():part);
+  const geometry=mergeGeometries(triangles);
+  for(const part of new Set([...parts,...triangles]))part.dispose();
+  const material=new THREE.MeshStandardMaterial({color:0xe8ebea,roughness:.45,metalness:.08});
+  return contingencyAirframe={geometry,material,profile:fleet[1]};
+}
 async function loadAircraft() {
   aircraft??=new GLTFLoader().loadAsync(new URL('./assets/aircraft/airliner.glb',import.meta.url).href).then(({scene})=>{
     // The aircraft uses one opaque finish with different paint colors on its parts.
@@ -356,74 +374,132 @@ function flightPlan(airport,data) {
 }
 
 function terminalStands(field,data,config,plan,course){
-  const concrete=new THREE.MeshStandardMaterial({color:0xa6adb0,roughness:.86});
-  const seam=new THREE.MeshStandardMaterial({color:0x70777b,roughness:.92});
-  const metal=new THREE.MeshStandardMaterial({color:0x87969f,roughness:.48,metalness:.35});
-  const glazing=new THREE.MeshStandardMaterial({color:0x496977,roughness:.23,metalness:.40});
-  const yellow=rgba(0xffce26,.24);
+  const isJfk=config.code==='KJFK';
+  const terminal=isJfk?'JFK · TERMINAL 4':'LAGUARDIA · TERMINAL B';
+  const labels=isJfk?['B23','B25','B27','B29','B31']:['11','12','14','15','16'];
+  const stands=[-44,0,43,83,125].map((x,i)=>({x,z:i===1?0:-13,label:labels[i]}));
   const origin=plan.stand.clone();
   origin.y=data.getHeight(origin.x,origin.z);
-  const apron=new THREE.Group();apron.position.copy(origin);apron.rotation.y=plan.heading;field.add(apron);
-  function block(w,h,d,x,y,z,material){
-    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
-    mesh.position.set(x,y,z);apron.add(mesh);return mesh;
+  const concourse=new THREE.Group();
+  concourse.name=terminal+' boarding gates';
+  concourse.position.copy(origin);concourse.rotation.y=plan.heading;field.add(concourse);
+  const body=new THREE.MeshStandardMaterial({color:isJfk?0xc8bdb0:0xafb9c1,roughness:.65,metalness:.16});
+  const metal=new THREE.MeshStandardMaterial({color:0x687780,roughness:.50,metalness:.36});
+  const glazing=new THREE.MeshStandardMaterial({color:0x3c5b6a,roughness:.28,metalness:.31,
+    emissive:0xb89352,emissiveIntensity:.03});
+  const yellow=rgba(0xf5c331,.12);
+  const white=rgba(0xe6e2d4,.045);
+  const seam=new THREE.MeshStandardMaterial({color:0x6a6b65,roughness:.94});
+  field.userData.gateLighting=glazing;
+  const batches=new Map();
+  const point=(x,z)=>new THREE.Vector3(x,0,z).applyAxisAngle(THREE.Object3D.DEFAULT_UP,plan.heading).add(origin);
+  function altitude(x,z){const p=point(x,z);return data.getHeight(p.x,p.z)-origin.y;}
+  function box(material,x,y,z,width,height,depth,yaw=0){
+    if(!batches.has(material))batches.set(material,[]);
+    batches.get(material).push([x,y,z,width,height,depth,yaw]);
   }
-  block(160,.18,128,0,.005,-45,concrete);
-  for(let x=-75;x<=75;x+=15)block(.07,.015,128,x,.105,-45,seam);
-  for(let z=-105;z<20;z+=16)block(160,.015,.07,0,.105,z,seam);
-  block(151,10,18,0,4.94,-100,glazing);
-  block(153,1.0,19,0,10.5,-100,metal);
-  for(const [i,x] of [-54,-18,18,54].entries()){
-    block(.24,.024,37,x,.12,-43,yellow);
-    block(7,.024,.27,x,.12,-25,yellow);
-    block(3.5,3.3,21,x,4.4,-77,metal);
-    block(.34,1.6,17,x+1.78,4.5,-77,glazing);
-    block(.63,3.8,.63,x,1.9,-69,metal);
-    const canvas=document.createElement('canvas');canvas.width=128;canvas.height=64;
-    const ctx=canvas.getContext('2d');ctx.fillStyle='#16232a';ctx.fillRect(0,0,128,64);
-    ctx.fillStyle='#ffda68';ctx.font='bold 38px sans-serif';ctx.textAlign='center';ctx.fillText(`A${i+1}`,64,46);
-    const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
-    const sign=new THREE.Mesh(new THREE.PlaneGeometry(4,2),new THREE.MeshBasicMaterial({map}));
-    sign.position.set(x,6.6,-65.9);apron.add(sign);
+  const xCenter=43,zBack=-63,wallDepth=13,wallHeight=isJfk?12:10,front=zBack+wallDepth*.5;
+  const foundation=Math.min(altitude(-43,zBack),altitude(42,zBack),altitude(128,zBack))-.26;
+  box(body,xCenter,foundation+wallHeight*.5,zBack,178,wallHeight,wallDepth);
+  box(metal,xCenter,foundation+wallHeight,zBack,180,.62,wallDepth+2.2);
+  box(body,xCenter,foundation+7.37,front+.44,178,.46,.88);
+  box(metal,xCenter,foundation+.64,front+.18,177,1.0,.52);
+  for(let x=-42;x<132;x+=3.15){
+    box(glazing,x,foundation+4.54,front+.13,2.92,4.42,.26);
+    if(isJfk)box(glazing,x,foundation+9.24,front+.13,2.88,1.86,.26);
+    box(glazing,x,foundation+4.32,zBack-wallDepth*.5-.08,2.92,3.65,.16);
   }
-  const wall=new THREE.MeshStandardMaterial({color:0x6c7275,roughness:.87});
-  const entranceLine=-120;
-  const ground=new THREE.Vector3();
-  function perimeter(x,z,width,depth,height,material,yOffset=0,indexed=true){
-    ground.set(x,0,z).applyAxisAngle(THREE.Object3D.DEFAULT_UP,plan.heading).add(origin);
-    const y=data.getHeight(ground.x,ground.z)-origin.y;
-    const mesh=block(width,height,depth,x,y+height*.5+yOffset,z,material);
-    if(indexed)course.addSolid({x:ground.x,z:ground.z,width,depth,yaw:plan.heading});
-    return mesh;
-  }
-  for(const side of [-1,1]){
-    for(let x=13;x<81;x+=8){
-      perimeter(side*x,entranceLine,8.12,.58,2.4,wall);
-      perimeter(side*(x+4),entranceLine,.58,.81,2.8,metal,0,false);
+  const solid=point(xCenter,zBack);
+  course.addSolid({x:solid.x,z:solid.z,width:178,depth:wallDepth,yaw:plan.heading});
+
+  const deck=[];
+  for(let z=-56;z<36;z+=4)for(let x=-78;x<156;x+=4){
+    const corners=[[x,z],[x,z+4],[x+4,z+4],[x+4,z]];
+    if(!corners.every(([a,b])=>{const p=point(a,b);return data.getCell(p.x,p.z,true)===9;}))continue;
+    for(const i of [0,1,2,0,2,3]){
+      const [a,b]=corners[i];deck.push(a,altitude(a,b)+.046,b);
     }
-    perimeter(side*8.75,entranceLine,1.05,1.2,5.3,concrete);
-    for(let z=-116;z<-61;z+=7.5){
-      perimeter(side*80,z,.56,7.6,2.4,wall);
-      perimeter(side*80,z-3.7,.78,.65,2.75,metal,0,false);
-    }
-    perimeter(side*6.5,entranceLine-2.2,1.8,2.4,2.65,glazing);
-    perimeter(side*4.55,entranceLine-1,.32,1.1,.65,yellow,0,false);
   }
-  perimeter(0,-100,151,18,10,glazing,0,true).visible=false;
-  perimeter(0,entranceLine,18.55,1.55,1,metal,4.15,false);
-  const marker=document.createElement('canvas');marker.width=512;marker.height=64;
-  const ctx=marker.getContext('2d');ctx.fillStyle='#1b3949';ctx.fillRect(0,0,512,64);
-  ctx.fillStyle='#f4f8fa';ctx.font='bold 36px sans-serif';ctx.textAlign='center';
-  ctx.fillText(`${config.code}  ·  TERMINAL ENTRANCE`,256,44);
-  const entryMap=new THREE.CanvasTexture(marker);entryMap.colorSpace=THREE.SRGBColorSpace;
-  const entrySign=new THREE.Mesh(new THREE.PlaneGeometry(17.5,.93),new THREE.MeshBasicMaterial({map:entryMap,side:THREE.DoubleSide}));
-  entrySign.position.set(0,4.75,entranceLine-.79);apron.add(entrySign);
+  if(deck.length){
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(deck,3));
+    geometry.computeVertexNormals();
+    const concrete=new THREE.MeshStandardMaterial({color:0x9ca19f,roughness:.87,polygonOffset:true,polygonOffsetFactor:-1});
+    const slab=new THREE.Mesh(geometry,concrete);slab.receiveShadow=true;concourse.add(slab);
+  }
+  for(let z=-48;z<=24;z+=12)for(let x=-62;x<=147;x+=12){
+    const p=point(x,z);
+    if(data.getCell(p.x,p.z,true)!==9)continue;
+    const y=altitude(x,z)+.073;
+    box(seam,x,y,z,7.8,.022,.034);
+    box(seam,x+4,y,z-4,.034,.022,7.8);
+  }
+
+  // Each sign has its own atlas slot so both airports use one sign material.
+  const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=256;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#162834';ctx.fillRect(0,0,2048,256);
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#f5f4e8';
+  ctx.font='bold 65px Arial, sans-serif';ctx.fillText(terminal,1024,55,1958);
+  ctx.font='bold 75px Arial, sans-serif';
+  for(const [i,stand] of stands.entries()){
+    const center=2048*(i+.5)/stands.length;
+    ctx.fillStyle='#e3b83e';ctx.fillRect(center-142,133,284,107);
+    ctx.fillStyle='#141c22';ctx.fillText(stand.label,center,189);
+  }
+  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;
+  const placard=new THREE.MeshBasicMaterial({map});
+  const signs=[];
+  function sign(width,height,x,y,z,u0,v0,u1,v1,yaw=0){
+    const geometry=new THREE.PlaneGeometry(width,height);
+    const uv=geometry.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,mix(u0,u1,uv.getX(i)),mix(v0,v1,uv.getY(i)));
+    geometry.rotateY(yaw).translate(x,y,z);signs.push(geometry);
+  }
+  sign(39,2.14,xCenter,foundation+wallHeight-1.36,zBack-wallDepth*.5-.11,.01,.575,.99,.99,Math.PI);
+  for(const [i,{x,z}] of stands.entries()){
+    const head=altitude(x,z);
+    const cabinZ=z-16,linkZ=(front+cabinZ)*.5,span=cabinZ-front;
+    const aisle=foundation+4.58;
+    box(body,x-4.7,aisle,linkZ,3.5,2.85,span);
+    box(metal,x-4.7,aisle-1.46,linkZ,3.78,.46,span+.4);
+    for(let p=front+1.5;p<cabinZ-1;p+=2.8){
+      for(const side of [-1,1])box(glazing,x-4.7+side*1.77,aisle+.05,p,.15,1.38,2.57);
+    }
+    box(metal,x-3.4,aisle,cabinZ,4.76,3.13,4.48);
+    box(glazing,x-3.4,aisle+.17,cabinZ+2.25,4.20,1.52,.16);
+    const pedestal=altitude(x-4.7,linkZ);
+    box(metal,x-4.7,(aisle+pedestal-1.1)*.5,linkZ,.52,aisle-pedestal-1.10,.65);
+    box(metal,x-4.7,pedestal+.25,linkZ,1.15,.50,2.6);
+    const tile=(i+.5)/stands.length;
+    sign(3.8,1.5,x-3.4,aisle+2.34,cabinZ+2.25,tile-.071,.055,tile+.071,.488);
+    for(let dz=-10;dz<20;dz+=4){
+      box(yellow,x,altitude(x,z+dz)+.090,z+dz,.22,.03,4.02);
+    }
+    box(yellow,x,head+.095,z-9.8,6.9,.03,.26);
+    for(const side of [-1,1])box(white,x+side*9,head+.09,z-13,.18,.029,6.8);
+  }
+  if(signs.length){
+    const combined=mergeGeometries(signs);
+    for(const geometry of signs)geometry.dispose();
+    concourse.add(new THREE.Mesh(combined,placard));
+  }
+  const cube=new THREE.BoxGeometry(1,1,1),pose=new THREE.Object3D();
+  for(const [material,items] of batches){
+    const batch=new THREE.InstancedMesh(cube,material,items.length);
+    for(const [i,[x,y,z,w,h,d,yaw]] of items.entries()){
+      pose.position.set(x,y,z);pose.rotation.y=yaw;pose.scale.set(w,h,d);pose.updateMatrix();
+      batch.setMatrixAt(i,pose.matrix);
+    }
+    batch.receiveShadow=true;batch.computeBoundingSphere();concourse.add(batch);
+  }
+  return {parked:[stands[0],stands.at(-1)],point};
 }
 
-export async function makeAirports(scene,course) {
+export async function makeAirports(scene,course,night) {
   const data=course.data;
   const configs=data.meta.airports??[];
-  const asset=configs.length?await loadAircraft():null;
+  const asset=configs.length?await loadAircraft().catch(fallbackAirliner):null;
   const scheduledAssets=asset?[asset,...await Promise.all(fleet.slice(1,6).map(profile=>loadFleetModel(profile).catch(()=>asset)))]:[];
   const pilots=new Map();
   let aviator,disposed=false,responseLoading,responders=[],responseStarted=null;
@@ -504,16 +580,15 @@ export async function makeAirports(scene,course) {
   }
   const airports=configs.map((config,i)=>{
     const field=airfieldMeshes(config,data),plan=flightPlan(config,data);
-    terminalStands(field,data,config,plan,course);
+    const {parked:berths,point}=terminalStands(field,data,config,plan,course);
     field.name=config.name;scene.add(field);
     const parked=[];
-    const gate=xyz(config.gate);
-    for(let berth=0;berth<3;berth++){
-      const plane=makePlane(scheduledAssets[(berth+i)%scheduledAssets.length]);
-      plane.root.position.copy(gate).addScaledVector(plan.side,(berth-1)*83).addScaledVector(plan.forward,-71-9*berth);
+    for(const [berth,stand] of berths.entries()){
+      const plane=makePlane(scheduledAssets[1+(berth+i)%3]);
+      plane.root.position.copy(point(stand.x,stand.z));
       const p=plane.root.position;p.y=data.getHeight(p.x,p.z)+.14;
-      plane.root.rotation.y=plan.heading+Math.PI*.53;
-      plane.root.name='At gate '+String(berth+1);
+      plane.root.rotation.y=plan.heading+Math.PI;
+      plane.root.name='At gate '+stand.label;
       scene.add(plane.root);parked.push(plane);
       course.addSolid({x:p.x,z:p.z,width:6.2,depth:41,yaw:plane.root.rotation.y});
     }
@@ -567,6 +642,7 @@ export async function makeAirports(scene,course) {
       const near=Math.hypot(pos.x-config.terminal[0],pos.z-config.terminal[1])<5700;
       a.field.visible=near;
       a.field.userData.asphalt.roughness=mix(.86,.47,wet);
+      a.field.userData.gateLighting.emissiveIntensity=mix(.025,.66,night?.value??0);
       for(const plane of a.parked)plane.root.visible=near&&plane.root.position.distanceToSquared(pos)<(pilot?1600:2600)**2;
       for(const plane of [departing,arriving,overflight]){
         if(plane.root.visible&&plane.root.position.distanceToSquared(pos)>8500**2)plane.root.visible=false;

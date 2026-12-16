@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import { clamp, mix, random, wrapAngle } from './data.js';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
 import { resolveImpact,vehicleOverlap } from './collisions.js?v=28';
+import { GREEN,RED,YELLOW,commitOnYellow,followingSpeed,signalColor } from './traffic-control.js';
 
 export const trafficSettings={off:{cars:0},light:{cars:17},normal:{cars:43},busy:{cars:79}};
 const cell=120;
@@ -213,12 +214,6 @@ function drawSignals(scene,course,nearSignal) {
   };
 }
 
-function signalColor(route,time) {
-  const shift=Math.abs(route.fx)>Math.abs(route.fz)?9:0;
-  const phase=(time+(route.signalKey??route.end)*2.237+shift)%18;
-  return phase<6.9?2:phase<8?1:0;
-}
-
 export function makeTraffic(scene,course,quality,setting,night=false,assets=[],audio=null) {
   const target=trafficSettings[setting]?.cars??trafficSettings.normal.cars;
   const max=Math.round(target*Math.min(1.23,quality.scenery+.23));
@@ -227,7 +222,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   const regular=assets.flatMap((asset,i)=>asset.kind?[]:[i]);
   const compatible=(kind,route)=>kind==='semi'?route.highway||route.width>=8.2:
     kind==='bus'?route.width>=(route.highway?6:6.8):route.width>=6.7;
-  const trafficSpeed=route=>route.highway?27:route.limit;
+  const trafficSpeed=route=>route.highway&&route.priority===undefined?26:route.limit;
   if(!graph?.edges?.length)return {update(){},render(){},contact(){return null;},crossedRed(){return false;},inSight(){return false;},reset(){},get count(){return 0;}};
   const rng=random(527199);
   const adjacent=new Map(),incoming=new Map(),near=new Map();
@@ -249,14 +244,14 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     for(let i=0;i<=steps;i++)if(airside(x+dx*i/steps,z+dz*i/steps))return false;
     return true;
   }
-  function lane(start,end,width,limit,twoWay) {
+  function lane(start,end,width,limit,twoWay,priority) {
     const a=graph.points[start],b=graph.points[end],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
     if(length<.6)return;
     const fx=dx/length,fz=dz/length;
     const offset=(course.data.leftHandTraffic?-1:1)*(twoWay?clamp(width*.23,1.42,3.65):clamp(width*.06,.25,.90));
     const x=a[0]-fz*offset,z=a[1]+fx*offset;
     if(!routeClear(x,z,dx,dz,length))return;
-    const r={start,end,x,z,fx,fz,length,yaw:Math.atan2(fx,fz),limit,width,twoWay,highway:limit>=17.95};
+    const r={start,end,x,z,fx,fz,length,yaw:Math.atan2(fx,fz),limit,width,twoWay,priority,highway:priority===undefined?limit>=17.95:priority>=4};
     routes.push(r);
     if(!adjacent.has(start))adjacent.set(start,[]);
     adjacent.get(start).push(r);
@@ -269,19 +264,21 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       near.get(id).push(r);
     }
   }
-  for(const [a,b,mode,w,v] of graph.edges) {
+  for(const [a,b,mode,w,v,priority] of graph.edges) {
     if(!arms.has(a))arms.set(a,new Set());
     if(!arms.has(b))arms.set(b,new Set());
     arms.get(a).add(b);arms.get(b).add(a);
-    if(mode!==2)lane(a,b,w,v,mode===0);
-    if(mode!==1)lane(b,a,w,v,mode===0);
+    if(mode!==2)lane(a,b,w,v,mode===0,priority);
+    if(mode!==1)lane(b,a,w,v,mode===0,priority);
   }
 
   for(const r of routes){
     const connected=[...(adjacent.get(r.end)??[]),...(incoming.get(r.start)??[])];
-    r.connector=!r.highway&&(r.limit>=15||(!r.twoWay&&r.width>=7.2&&
+    r.connector=r.priority===0||r.priority===undefined&&!r.highway&&(r.limit>=15||(!r.twoWay&&r.width>=7.2&&
       connected.some(next=>next.highway&&Math.abs(wrapAngle(next.yaw-r.yaw))<.73)));
-    if((arms.get(r.end)?.size??0)<3||r.width<6.6||r.length<9.5)continue;
+    if(r.highway||r.connector||(arms.get(r.end)?.size??0)<3||r.width<6.6||r.length<9.5)continue;
+    const approaches=incoming.get(r.end);
+    if(course.data.live&&!approaches.some(next=>next.priority>=2&&next.priority<4))continue;
     const [cx,cz]=graph.points[r.end];
     const start=Math.min(3.3,r.width*.32);
     let marker=null;
@@ -296,12 +293,14 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     }
     if(!marker)continue;
     r.stop=Math.max(2.8,r.length-clamp(r.width*.43+1.3,4.6,11.7));
+    const axis=approaches.reduce((a,b)=>a.width>=b.width?a:b);
+    r.signalSide=Math.abs(r.fx*axis.fx+r.fz*axis.fz)>=Math.SQRT1_2?0:1;
+    r.signalOffset=((Math.imul(Math.round(cx),73856093)^Math.imul(Math.round(cz),19349663))>>>0)%3200/100;
     signalAt.add(r);
     const key=k(marker.x,marker.z);
     if(!signalBuckets.has(key))signalBuckets.set(key,[]);
     const bucket=signalBuckets.get(key);
     const duplicate=bucket.find(other=>Math.hypot(marker.x-other.x,marker.z-other.z)<7&&Math.abs(wrapAngle(r.yaw-other.route.yaw))<.6);
-    r.signalKey=duplicate?.route.signalKey??r.end;
     if(!duplicate)bucket.push(marker);
   }
   const renderSignals=drawSignals(scene,course,(x,z)=>nearbyRoutes(x,z,2,signalBuckets));
@@ -326,10 +325,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     }
   }
 
-  function nearbyActors(npc,x=npc.x,z=npc.z){
-    // A 48 m radius includes the braking, merge, and collision look-aheads.
-    // Include a positioning margin for actors updated earlier in this tick.
-    const radius=actorCellSize+2;
+  function nearbyActors(npc,x=npc.x,z=npc.z,radius=actorCellSize+2){
     const nearby=[];
     for(let column=Math.floor((x-radius)/actorCellSize);column<=Math.floor((x+radius)/actorCellSize);column++){
       for(let row=Math.floor((z-radius)/actorCellSize);row<=Math.floor((z+radius)/actorCellSize);row++){
@@ -455,6 +451,44 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     return !!vehicleOverlap({x,z,yaw,bodyWidth:a.bodyWidth,bodyLength:a.bodyLength},b);
   }
 
+  function laneClear(npc,route,offset,obstacles){
+    for(const car of obstacles){
+      const x=car.x-route.x,z=car.z-route.z;
+      const across=z*route.fx-x*route.fz;
+      if(Math.abs(across-offset)>(npc.bodyWidth+(car.bodyWidth??1.93))*.5+.42)continue;
+      const along=x*route.fx+z*route.fz-npc.s;
+      const relative=car.vx*route.fx+car.vz*route.fz-npc.speed;
+      const future=along+relative*1.45;
+      const room=(npc.bodyLength+(car.bodyLength??4.7))*.5+2.15;
+      if(Math.min(along,future)<room&&Math.max(along,future)>-room)return false;
+    }
+    return true;
+  }
+
+  function passShift(npc,route,remain,nearby,obstacles,time,canStart){
+    if(time<(npc.passCheck??0))return npc.pass?.shift;
+    npc.passCheck=time+.29+npc.id%4*.035;
+    const pass=npc.pass;
+    if(pass){
+      const clearOfLeader=pass.leader.route!==route||npc.s-pass.leader.s>(npc.bodyLength+pass.leader.bodyLength)*.5+5;
+      if((remain<21||clearOfLeader||time>pass.until)&&laneClear(npc,route,0,obstacles))npc.pass=null;
+      return npc.pass?.shift;
+    }
+    if(!canStart)return;
+    const lead=nearby.find(car=>car.route===route&&car.s>npc.s+4&&car.s<npc.s+34&&
+      car.speed<trafficSpeed(route)*npc.desired*.76&&Math.abs(car.laneShift-npc.laneShift)<1.6);
+    if(!lead)return;
+    const width=clamp(route.width*.31,2.65,3.6),shift=(course.data.leftHandTraffic?1:-1)*width;
+    const box={collisionWidth:npc.bodyWidth,collisionLength:npc.bodyLength};
+    if(!laneClear(npc,route,shift,obstacles)||![0,7,15,23].every(ahead=>{
+      const s=npc.s+Math.min(ahead,remain-2),x=route.x+route.fx*s-route.fz*shift,z=route.z+route.fx*s+route.fx*0+route.fx*shift;
+      const surface=course.data.getCell(x,z);
+      return (surface===2||surface===7)&&!course.blocked(x,z,route.yaw,box);
+    }))return;
+    npc.pass={shift,leader:lead,until:time+6};
+    return shift;
+  }
+
   function busService(npc,time,roadside){
     const r=npc.route;
     let stop=npc.stop;
@@ -569,13 +603,15 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
 
   function drive(npc,dt,player,time) {
     const route=npc.route,remain=route.length-npc.s;
-    const nearby=nearbyActors(npc);
+    const lookahead=clamp(npc.speed*1.12+npc.speed*npc.speed/12,38,91);
+    const nearby=nearbyActors(npc,npc.x,npc.z,lookahead+8);
     const fx=Math.sin(npc.yaw),fz=Math.cos(npc.yaw);
     const playerNear=!player.airborne;
     const pdx=player.x-npc.x,pdz=player.z-npc.z;
     const playerAlong=pdx*fx+pdz*fz,playerAcross=pdx*fz-pdz*fx;
     const playerVX=Math.sin(player.yaw)*player.v+Math.cos(player.yaw)*(player.lateral??0);
     const playerVZ=Math.cos(player.yaw)*player.v-Math.sin(player.yaw)*(player.lateral??0);
+    const obstacles=playerNear?[{...player,vx:playerVX,vz:playerVZ},...nearby]:nearby;
     const closing=playerVX*fx+playerVZ*fz-npc.speed;
     const oncoming=playerNear&&playerAlong>0&&playerAlong<34&&Math.abs(playerAcross)<2.6&&closing<-8;
     const catching=playerNear&&playerAlong>-39&&playerAlong<1.8&&Math.abs(playerAcross)<3.14&&closing>5.1;
@@ -595,28 +631,9 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     let targetShift=respondingBehind?roadside*Math.min(2.15,route.width*.25):yielding?roadside*clamp((route.width-6)*.27,.40,1.6):0;
     const busStop=npc.kind==='bus'?busService(npc,time,roadside):null;
     if(busStop)targetShift=busStop.shift;
-    const canPass=!npc.police&&!npc.kind&&!npc.turn&&!route.twoWay&&route.width>=9.8&&remain>22&&
-      (!signalAt.has(route)||remain>37&&signalColor(route,time)===2);
-    if(canPass&&time>=(npc.passCheck??0)){
-      npc.passCheck=time+.34+npc.id%4*.04;
-      const laneWidth=clamp(route.width*.31,2.65,3.6),lead=nearby.find(other=>other.route===route&&
-        other.s>npc.s+4&&other.s<npc.s+34&&other.speed<Math.max(4,npc.speed*.77)&&Math.abs(other.laneShift-npc.laneShift)<1.6);
-      if(lead){
-        const options=[-laneWidth*roadside,laneWidth*roadside];
-        const box={collisionWidth:npc.bodyWidth,collisionLength:npc.bodyLength};
-        const lane=options.find(offset=>[-6,0,7,15,24].every(step=>{
-          const t=clamp(npc.s+step,0,route.length-3),x=route.x+route.fx*t-route.fz*offset,z=route.z+route.fz*t+route.fx*offset;
-          const surface=course.data.getCell(x,z);
-          return (surface===2||surface===7)&&!course.blocked(x,z,route.yaw,box)&&nearby.every(n=>{
-            const dx=n.x+n.vx*.68-x,dz=n.z+n.vz*.68-z;
-            return Math.abs(dx*route.fx+dz*route.fz)>(npc.bodyLength+n.bodyLength)*.5+1.8||
-              Math.abs(dx*route.fz-dz*route.fx)>(npc.bodyWidth+n.bodyWidth)*.5+.4;
-          });
-        }));
-        if(lane!==undefined){npc.passUntil=time+2.7;npc.passLane=lane;}
-      }
-    }
-    if(canPass&&time<(npc.passUntil??0))targetShift=npc.passLane;
+    const canPass=!npc.police&&!npc.kind&&!npc.turn&&!route.twoWay&&route.width>=9.8&&remain>35&&
+      !yielding&&!respondingBehind&&(!signalAt.has(route)||remain>45&&signalColor(route,time)===GREEN);
+    if(canPass||npc.pass)targetShift=passShift(npc,route,remain,nearby,obstacles,time,canPass)??targetShift;
     if(emergency&&!npc.turn&&remain>9){
       if(npc.tacticAt===undefined||time>=npc.tacticAt){
         npc.tacticAt=time+.18;
@@ -670,41 +687,41 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(change>.38&&(npc.turn||remain<19)||npc.turn?.sharp)desired=Math.min(desired,change>1.1||npc.turn?.sharp?5.9:8.2);
     if(npc.noExit)desired=Math.min(desired,Math.sqrt(Math.max(0,remain-2.9)*5.5));
     const lineGap=(route.stop??route.length)-npc.bodyLength*.5-.55-npc.s;
-    const signal=signalAt.has(route)?signalColor(route,time):2;
-    const stopAtLight=!npc.police&&!npc.turn&&lineGap>=-.12&&
-      (signal===0||signal===1&&lineGap>npc.speed*npc.speed/14);
-    if(stopAtLight)desired=Math.min(desired,Math.sqrt(Math.max(0,lineGap)*6.9));
+    const signal=signalAt.has(route)?signalColor(route,time):GREEN;
+    const heavy=npc.kind==='semi'||npc.kind==='bus';
+    if(signal===YELLOW&&npc.yellowGo===undefined)npc.yellowGo=commitOnYellow(lineGap,npc.speed,roadWetness,heavy);
+    if(signal!==YELLOW)npc.yellowGo=undefined;
+    const stopAtLight=!emergency&&!npc.turn&&lineGap>=-.12&&(signal===RED||signal===YELLOW&&!npc.yellowGo);
+    if(stopAtLight)desired=Math.min(desired,Math.sqrt(Math.max(0,lineGap)*(heavy?5.4:7.2)*(1-roadWetness*.24)));
     if(waitForExit)desired=Math.min(desired,Math.sqrt(junctionGap*(5.5-roadWetness*.8)));
     if(npc.hold>0){npc.hold=Math.max(0,npc.hold-dt);desired=0;}
-    const obstacles=playerNear?[player,...nearby]:nearby;
+    const changingLane=Math.abs(targetShift-npc.laneShift)>.25;
+    const intendedShift=emergency||changingLane?clamp(targetShift-npc.laneShift,-1.3,1.3):0;
     for(const obj of obstacles){
-      if(obj===npc)continue;
       const dx=obj.x-npc.x,dz=obj.z-npc.z;
-      if(Math.abs(dx)>42||Math.abs(dz)>42)continue;
-      const ox=obj===player?playerVX:obj.vx,oz=obj===player?playerVZ:obj.vz;
+      if(Math.abs(dx)>lookahead||Math.abs(dz)>lookahead)continue;
+      const ox=obj.vx,oz=obj.vz,isPlayer=obj===obstacles[0]&&playerNear;
       const along=dx*fx+dz*fz,across=dx*fz-dz*fx;
       const leadSpeed=ox*fx+oz*fz;
-      const intendedShift=emergency||canPass?clamp(targetShift-npc.laneShift,-1.3,1.3):0;
       const sameLane=Math.abs(across+intendedShift)<(npc.bodyWidth+(obj.bodyWidth??1.93))*.51+.31;
-      if(sameLane&&along>0&&along<33){
+      if(sameLane&&along>0&&along<lookahead){
         const gap=along-(npc.bodyLength+(obj.bodyLength??4.7))*.5-1.7-roadWetness*2.1;
-        const keep=emergency&&pursuitLevel===6&&obj!==player&&!obj.police?3.05:0;
+        const keep=emergency&&pursuitLevel===6&&!isPlayer&&!obj.police?3.05:0;
         const stopping=Math.sqrt(Math.max(0,gap)*(6.1-roadWetness*1.1));
-        const headway=(npc.kind==='semi'?1.72:npc.kind==='bus'?1.53:1.05)+(npc.desired-.76)*.4+roadWetness*.54;
-        const following=Math.max(0,leadSpeed)+(gap-npc.speed*headway)*.54;
-        desired=Math.min(desired,emergency?Math.max(0,leadSpeed)+stopping+keep:clamp(following,0,Math.max(0,leadSpeed)+stopping));
+        const headway=(heavy?1.75:1.25)+(npc.desired-.76)*.39+roadWetness*.54;
+        desired=Math.min(desired,emergency?Math.max(0,leadSpeed)+stopping+keep:followingSpeed(npc.speed,leadSpeed,gap,headway,heavy?2.9:3.8));
       }
+      if(Math.abs(dx)>38||Math.abs(dz)>38)continue;
       const vx=ox-fx*npc.speed,vz=oz-fz*npc.speed;
       const travel=clamp(-(dx*vx+dz*vz)/(vx*vx+vz*vz+.1),0,2.05);
       const clearance=Math.hypot(dx+travel*vx,dz+travel*vz);
-      const crossing=leadSpeed<.63*Math.hypot(ox,oz)||npc.turn||obj===player;
+      const crossing=leadSpeed<.63*Math.hypot(ox,oz)||npc.turn||isPlayer;
       if(crossing&&travel>.14&&clearance<(emergency?2.65:4.23)&&along>-1.1&&Math.abs(across+intendedShift)<3.7){
-        const priority=obj===player||Boolean(obj.turn)!==Boolean(npc.turn)&&!!obj.turn||Boolean(obj.turn)===Boolean(npc.turn)&&obj.id<npc.id;
+        const priority=isPlayer||Boolean(obj.turn)!==Boolean(npc.turn)&&!!obj.turn||Boolean(obj.turn)===Boolean(npc.turn)&&obj.id<npc.id;
         if(priority)desired=Math.min(desired,Math.max(0,(travel-.64)*4.7));
       }
     }
     npc.braking=npc.speed>desired+.42;
-    const heavy=npc.kind==='semi'||npc.kind==='bus';
     const accel=emergency?(ramming?11.4:8.6):heavy?1.28:2.2;
     const braking=heavy?5.8:9.0;
     npc.speed=Math.max(0,npc.speed+clamp(desired-npc.speed,-braking*(1.-roadWetness*.2)*dt,accel*dt));
@@ -731,7 +748,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       yaw=Math.atan2(u*(arc.junctionX-arc.aX)+t*(arc.endX-arc.junctionX),
         u*(arc.junctionZ-arc.aZ)+t*(arc.endZ-arc.junctionZ));
     }else{
-      const maxShift=Math.min(dt*(emergency?3.6:respondingBehind||canPass?1.75:1.08),advance*.30);
+      const maxShift=Math.min(dt*(emergency?3.6:respondingBehind||npc.pass?1.75:1.08),advance*.30);
       const step=clamp(targetShift-shift,-maxShift,maxShift);
       const next=shift+step;
       if(Math.abs(next)>.0001){
@@ -770,7 +787,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     npc.roll=(npc.roll+advance/.335)%TAU;
     if(arc){
       if(fraction>=1){
-        npc.route=arc.next;npc.s=arc.lead;npc.turn=null;npc.planned=null;npc.noExit=false;npc.laneShift=0;
+        npc.route=arc.next;npc.s=arc.lead;npc.turn=null;npc.planned=null;npc.pass=null;npc.yellowGo=undefined;npc.noExit=false;npc.laneShift=0;
       }else{arc.distance+=advance;npc.turn=arc;}
     }else npc.s=s;
     return true;
