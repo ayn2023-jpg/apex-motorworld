@@ -126,17 +126,27 @@ async def world_tile(kind: str, z: int, x: int, y: int):
     return FileResponse(path, media_type=content_type, headers={"Cache-Control": "public, max-age=3600"})
 
 
+class CheckoutStart(BaseModel):
+    native_state: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
 @app.post("/api/create-checkout-session")
-def start_checkout(request: Request, x_gt_device: str = Header(default="")):
+def start_checkout(request: Request, x_gt_device: str = Header(default=""), body: CheckoutStart | None = None):
     if not checkout_configured():
         raise HTTPException(503, "Checkout is unavailable on this server.")
     device = device_id(x_gt_device)
     rate_limit(request, "checkout", 8, 300)
+    success_url = RETURN_URL + "?session_id={CHECKOUT_SESSION_ID}"
+    cancel_url = RETURN_URL
+    if body is not None:
+        callback = "http://127.0.0.1:8765"
+        success_url = callback + "/success?session_id={CHECKOUT_SESSION_ID}&state=" + body.native_state
+        cancel_url = callback + "/cancel?state=" + body.native_state
     try:
         session = stripe.StripeClient(stripe_key).v1.checkout.sessions.create({
             "mode": "payment", "payment_method_types": ["card"],
-            "success_url": RETURN_URL + "?session_id={CHECKOUT_SESSION_ID}",
-            "cancel_url": RETURN_URL,
+            "success_url": success_url,
+            "cancel_url": cancel_url,
             "client_reference_id": device, "metadata": {"product": PRODUCT},
             "line_items": [{"quantity": 1, "price_data": {
                 "currency": "usd", "unit_amount": COST, "product_data": {"name": "GT1:1 Pro"},

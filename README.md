@@ -1,4 +1,8 @@
-# Apex Motorworld
+# GT 1:1
+
+[Download GT 1:1 for Windows x64](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/gt1-1-v1.0.0/GT.1-1.exe) · [Native controls and build instructions](docs/GT11-NATIVE.md)
+
+The native Windows preview opens directly into the World and includes all 17 cars and 10 aircraft profiles.
 
 ## GT1:1 editions
 
