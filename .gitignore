@@ -1,2 +1,7 @@
 node_modules/
 desktop-out/
+.env
+.venv/
+__pycache__/
+city_cache/
+pro_assets/

@@ -1,5 +1,11 @@
 # Apex Motorworld
 
+## GT1:1 editions
+
+Launch **Miami**, **Minneapolis**, or **NYC** from Drive to play the static Browser Demo. The city packs and airport starts ship with the website. The in-game selector changes cities or moves to a city's airport. The perimeter gives a turnaround warning.
+
+Install the Python requirements and run `python world_server.py` to launch the Full US App. Open `http://127.0.0.1:8000/` and select **Launch Full US App**. [Server setup, data sources, and Pro configuration](docs/GT11.md)
+
 ## Multiplayer rooms
 
 Run `npm start` and open the displayed URL. In **Settings → Multiplayer**,

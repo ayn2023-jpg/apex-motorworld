@@ -22,6 +22,8 @@ jobs:
         with:
           node-version: '24'
       - run: node tools/stamp-build.mjs
+        env:
+          GT_BACKEND_URL: ${{ vars.GT_BACKEND_URL }}
       - uses: actions/configure-pages@v5
       - id: artifact
         run: echo "name=github-pages-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"

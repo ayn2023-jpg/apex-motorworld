@@ -22,7 +22,7 @@ jobs:
         run: |
           git archive --format=zip --prefix=Apex-Motorworld/ --output=Apex-Motorworld-Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git archive --format=zip --prefix=Apex-Motorworld/ --output=Apex-Motorworld-Code-and-Docs.zip HEAD -- README.md LICENSE NOTICE package.json docs tools desktop .github 'dist/*.js' 'dist/*.html' 'dist/*.css' dist/assets/credits.txt ':(exclude)dist/vendor' ':(exclude)dist/assets/*/*.js'
+          git archive --format=zip --prefix=Apex-Motorworld/ --output=Apex-Motorworld-Code-and-Docs.zip HEAD -- README.md LICENSE NOTICE package.json requirements.txt world_server.py world_tiles.py world_assets.py .env.example docs tools desktop .github 'dist/*.js' 'dist/*.html' 'dist/*.css' dist/assets/credits.txt ':(exclude)dist/vendor' ':(exclude)dist/assets/*/*.js'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: node tools/stamp-build.mjs
       - name: Build Windows x64 NSIS installer

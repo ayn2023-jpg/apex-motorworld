@@ -27,5 +27,11 @@ async function stampModules(dir) {
 await stampModules('./');
 const index = new URL('index.html', root);
 const html = await readFile(index, 'utf8');
-await writeFile(index, html.replace(/(src|href)="([\w.-]+\.(?:css|js)(?:\?[^"]*)?)"/g,
+let markup=html;
+if(process.env.GT_BACKEND_URL){
+  const backend=new URL(process.env.GT_BACKEND_URL);
+  if(backend.protocol!=='https:'||backend.username||backend.password)throw new Error('GT_BACKEND_URL must be an HTTPS origin');
+  markup=markup.replace('<meta name="gt-api" content="">','<meta name="gt-api" content="'+backend.origin+'">');
+}
+await writeFile(index, markup.replace(/(src|href)="([\w.-]+\.(?:css|js)(?:\?[^"]*)?)"/g,
   (_, attribute, url) => attribute + '="' + stamp(url).replaceAll('&', '&amp;') + '"'));

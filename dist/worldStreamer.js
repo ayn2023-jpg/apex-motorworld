@@ -2,7 +2,7 @@ import {facadeRelief} from './us-architecture.js';
 import {roofImagery} from './roof-imagery.js';
 import {streamSky} from './stream-sky.js';
 import {makeEnvironment} from './landscape.js?v=15';
-import {groundDetail,reliefTexture,enrichLandscape} from './world-ground.js';
+import {groundDetail,reliefTexture,enrichLandscape,semanticGround} from './world-ground.js';
 import * as T from './vendor/three.module.js';
 import {tileURL,mercator,geographic,sources,fetchTile,aerialTile,pixels,coverURL} from './world-sources.js';
 import {vectors,buildVectorTile} from './world-vector.js?v=2';
@@ -11,6 +11,8 @@ import {detailBubble,worldMaterials} from './proximityRealism.js';
 import {makeAirports} from './airports.js?v=25';
 import {loadCityData,makeCityLandscape,waterLevel} from './manhattan.js?v=38';
 import {marinas} from './boats.js?v=38';
+import {compileWorld} from './gt-shaders.js';
+import {gtSigns} from './gt-signs.js';
 
 export const worldMap={id:'usa',name:'World',kind:'Open world',tag:'Bundled NYC and worldwide map streaming',weather:'dynamic'};
 export const destinations=[
@@ -28,8 +30,9 @@ const span=30366656.56;
 const local=(u,v)=>({x:cityOrigin.x+(u-reference.u)*span,z:cityOrigin.z+(v-reference.v)*span});
 const uv=(x,z)=>({u:reference.u+(x-cityOrigin.x)/span,v:reference.v+(z-cityOrigin.z)/span});
 const nearSurvey=(x,z,margin=0)=>x>=-22800-margin&&x<25440+margin&&z>=-20400-margin&&z<27360+margin;
-export function liveData(start=destinations[0],initialSurvey=null,surveyStart=null){
-  const points=destinations.map(([name,lat,lon],i)=>{const {u,v}=mercator(lat,lon);return {...local(u,v),name,id:i+1,heading:.5};});
+export function liveData(start=destinations[0],initialSurvey=null,surveyStart=null,tileSource=null){
+  const selections=tileSource?tileSource.starts.map(([lat,lon,name])=>[name,lat,lon]):destinations;
+  const points=selections.map(([name,lat,lon],i)=>{const {u,v}=mercator(lat,lon);return {...local(u,v),name,id:i+1,heading:.5};});
   const origin=mercator(start[1],start[2]);
   const startPoint={...local(origin.u,origin.v),name:start[0],heading:.51,...surveyStart,id:100};
   const chunks=new Map(),images=new Map();
@@ -56,11 +59,18 @@ export function liveData(start=destinations[0],initialSurvey=null,surveyStart=nu
     }
     return c.height(u,v);
   }
-  let liveTraffic={points:[],edges:[]},liveAirports=[],surveyRequest;
+  const airportPoints=Object.entries(tileSource?.airports??{}).map(([code,airport])=>{
+    const point=([lat,lon])=>{const {u,v}=mercator(lat,lon);const p=local(u,v);return [p.x,p.z];};
+    const terminal=point(airport.terminal);
+    const runways=airport.runways.map(r=>({...r,a:point(r.a),b:point(r.b)}));
+    const runway=runways[0],gate=terminal;
+    return {code,name:code,terminal,runways,active:runway.name,gate,taxiOut:[gate,runway.a],taxiIn:[runway.b,gate]};
+  });
+  let liveTraffic={points:[],edges:[]},liveAirports=airportPoints,surveyRequest;
   const surveyAt=(x,z)=>data.usingSurvey&&nearSurvey(x,z);
   const startBounds=local(0,0);
-  const data={live:true,spec:worldMap,uv,local,span,chunks,images,startPoint,
-    survey:initialSurvey,usingSurvey:false,inNewYork:nearSurvey,
+  const data={live:true,spec:worldMap,uv,local,span,chunks,images,startPoint,tileSource,surfaceOnly:!!tileSource,
+    survey:initialSurvey,usingSurvey:false,inNewYork:tileSource?()=>false:nearSurvey,
     loadNYC(){return data.survey?Promise.resolve(data.survey):
       (surveyRequest??=loadCityData().then(survey=>data.survey=survey).finally(()=>{surveyRequest=null;}));},
     meta:{spawns:[startPoint,...points],landmarks:[],minX:startBounds.x,minZ:startBounds.z,width:span,depth:span,
@@ -82,11 +92,14 @@ export function liveData(start=destinations[0],initialSurvey=null,surveyStart=nu
       const c=lookup(x,z);return c?.features?.roofHeight(x-c.ox,z-c.oz)??18;},
     get traffic(){return data.usingSurvey?data.survey.traffic:liveTraffic;},
     set traffic(value){liveTraffic=value;},
-    get liveAirports(){return liveAirports;},
+    get liveAirports(){return liveAirports;},airportPoints,
     version:0,toGPS:(x,z)=>{const {u,v}=uv(x,z);return geographic(u,v);}};
   data.marinas=[...marinas,...[['San Francisco Bay',37.808,-122.397],['Seattle Waterfront',47.607,-122.353]].map(([name,lat,lon],i)=>{
     const q=mercator(lat,lon);return {...local(q.u,q.v),id:'live-dock-'+i,name,heading:0,marina:true};
   })];
+  if(tileSource?.kind==='demo')data.marinas=data.marinas.filter(dock=>{
+    const {u,v}=uv(dock.x,dock.z);return tileSource.supported(Math.floor(u*16384),Math.floor(v*16384));
+  });
   return data;
 }
 function terrainTexture(blob){
@@ -97,23 +110,28 @@ function terrainTexture(blob){
 function disposeTexture(texture){texture?.image?.close?.();texture?.dispose();}
 function release(tile){
   tile.roofAtlas?.dispose();tile.buildingMaterial?.dispose();tile.coast?.dispose();tile.waterMaterial?.dispose();
+  tile.groundTint?.dispose();
   tile.controller.abort();tile.group.removeFromParent();
   tile.group.traverse(m=>{m.geometry?.dispose();if(m.userData.ownMaterial){
     disposeTexture(m.material.map);disposeTexture(m.material.normalMap);m.material.dispose();
   }});
 }
 async function makeLiveWorld(scene,renderer,course,quality,options){
-  const data=course.data,tiles=data.chunks,images=data.images,roofs=roofImagery(),materials=worldMaterials(roofs),bubble=detailBubble(scene),relief=facadeRelief(scene);
-  const airports=await makeAirports(scene,course);
+  const data=course.data,source=data.tileSource,tiles=data.chunks,images=data.images,roofs=roofImagery(),
+    materials=worldMaterials(roofs,source,options),bubble=detailBubble(scene,source,options),relief=facadeRelief(scene);
+  const signs=source?gtSigns(scene):null;
   const ambient=new T.HemisphereLight(0xd4e4f6,0x897c67,1.7),sun=new T.DirectionalLight(0xffe0ba,2.8);
-  sun.castShadow=true;sun.shadow.mapSize.set(quality.shadow,quality.shadow);
+  const shadowSize=source&&options.gtAsset?4096:quality.shadow;
+  sun.castShadow=true;sun.shadow.mapSize.set(shadowSize,shadowSize);
   Object.assign(sun.shadow.camera,{left:-112,right:112,top:112,bottom:-112,near:5,far:1350});
   sun.shadow.normalBias=.12;sun.shadow.bias=-.00012;
   scene.add(ambient,sun,sun.target);scene.fog=new T.FogExp2(0xafc4ce,.000008);scene.background=new T.Color(0x9ebcd4);
-  const sky=streamSky(scene);
+  const sky=streamSky(scene,source,options);
   const environment=makeEnvironment(renderer,[0x5688ac,0xb5c8cd],false);
   scene.environment=environment.texture;
   const sunDirection=new T.Vector3();
+  const fallbackTint=new T.DataTexture(new Uint8Array([137,137,114,255]),1,1,T.RGBAFormat);
+  fallbackTint.colorSpace=T.SRGBColorSpace;fallbackTint.needsUpdate=true;
   let roofRetryKey='',trailTime=-1,trailIndex=0;
   let stopped=false,centerKey='',rain=0,dark=0,graphDirty=false,failures=0,graphTime=0,originX=0,originZ=0;
   const nearBounds={value:new T.Vector4()},middleBounds={value:new T.Vector4()};
@@ -121,7 +139,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
   function makeTile(x,y,z){
     const size=data.span/2**z,{x:ox,z:oz}=data.local(x/2**z,y/2**z),group=new T.Group();
     group.position.set(ox,0,oz);scene.add(group);
-    return {x,y,z,size,ox,oz,group,controller:new AbortController(),height:()=>0,retry:0};
+    return {x,y,z,size,ox,oz,group,source,controller:new AbortController(),height:()=>0,retry:0};
   }
   function requestChunk(x,y){
     const key=x+'/'+y;let c=tiles.get(key);
@@ -131,7 +149,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     const signal=c.controller.signal;
     c.task=(async()=>{
       const [dem,layers]=await Promise.allSettled([
-        fetchTile(tileURL(sources.height,14,x,y),signal,-4).then(pixels),vectors(c,signal)
+        fetchTile(source?source.tile('elevation',x,y):tileURL(sources.height,14,x,y),signal,-4).then(pixels),vectors(c,signal)
       ]);signal.throwIfAborted();
       if(dem.status==='fulfilled'){
         const {width:w,height:h,data:rgb}=dem.value;
@@ -161,8 +179,9 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       }
       if(layers.status==='fulfilled'){
         c.features=buildVectorTile(c,layers.value,materials);
+        if(source)c.groundTint=semanticGround(c.features,c.size);
         for(const image of images.values())if(image.z===15&&(image.x>>1)===x&&(image.y>>1)===y)c.addRoofImage(image);graphDirty=true;data.version++;renderer.shadowMap.needsUpdate=true;
-        void enrichLandscape(c,materials,()=>{
+        if(!source)void enrichLandscape(c,materials,()=>{
           data.version++;
           for(const image of images.values())if(image.z===15&&(image.x>>1)===x&&(image.y>>1)===y)displace(image);
         }).catch(()=>{});
@@ -183,6 +202,10 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     const p=g.attributes.position;
     const chunk=tiles.get((t.x>>1)+'/'+(t.y>>1));
     if(!chunk?.dem)return;
+    if(t.semantic){
+      t.semantic.groundTint.value=chunk.groundTint??fallbackTint;
+      t.semantic.groundFrame.value.set(t.ox-chunk.ox,t.oz-chunk.oz,chunk.size);
+    }
     const edge=t.size/64;
     for(let i=0;i<p.count;i++){
       const u=p.getX(i),v=p.getZ(i);
@@ -202,8 +225,9 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     if(t&&(!t.retry||performance.now()<t.retry))return t;
     if(t)release(t);t=makeTile(x,y,z);images.set(key,t);
     const div=z===15?96:z===10?24:12,geo=new T.PlaneGeometry(t.size,t.size,div,div).rotateX(-Math.PI/2).translate(t.size/2,0,t.size/2);
-    const mat=new T.MeshStandardMaterial({color:z===15?0x87877a:0x678183,roughness:.92,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
-    if(z===15)groundDetail(mat,materials.common.wet);
+    const mat=new T.MeshStandardMaterial({color:source?(z===15?0xffffff:0x728870):z===15?0x87877a:0x678183,roughness:.92,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
+    if(source&&z===15)t.semantic={groundTint:{value:fallbackTint},groundFrame:{value:new T.Vector3(0,0,t.size)}};
+    if(z===15)groundDetail(mat,materials.common.wet,t.semantic);
     else{
       mat.onBeforeCompile=s=>{
         s.uniforms.inner=z===10?nearBounds:middleBounds;
@@ -216,14 +240,24 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     mesh.visible=false;
     if(z===15)displace(t);else mesh.position.y=z===10?-120:-520;
     const signal=t.controller.signal;
+    function coarse(raw){
+      if(signal.aborted)return;
+      const p=geo.attributes.position;
+      for(let i=0;i<p.count;i++){
+        const a=clamp(Math.floor(p.getX(i)/t.size*raw.width),0,raw.width-1),b=clamp(Math.floor(p.getZ(i)/t.size*raw.height),0,raw.height-1);
+        const n=4*(b*raw.width+a);p.setY(i,raw.data[n]*256+raw.data[n+1]+raw.data[n+2]/256-32768);
+      }
+      p.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingSphere();mesh.position.y=-2;mesh.visible=true;
+    }
+    if(source){
+      if(source.kind==='full'&&z!==15)void fetchTile(source.tile('elevation',x,y,z),signal,18).then(pixels).then(coarse).catch(()=>{
+        if(!signal.aborted)t.retry=performance.now()+25000;
+      });
+      return t;
+    }
     t.task=aerialTile(z,x,y,signal,priority).then(terrainTexture).then(texture=>{
       if(signal.aborted){disposeTexture(texture);return;}
-      if(z!==15)fetchTile(tileURL(sources.height,z,x,y),signal,18).then(pixels).then(raw=>{
-        if(signal.aborted)return;const p=geo.attributes.position;
-        for(let i=0;i<p.count;i++){const a=clamp(Math.floor(p.getX(i)/t.size*raw.width),0,raw.width-1),b=clamp(Math.floor(p.getZ(i)/t.size*raw.height),0,raw.height-1);
-          const n=4*(b*raw.width+a);p.setY(i,raw.data[n]*256+raw.data[n+1]+raw.data[n+2]/256-32768);}
-        p.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingSphere();mesh.position.y=-2;
-      }).catch(()=>{});
+      if(z!==15)fetchTile(tileURL(sources.height,z,x,y),signal,18).then(pixels).then(coarse).catch(()=>{});
       t.texture=texture;
       if(z===15)tiles.get((x>>1)+'/'+(y>>1))?.addRoofImage?.(t);
       mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;
@@ -239,16 +273,18 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       const n=2**z,x=Math.floor(u*n),y=Math.floor(v*n),a=data.local((x-r)/n,(y-r)/n),b=data.local((x+r+1)/n,(y+r+1)/n);
       uniform.value.set(a.x,a.z,b.x,b.z);
     }
-    bounds(15,radius,nearBounds);bounds(10,3,middleBounds);
+    bounds(15,radius,nearBounds);bounds(10,source?1:3,middleBounds);
     for(let r=0;r<=radius;r++)for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){
       if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;
-      const x=a+dx,y=b+dz;imageTile(x,y,15,r);if(r<=(first?0:1))requestChunk(x>>1,y>>1);
-      if(!first&&r===0){const tile=images.get([15,x,y].join('/'));
+      const x=a+dx,y=b+dz;
+      if(source&&!source.supported(x>>1,y>>1))continue;
+      imageTile(x,y,15,r);if(r<=(first?0:source?3:1))requestChunk(x>>1,y>>1);
+      if(!source&&!first&&r===0){const tile=images.get([15,x,y].join('/'));
         if(tile&&!tile.normalRequested){tile.normalRequested=true;reliefTexture(tile).then(tex=>{if(tile.controller.signal.aborted)tex.dispose();else{tile.surface.material.normalMap=tex;tile.surface.material.needsUpdate=true;}}).catch(()=>{});}}
 
     }
-    if(!first)for(const z of [10,8]){
-      const radius=z===10?3:2,x=Math.floor(u*2**z),y=Math.floor(v*2**z);
+    if(source?.kind!=='demo'&&!first)for(const z of [10,8]){
+      const radius=source?1:z===10?3:2,x=Math.floor(u*2**z),y=Math.floor(v*2**z);
       for(let r=0;r<=radius;r++)for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)
         if(Math.max(Math.abs(i),Math.abs(j))===r)imageTile(x+i,y+j,z,12+r);
     }
@@ -257,6 +293,12 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     }
     for(const [key,c] of tiles)if(Math.abs(c.x-(a>>1))>1||Math.abs(c.y-(b>>1))>1){release(c);tiles.delete(key);graphDirty=true;data.version++;}
   }
+  let scheduledTile='';
+  if(source)data.updateWorldCenter=(lat,lon)=>{
+    const {u,v}=mercator(lat,lon),key=Math.floor(u*32768)+'/'+Math.floor(v*32768);
+    if(key===scheduledTile)return;
+    scheduledTile=key;schedule(data.local(u,v));
+  };
   function roads(){
     data.traffic=buildRoadGraph(tiles.values());graphDirty=false;
     const fields=[];
@@ -266,12 +308,16 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       const near=data.meta.spawns.filter(p=>p.name.endsWith("Airport")).sort((p,q)=>Math.hypot(p.x-terminal[0],p.z-terminal[1])-Math.hypot(q.x-terminal[0],q.z-terminal[1]))[0];
       const code=near&&Math.hypot(near.x-terminal[0],near.z-terminal[1])<5000?({2:"KJFK",3:"KLGA",4:"KLAX"}[near.id]??"Local"):"Local";
       fields.push({code,terminal,runways:[{name:strip.name||"Runway",a,b,width:strip.width}]});
-    }data.meta.airports=fields;
+    }data.meta.airports=[...data.airportPoints,...fields.filter(field=>!data.airportPoints.some(known=>
+      Math.hypot(known.terminal[0]-field.terminal[0],known.terminal[1]-field.terminal[1])<4500))];
   }
   async function prepare(p){
+    const {u,v}=data.uv(p.x,p.z),x=Math.floor(u*16384),y=Math.floor(v*16384);
+    if(source&&!source.supported(x,y))throw Error('Outside the demo area.');
+    const c=requestChunk(x,y);
     schedule(p,true);
-    const {u,v}=data.uv(p.x,p.z),c=requestChunk(Math.floor(u*16384),Math.floor(v*16384));
-    if(p.livePoint||p.marina)await c.task;else await Promise.race([c.task,sleep(2800)]);
+    if(source||p.livePoint||p.marina)await c.task;else await Promise.race([c.task,sleep(2800)]);
+    if(source&&(!c.dem||!c.features))throw Error('The edition terrain or road tiles are unavailable.');
     if(graphDirty)roads();
     if(c.features){
       let best=Infinity;
@@ -283,13 +329,23 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       }if(best<180&&!p.marina)Object.assign(p,c.spawn);
     }
   }
+  if(source)await prepare(data.startPoint);
+  const configs=source?data.airportPoints.filter(field=>Math.hypot(field.terminal[0]-data.startPoint.x,field.terminal[1]-data.startPoint.z)<4300).slice(0,2):null;
+  if(configs?.length){
+    const {u,v}=data.uv(data.startPoint.x,data.startPoint.z),x=Math.floor(u*16384),y=Math.floor(v*16384);
+    await Promise.all( [-1,0,1].flatMap(dz=>[-1,0,1].filter(dx=>source.supported(x+dx,y+dz))
+      .map(dx=>requestChunk(x+dx,y+dz).task)));
+  }
+  const airportCourse=configs?{...course,data:Object.create(data,{meta:{value:{...data.meta,airports:configs}}})}:course;
+  const airports=await makeAirports(scene,airportCourse,materials.common.night);
   airports.nearest=(x,z)=>data.liveAirports.find(f=>Math.hypot(x-f.terminal[0],z-f.terminal[1])<1700);
-  return {airports,prepare,setSnow(amount){materials.common.snow=amount;},get night(){return dark>.55;},get wetness(){return rain;},
+  return {airports,prepare,precompile(camera){return compileWorld(renderer,scene,camera);},
+    setSnow(amount){materials.common.snow=amount;},get night(){return dark>.55;},get wetness(){return rain;},
     update(camera,p,t,wet,fog,state){
       if(stopped)return;
       const {u,v}=data.uv(p.x,p.z),key=Math.floor(u*32768)+'/'+Math.floor(v*32768)+'/'+Math.floor(t/12);
       if(key!==centerKey){centerKey=key;schedule(p);}
-      if(Math.floor(u*262144)!==roofs.center.x||Math.floor(v*262144)!==roofs.center.y||key!==roofRetryKey){roofs.update(u,v);roofRetryKey=key;}
+      if(!source&&(Math.floor(u*262144)!==roofs.center.x||Math.floor(v*262144)!==roofs.center.y||key!==roofRetryKey)){roofs.update(u,v);roofRetryKey=key;}
       if(graphDirty&&t-graphTime>2){roads();graphTime=t;}
       rain=wet;dark=options.daylight==='night'?1:options.daylight==='cycle'?(1-Math.cos(t*.006))*.5:0;
       ambient.intensity=1.6-dark*1.26;sun.intensity=(2.8-dark*2.55)*(1-.46*wet);
@@ -299,7 +355,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       sun.target.position.copy(p);sun.position.copy(p).addScaledVector(sunDirection,850);
       sun.color.setRGB(1,.91-.24*sunset,.79-.39*sunset);
       scene.environmentIntensity=(.9-.77*dark)*(1-.27*wet);
-      sky.update(camera,t,dark,wet,fog,sunset,sunDirection,options.ultraFx==='on');
+      sky.update(camera,t,dark,wet,fog,sunset,sunDirection,options.ultraFx==='on',source?data.toGPS(p.x,p.z):null);
       scene.background.setRGB(.39-dark*.36,.56-dark*.51,.68-dark*.60);scene.fog.color.copy(scene.background);
       scene.fog.density=.000008+fog*.0007;if(camera.far!==140000){camera.far=140000;camera.updateProjectionMatrix();}
       const uniforms=materials.common;uniforms.time.value=t;uniforms.wet.value=wet;uniforms.night.value=dark;
@@ -309,7 +365,10 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       }
       bubble.update(p,tiles.values(),data.version,t,dark);
       relief.update(camera.position,tiles.values(),data.version);
-      if(info)info.textContent=(failures?'Live World · Some layers retrying':'Live World')+' · USGS / AWS / OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · Esri';
+      signs?.update(p,tiles.values(),data.version);
+      if(source)airports.update(p,t,wet,state?.aircraft?state:null);
+      if(info)info.textContent=source?source.name+' · Mapzen/AWS · OpenFreeMap © OpenMapTiles © OpenStreetMap contributors':
+        (failures?'Live World · Some layers retrying':'Live World')+' · USGS / AWS / OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · Esri';
     },
     render(camera,draw){
       if(Math.hypot(camera.position.x-originX,camera.position.z-originZ)>2000){originX=camera.position.x;originZ=camera.position.z;}
@@ -320,7 +379,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       try{draw();}finally{camera.position.x=x;camera.position.z=z;root.position.set(0,0,0);if(originX||originZ)root.updateMatrixWorld(true);camera.updateMatrixWorld();}
     },
     dispose(){stopped=true;if(info)info.hidden=true;for(const t of [...tiles.values(),...images.values()])release(t);tiles.clear();images.clear();
-      relief.dispose();roofs.dispose();sun.shadow.dispose();scene.environment=null;environment.dispose();sky.dispose();bubble.dispose();for(const m of Object.values(materials))m.dispose?.();scene.remove(ambient,sun,sun.target);}
+      signs?.dispose();relief.dispose();roofs.dispose();fallbackTint.dispose();sun.shadow.dispose();scene.environment=null;environment.dispose();sky.dispose();bubble.dispose();for(const m of Object.values(materials))m.dispose?.();scene.remove(ambient,sun,sun.target);}
   };
 }
 
@@ -379,7 +438,8 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
     updateResponse(state,time,enabled){return active().airports.updateResponse(state,time,enabled);},
     dispose(){survey?.airports.dispose();live.airports.dispose();},
   };
-  return {airports,prepare,setSnow(amount){snow=amount;live.setSnow(amount);survey?.setSnow(amount);},
+  return {airports,prepare,precompile(camera){return active().precompile?.(camera);},
+    setSnow(amount){snow=amount;live.setSnow(amount);survey?.setSnow(amount);},
     get services(){return active().services;},get night(){return active().night;},get wetness(){return active().wetness;},
     update(camera,position,time,rain,fog,state,flightTime,frameRate){
       if(stopped)return;

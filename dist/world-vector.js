@@ -5,6 +5,7 @@ import {VectorTile,classifyRings} from './vendor/vector-tile.js';
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
 import {fetchTile,sources,tileURL} from './world-sources.js';
 import {roadProfile,roadSurfaces} from './world-road-surface.js';
+import {applySpatialLayers} from './gt-overlays.js';
 
 async function vectorBlob(source,t,signal){
   const json=JSON.parse(await (await fetchTile(source,signal,-3)).text());
@@ -12,6 +13,17 @@ async function vectorBlob(source,t,signal){
   return fetchTile(new URL(tileURL(tile,t.z,t.x,t.y),source).href,signal,-2);
 }
 export async function vectors(t,signal){
+  if(t.source){
+    const blob=await fetchTile(t.source.tile('vector',t.x,t.y),signal,-2);
+    let bytes=await blob.arrayBuffer();
+    if(new Uint8Array(bytes,0,1)[0]===31)bytes=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const base=new VectorTile(new Pbf(new Uint8Array(bytes))).layers;
+    if(!t.source.spatial)return base;
+    try{
+      const extra=await fetch(t.source.tile('features',t.x,t.y),{signal:AbortSignal.any([signal,AbortSignal.timeout(6500)])});
+      return extra.ok?applySpatialLayers(base,await extra.json(),t):base;
+    }catch{signal.throwIfAborted();return base;}
+  }
   let blob;
   try{blob=await vectorBlob(sources.vector,t,signal);}
   catch{signal.throwIfAborted();blob=await vectorBlob(sources.secondary,t,signal);}
@@ -38,7 +50,7 @@ export function buildVectorTile(tile,layers,materials){
   const water=materials.water.clone();Object.assign(water.uniforms,materials.common);
   water.uniforms.tileSize={value:size};
   tile.waterMaterial=water;
-  const batches=new Map(),walls=[],roads=[],trees=[],fixtures=[],strips=[],waterLevels=[];
+  const batches=new Map(),walls=[],roads=[],trees=[],fixtures=[],strips=[],waterLevels=[],signs=[];
   function batch(material,geo){
     const plain=geo.index?geo.toNonIndexed():geo;if(plain!==geo)geo.dispose();
     if(!batches.has(material))batches.set(material,[]);batches.get(material).push(plain);
@@ -88,7 +100,7 @@ export function buildVectorTile(tile,layers,materials){
     const bottom=Math.max(0,Number(p.render_min_height??p.min_height)||0);
     if(bottom>=top)return;
     if(bottom<2.8){paint(rings,5,top);paint(rings,255,top,buildings);}
-    const base=Math.min(...outer.map(a=>height(...a)))-.15,roof=height(cx,cz)+top;
+    const base=Math.min(...outer.map(a=>height(...a)))-(tile.source?1.5:.15),roof=height(cx,cz)+top;
     const profile=architecture(p,id,outer,tile,top),seed=profile.seed;
     const unique=outer.filter((a,i)=>!i||a[0]!==outer[i-1][0]||a[1]!==outer[i-1][1]);
     if(unique.length>1&&unique[0][0]===unique.at(-1)[0]&&unique[0][1]===unique.at(-1)[1])unique.pop();
@@ -124,6 +136,10 @@ export function buildVectorTile(tile,layers,materials){
     }
     if(gabled){
       const pts=unique.map(q=>new T.Vector3(q[0],eaves,q[1]));
+      if(tile.source)for(const p of pts){
+        const dx=p.x-cx,dz=p.z-cz,d=Math.hypot(dx,dz)||1;
+        p.x+=dx*.50/d;p.z+=dz*.50/d;
+      }
       if(pts[0].distanceTo(pts[1])>pts[1].distanceTo(pts[2]))pts.push(pts.shift());
       const r0=pts[0].clone().lerp(pts[1],.5),r1=pts[3].clone().lerp(pts[2],.5);r0.y=r1.y=roof;
       const verts=[];
@@ -251,12 +267,61 @@ export function buildVectorTile(tile,layers,materials){
               }
             }
           }
+          if(tile.source&&bridge&&length>110){
+            const mid=profile[Math.floor(profile.length*.5)];
+            const pixel=n=>Math.max(0,Math.min(dimension-1,Math.floor(n*dimension/size)));
+            const crossing=ctx.getImageData(pixel(mid.x),pixel(mid.z),1,1).data[0]===10;
+            if(crossing||/truss/i.test(String(p['bridge:structure']??'')))truss(profile,w);
+          }
+          if(tile.source&&!bridge&&!ramp&&(p.ref||p.name)&&length>48){
+            const i=Math.floor(points.length*.5),a=points[i-1],b=points[i],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;
+            const x=b.x-dz/l*(w*.5+1.15),z=b.z+dx/l*(w*.5+1.15);
+            if(x>0&&z>0&&x<size&&z<size)signs.push({x,z,y:height(x,z),yaw:Math.atan2(dx,dz),
+              text:String(highway?(p.ref??p.name):p.name??p.ref).slice(0,32),kind:highway?'gantry':'street'});
+          }
           let next=15;for(let j=1;j<points.length;j++){
             next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=30;
             const v=points[j],d=v.clone().sub(points[j-1]).normalize();
             fixtures.push({x:v.x-d.z*(w*.5+1),z:v.z+d.x*(w*.5+1),angle:Math.atan2(d.z,d.x),highway});
           }
         }
+      }
+    }
+  }
+  if(tile.source){
+    const places=layers.places??layers.poi;
+    for(let i=0;i<(places?.length??0);i++){
+      const f=places.feature(i),p=f.properties;
+      if(f.type!==1||!p.name||!/restaurant|shop|retail|coffee|cafe|hotel|grocery|bakery/i.test(JSON.stringify(p.categories??p.class??p.subclass??'')))continue;
+      const q=f.loadGeometry()?.[0]?.[0];if(!q)continue;
+      const x=q.x*size/f.extent,z=q.y*size/f.extent;
+      const nearest=walls.find(w=>Math.hypot(w.x+w.tx*w.length*.5-x,w.z+w.tz*w.length*.5-z)<15);
+      if(!nearest||x<0||z<0||x>size||z>size)continue;
+      const a=nearest.x+nearest.tx*nearest.length*.5+nearest.nx*.17;
+      const b=nearest.z+nearest.tz*nearest.length*.5+nearest.nz*.17;
+      signs.push({x:a,z:b,y:height(a,b),yaw:Math.atan2(nearest.nx,nearest.nz),text:String(p.name).slice(0,32),kind:'store'});
+    }
+  }
+  function truss(profile,width){
+    const up=new T.Vector3(0,1,0);
+    const beam=(a,b,thickness)=>{
+      const axis=new T.Vector3().subVectors(b,a);
+      const mesh=new T.BoxGeometry(thickness,axis.length(),thickness);
+      mesh.applyQuaternion(new T.Quaternion().setFromUnitVectors(up,axis.normalize()))
+        .translate((a.x+b.x)*.5,(a.y+b.y)*.5,(a.z+b.z)*.5);
+      batch(materials.bridge,mesh);
+    };
+    for(let j=0;j<profile.length-1;j+=5){
+      const a=profile[j],b=profile[Math.min(j+5,profile.length-1)],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;
+      const x=(a.x+b.x)*.5,z=(a.z+b.z)*.5,ra=a.y-height(a.x,a.z),rb=b.y-height(b.x,b.z);
+      if(x<0||x>size||z<0||z>size||Math.min(ra,rb)<2.75)continue;
+      for(const side of [-1,1]){
+        const u=side*dz/l*(width*.5+.65),v=-side*dx/l*(width*.5+.65);
+        const lowA=new T.Vector3(a.x+u,a.y+.3,a.z+v),lowB=new T.Vector3(b.x+u,b.y+.3,b.z+v);
+        const hiA=lowA.clone().addScaledVector(up,7.5),hiB=lowB.clone().addScaledVector(up,7.5);
+        beam(hiA,hiB,.32);beam(lowA,lowB,.43);beam(lowA,hiA,.26);
+        beam(j%2?hiA:lowA,j%2?lowB:hiB,.24);
+        if(j%10===0)beam(new T.Vector3(lowA.x,height(lowA.x,lowA.z)-1.8,lowA.z),lowA,1.2);
       }
     }
   }
@@ -318,7 +383,7 @@ export function buildVectorTile(tile,layers,materials){
       p.needsUpdate=true;geometry.computeBoundingSphere();
     }
   }
-  return {walls,roads,trees,fixtures,strips,cell,shore,surface,refreshBorders,
+  return {walls,roads,trees,fixtures,strips,cell,shore,surface,signs,refreshBorders,
     waterLevel(x,z){
       const i=index(x,z),id=mask[i+1]+256*mask[i+2];
       return mask[i]===10?waterLevels[id-1]:undefined;

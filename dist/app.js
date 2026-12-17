@@ -16,6 +16,7 @@ import {chooseAssetPack} from './asset-pack.js?v=29';
 import { setupInfotainment } from './infotainment.js?v=30';
 import { controllerMenus } from './controller.js';
 import { setupRooms } from './rooms.js';
+import { setupGT } from './gt-editions.js';
 
 const $=id=>document.getElementById(id);
 for(const plane of fleet)$('aircraft-choice').add(new Option(plane.name,plane.id));
@@ -36,7 +37,7 @@ const old=read('apex-weather-settings');
 Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursuit:'on',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruiseMph:'65',landingAirport:'KJFK'});
 Object.assign(choices,{resolution:['720','1080','1440','2160'],viewDistance:Object.keys(viewDistances),abs:['on','off'],pursuit:['on','six','off'],sapporoSpawn:['5','12','19','25'],japanRegion:japanRegions.map(r=>r.id),consolePage:['media','navigation','vehicle','audio']});
 Object.assign(defaults,{ultraFx:'off',frameLimit:'60',adaptiveResolution:'on'});
-Object.assign(choices,{ultraFx:['off','on'],frameLimit:['30','60','120','display'],adaptiveResolution:['on','off']});
+Object.assign(choices,{ultraFx:['off','on'],frameLimit:['30','60','120','display','1000'],adaptiveResolution:['on','off']});
 if (/\bXbox\b/i.test(navigator.userAgent)) {
   Object.assign(defaults,{quality:'balanced',resolution:'720',viewDistance:'compact',frameLimit:'30'});
 }
@@ -56,6 +57,9 @@ const persist=()=>save(settingsKey,preferences);
 let session=null,showroom=null,tab='drive',loadId=0,toastTimer;
 const rooms=setupRooms({get:$,preferences,save:persist,session:()=>session,
   canChat:()=>!!session&&$('paused').hidden&&!document.querySelector('dialog[open]')});
+const gt=setupGT({get:$,session:()=>session,
+  launch:async edition=>{if(!$('game').hidden)leaveGame();await start(edition);},
+  onGraphics:apply=>session?.setGraphics(apply({...preferences,refreshHint}))});
 let activeCity=null,returnToPause=false,lastRace=null,waypoint=null,midtown=null;
 let garageReturn=null;
 const audioMix=prefs=>({music:Number(prefs.musicMix)/100,engine:Number(prefs.engineMix)/100,effects:Number(prefs.effectsMix)/100,duck:prefs.ducking==='on'});
@@ -315,7 +319,10 @@ for (const name of ['ultraFx','quality','resolution','viewDistance','frameLimit'
     preferences[name]=el.value;
     $('volume-readout').textContent=preferences.volume+'%';
     persist();
-    if(['ultraFx','resolution','viewDistance','frameLimit','adaptiveResolution'].includes(name))session?.setGraphics({...preferences,refreshHint});
+    if(['ultraFx','resolution','viewDistance','frameLimit','adaptiveResolution'].includes(name)){
+      const settings={...preferences,refreshHint};
+      session?.setGraphics(gt.settings()?.(settings)??settings);
+    }
     if(name==='pursuit')session?.setPursuit(preferences.pursuit);
   };
   el.addEventListener('input',update);
@@ -500,6 +507,7 @@ function drawMapArrow(ctx) {
 }
 
 function updateHud(race) {
+  if(activeCity?.tileSource&&session)gt.tick(session.roomPose(),activeCity.toGPS(race.x,race.z));
   const music=session?.music,playing=music?.nowPlaying;
   $('music-play').hidden=!music?.hasMusic;
   const playLabel=playing&&!playing.paused&&!playing.error?'Pause music':'Play My Music';
@@ -618,6 +626,7 @@ function leaveGame() {
   loadId++;
   session?.dispose();
   session=null;
+  gt.end();
   infotainment.toggle(false);
   activeCity=null;lastRace=null;
   if(mapDialog.open)mapDialog.close();
@@ -630,13 +639,15 @@ function leaveGame() {
   if (tab==='garage') go('garage');
   else $('drive').querySelector('.start').focus({preventScroll:true});
 }
-async function start() {
+async function start(edition) {
   if (!$('game').hidden) return;
+  const source=edition?.source;
+  const startIndex=source?(edition.start??0):0;
   const id=++loadId;
-  const chosen=preferences.track==='japan'?activeJapan():locations.find(place=>place.id===preferences.track);
-  const isJapan=preferences.track==='japan';
+  const chosen=source?{id:'gt-'+(source.city??'full'),name:source.name}:preferences.track==='japan'?activeJapan():locations.find(place=>place.id===preferences.track);
+  const isJapan=!source&&preferences.track==='japan';
   const car=currentCar();
-  $('hud-mode').textContent='Open world';
+  $('hud-mode').textContent=source?'GT1:1 · '+(source.kind==='demo'?'Browser Demo':'Full US App'):'Open world';
   $('hud-track').textContent=chosen.name;
   $('pause-label').textContent=chosen.name+' · '+car.name;
   $('loading-title').textContent=chosen.name;
@@ -663,7 +674,10 @@ async function start() {
     reportSessionLoad('world');
     const {loadCityData,cityCourse}=await import('./manhattan.js?v=38');
     let data;
-    if(isJapan)data=await (await import('./sapporo.js?v=27')).loadJapan(chosen.id);
+    if(source){
+      const [lat,lon,name]=source.starts[startIndex]??source.starts[0];
+      data=liveData([name,lat,lon],null,null,source);
+    }else if(isJapan)data=await (await import('./sapporo.js?v=27')).loadJapan(chosen.id);
     else if(preferences.spawn.startsWith('live:'))data=liveData(usDepartures[Number(preferences.spawn.slice(5))]);
     else{
       const survey=await loadCityData();
@@ -680,8 +694,8 @@ async function start() {
     reportSessionLoad('vehicle');
     prepareMinimap(course);
     const created=await makeSession({
-      host:$('world'),course,car,audio,options:{...preferences,refreshHint},updateHud,readNavigation:()=>directions,
-      readRoomPeers:rooms.getPeers,roomRegion:isJapan?preferences.japanRegion:'usa',
+      host:$('world'),course,car,audio,options:source?gt.graphics({...preferences,refreshHint}):{...preferences,refreshHint},updateHud,readNavigation:()=>directions,
+      readRoomPeers:source?gt.peers:rooms.getPeers,roomRegion:source?(source.city?source.city+'-demo':'usa-full'):isJapan?preferences.japanRegion:'usa',
       reportLoad:stage=>{if(id===loadId)reportSessionLoad(stage);},
       requestPause:()=>{if (!dialog.open&&!mapDialog.open&&session) setPause($('paused').hidden);},
       requestMap:openMap,requestConsole:()=>infotainment.toggle(),consoleControl(action){
@@ -712,6 +726,7 @@ async function start() {
     });
     if(id!==loadId){created.dispose();return;}
     session=created;
+    if(source)gt.activate(source,data,startIndex,preferences.daylight);
     audio.setTracks(libraryTracks);
     session.selectAircraft($('aircraft-choice').value);
     $('loading').hidden=true;

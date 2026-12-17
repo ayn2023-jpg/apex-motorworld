@@ -232,6 +232,7 @@ export function cityCourse(data,preferredSpawn=5) {
       heading:0,slope:0,bank:0,offset:0,s:0,surface:labels[getCell(x,z)]};
   }
   function solid(x,z,altitude,heading) {
+    if(data.surfaceOnly)return false;
     const k=getCell(x,z);
     const stream=data.live&&!data.usesSurvey?.(x,z);
     if(stream){

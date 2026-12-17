@@ -24,8 +24,8 @@ const HANDLED=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowL
 const PHYSICS_STEP=1/120;
 const fade=(value,target,rate,dt)=>mix(value,target,1-Math.exp(-rate*dt));
 
-function rendererFor(quality,host) {
-  const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+function rendererFor(quality,host,logarithmicDepthBuffer=false) {
+  const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance',logarithmicDepthBuffer});
   renderer.setPixelRatio(Math.min(quality.ratio,Math.max(1,window.devicePixelRatio)*(quality.ratio>1.5?1.36:1)));
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=THREE.PCFShadowMap;
@@ -308,7 +308,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     loadVehicleVisual(car,{cockpit:true}),
     course.openWorld?loadTrafficModels():[],
   ]);
-  const renderer=rendererFor(quality,host);
+  const renderer=rendererFor(quality,host,!!course.data?.tileSource);
   const canvas=renderer.domElement;
   canvas.tabIndex=-1;
   canvas.setAttribute('aria-label','3D driving view');
@@ -392,9 +392,18 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const docks=course.data?.live?course.data.marinas:open&&!course.data.leftHandTraffic?marinas:[];
   let flightCamera=0;
   let selectedPlane=fleet[0],boarding=false,boardingEpoch=0;
+  const uncapped=()=>!!course.data?.tileSource&&options.gtPremium&&options.frameLimit==='1000';
+  const frames=new MessageChannel();
+  frames.port1.onmessage=()=>{
+    if(disposed)return;
+    const now=performance.now();
+    if(!uncapped()||document.hidden){scheduleFrame();return;}
+    if(now-previous>=1)step(now);
+    else frameTimer=setTimeout(()=>frames.port2.postMessage(0),1);
+  };
   function graphicsBudget() {
     const selected=Number(options.frameLimit);
-    const target=selected?Math.min(selected,options.refreshHint??selected):0;
+    const target=uncapped()?1000:selected===1000?60:selected?Math.min(selected,options.refreshHint??selected):0;
     return frameBudget(target,options.adaptiveResolution==='on');
   }
   let budget=graphicsBudget();
@@ -861,6 +870,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     traffic?.render(state,world.night);
   }
   function scheduleFrame(start=performance.now()) {
+    if(uncapped()&&!document.hidden){frames.port2.postMessage(0);return;}
     frame=requestAnimationFrame(now=>{
       clearTimeout(frameTimer);frameTimer=0;
       if(timerFallback&&++normalFrames>=12){timerFallback=false;slowFrames=0;}
@@ -1046,6 +1056,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     pointerEvents.abort();disarmMouse();
     cancelAnimationFrame(frame);
     clearTimeout(frameTimer);
+    frames.port1.close();frames.port2.close();
     window.removeEventListener('keydown',keydown);
     window.removeEventListener('keyup',keyup);
     window.removeEventListener('blur',clearInput);
@@ -1065,7 +1076,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     reportLoad('finalize');
     resize();
     setVisual(0,raceWeather(options.weather,course.spec.weather,0));
-    renderer.render(scene,camera);
+    if(course.data?.tileSource)await world.precompile?.(camera);
+    if(course.data?.tileSource&&world.render)world.render(camera,()=>renderer.render(scene,camera));
+    else renderer.render(scene,camera);
   } catch (error) {
     dispose();
     throw error;
@@ -1161,11 +1174,13 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   return {setPause,restart,clearInput,dispose,respawn,togglePark,toggleFlight,toggleSignal,toggleCruise,toggleRoute,toggleAutoland,setDrivingOptions,music:audio,openBoatGarage,launchBoat,returnToCar,adjustDisplayMount,docks,
     roomPose(){
       const {x,y,z}=position;
-      return {region:roomRegion,x,y,z,yaw:(flight?.state??boat?.state??state).yaw,type:flight?'plane':boat?'boat':'car'};
+      const pose=flight?.state??boat?.state??state;
+      const quaternion=new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.pitch??0,pose.yaw,pose.roll??0,'YXZ')).toArray();
+      return {region:roomRegion,x,y,z,yaw:pose.yaw,quaternion,type:flight?'plane':boat?'boat':'car'};
     },
     setGraphics(settings){
       Object.assign(options,{ultraFx:settings.ultraFx,resolution:settings.resolution,viewDistance:settings.viewDistance,
-        frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint});
+        frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint,gtPremium:settings.gtPremium});
       budget=graphicsBudget();viewportWidth=0;resize();
     },
     selectLandingAirport(code){options.landingAirport=code;},

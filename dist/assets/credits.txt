@@ -1,5 +1,14 @@
 Apex Weather Motorclub
 
+GT1:1 Demo uses OpenFreeMap, OpenMapTiles, OpenStreetMap contributors (ODbL),
+and Mapzen terrain on AWS. Runway geometry for selected airports comes from OurAirports.
+PBR maps by ambientCG. The celestial sky map is from NASA's Scientific Visualization
+Studio, Deep Star Maps, by Ernie Wright and Tom Bridgman.
+https://openfreemap.org/
+https://registry.opendata.aws/terrain-tiles/
+https://ourairports.com/data/
+https://science.nasa.gov/svs/deep-star-maps/
+
 New York City map
 
 Photographic PBR materials by ambientCG. The NYC renderer uses resized maps

@@ -498,3 +498,16 @@
 #room-messages { height: min(240px, 38vh); overflow: auto; padding: 0; list-style: none; }
 #room-messages li { margin-bottom: .55rem; overflow-wrap: anywhere; }
 #room-messages strong { margin-right: .3rem; }
+.gt-editions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; padding: clamp(16px,3vw,35px); }
+.gt-editions > div { border: 1px solid var(--desktop-line); border-radius: 12px; background: var(--desktop-panel); padding: clamp(14px,2vw,24px); }
+.gt-editions h2 { margin: 0 0 .45rem; }
+.gt-editions p { margin: 0 0 .8rem; color: var(--desktop-muted); }
+.gt-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+.gt-actions a { text-decoration: none; }
+.gt-launch-status { margin: 0 clamp(16px,3vw,35px); color: var(--desktop-muted); }
+.gt-launch-status:empty { display: none; }
+#gt-hud { position: absolute; top: 7rem; right: var(--hpad); display: grid; gap: .35rem; justify-items: end; font-size: .85rem; }
+#gt-hud[hidden] { display: none; }
+#gt-city { pointer-events: auto; color: #fff; background: #132030e8; border: 1px solid #738497; border-radius: 5px; padding: .35rem; }
+#gt-boundary { color: #ffce92; max-width: 20rem; text-align: right; }
+@media (max-width: 720px) { .gt-editions { grid-template-columns: 1fr; } }

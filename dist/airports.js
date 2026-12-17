@@ -166,9 +166,12 @@ function airfieldMeshes(airport,data) {
   }
   function batch(coords,material) {
     if(!coords.length)return;
+    const [ox,oz]=data.tileSource?airport.terminal:[0,0];
+    if(data.tileSource)for(let i=0;i<coords.length;i+=3){coords[i]-=ox;coords[i+2]-=oz;}
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));geo.computeVertexNormals();
     const mesh=new THREE.Mesh(geo,material);
+    mesh.position.set(ox,0,oz);
     mesh.receiveShadow=true;
     if(material!==asphalt)mesh.renderOrder=4;
     group.add(mesh);

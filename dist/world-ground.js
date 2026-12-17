@@ -1,10 +1,13 @@
 import * as T from './vendor/three.module.js';
 import {sources,tileURL,fetchTile,pixels,coverURL} from './world-sources.js';
-export function groundDetail(material,wet){
+export function groundDetail(material,wet,semantic){
   material.onBeforeCompile=s=>{
     s.uniforms.groundWet=wet;
+    if(semantic)Object.assign(s.uniforms,semantic);
     s.vertexShader='varying vec3 closePos;varying float rangeM;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nclosePos=position;rangeM=length(mvPosition.xyz);');
-    s.fragmentShader='varying vec3 closePos;varying float rangeM;uniform float groundWet;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    s.fragmentShader='varying vec3 closePos;varying float rangeM;uniform float groundWet;\n'+
+      (semantic?'uniform sampler2D groundTint;uniform vec3 groundFrame;\n':'')+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+      ${semantic?'diffuseColor.rgb*=texture2D(groundTint,(closePos.xz+groundFrame.xy)/groundFrame.z).rgb;':''}
       vec3 terrainN=normalize(cross(dFdx(closePos),dFdy(closePos)));
       vec3 weights=pow(abs(terrainN),vec3(4.));weights/=max(.0001,weights.x+weights.y+weights.z);
       vec3 grain=fract(sin(vec3(dot(floor(closePos.yz*11.),vec2(17.3,41.7)),dot(floor(closePos.xz*12.),vec2(21.9,51.2)),dot(floor(closePos.xy*11.),vec2(73.2,13.5))))*4375.54);
@@ -14,6 +17,21 @@ export function groundDetail(material,wet){
     `).replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(normal+vec3(detailNoise*.085,0.,detailNoise*.04));')
       .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor*=1.-groundWet*.24;');
   };
+}
+
+export function semanticGround(features,size){
+  const side=128,pixels=new Uint8Array(side*side*4);
+  const colors={1:[137,137,114],2:[78,81,83],3:[165,164,146],4:[109,135,78],5:[139,134,118],
+    6:[160,149,117],8:[94,95,93],10:[177,154,115]};
+  for(let row=0;row<side;row++)for(let col=0;col<side;col++){
+    const kind=features.cell((col+.5)*size/side,(row+.5)*size/side);
+    const color=colors[kind]??colors[1];
+    const i=(row*side+col)*4;
+    pixels[i]=color[0];pixels[i+1]=color[1];pixels[i+2]=color[2];pixels[i+3]=255;
+  }
+  const texture=new T.DataTexture(pixels,side,side,T.RGBAFormat);
+  texture.colorSpace=T.SRGBColorSpace;texture.minFilter=T.LinearFilter;texture.magFilter=T.LinearFilter;texture.needsUpdate=true;
+  return texture;
 }
 // Semantic classes use the actual ESA categorical raster; highway labels and
 // blue text on cartographic maps are not vector collision geometry.
