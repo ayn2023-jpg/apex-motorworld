@@ -1,4 +1,4 @@
-"""GT 101 local game host, tile API, Checkout, and WebSocket rooms."""
+"""Grand Touring 1:1 local game host, tile API, Checkout, and WebSocket rooms."""
 
 import argparse
 import asyncio
@@ -97,7 +97,7 @@ async def lifespan(_app):
     ROOMS.clear()
 
 
-app = FastAPI(title="GT 101 World", lifespan=lifespan)
+app = FastAPI(title="Grand Touring 1:1 World", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=sorted(ORIGINS), allow_methods=["GET", "POST"],
                    allow_headers=["Authorization", "Content-Type", "X-GT-Device"],
                    expose_headers=["Content-Type"])
@@ -148,7 +148,7 @@ def start_checkout(request: Request, x_gt_device: str = Header(default=""), body
             "cancel_url": cancel_url,
             "client_reference_id": device, "metadata": {"product": PRODUCT},
             "line_items": [{"quantity": 1, "price_data": {
-                "currency": "usd", "unit_amount": COST, "product_data": {"name": "GT 101 Pro"},
+                "currency": "usd", "unit_amount": COST, "product_data": {"name": "Grand Touring 1:1 Pro"},
             }}],
         })
     except stripe.StripeError as error:

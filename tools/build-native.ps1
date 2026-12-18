@@ -1,6 +1,7 @@
 param(
     [string]$Python = "python",
-    [switch]$SkipInstall
+    [switch]$SkipInstall,
+    [string]$ReleaseVersion = ""
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
@@ -10,7 +11,13 @@ try {
         & $Python -m pip install -r requirements-native.txt
         if ($LASTEXITCODE -ne 0) { throw "Native dependency installation failed." }
     }
+    $version = if ($ReleaseVersion) { $ReleaseVersion } else { (Get-Content VERSION -Raw).Trim() }
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version." }
+    New-Item -ItemType Directory -Path build/native -Force | Out-Null
+    Set-Content -LiteralPath build/native/VERSION -Value $version -Encoding ascii
     $assets = @(
+        "build/native/VERSION;.",
+        "engine/restart-update.ps1;engine",
         "shaders/surface_pbr.wgsl;shaders",
         "shaders/color_grade.wgsl;shaders",
         "tools/japan-regions.json;tools",
@@ -36,7 +43,7 @@ try {
         $assets += "dist/$module.js;dist"
     }
     $flags = @(
-        "--noconfirm", "--onefile", "--windowed", "--name", "GT 101", "--icon", (Resolve-Path "site/gt101.ico").Path,
+        "--noconfirm", "--onefile", "--windowed", "--name", "Grand.Touring", "--icon", (Resolve-Path "site/grand-touring.ico").Path,
         "--distpath", "dist", "--workpath", "build/native", "--specpath", "build/native",
         "--collect-all", "py_mini_racer", "--collect-data", "wgpu",
         "--collect-binaries", "wgpu", "--collect-binaries", "glfw",
@@ -49,8 +56,8 @@ try {
     }
     & $Python -m PyInstaller @flags main.py
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
-    $package = Get-FileHash "dist/GT 101.exe" -Algorithm SHA256
-    "$($package.Hash.ToLowerInvariant())  GT 101.exe" | Set-Content -Encoding ascii "dist/GT 101.exe.sha256"
+    $package = Get-FileHash "dist/Grand.Touring.exe" -Algorithm SHA256
+    "$($package.Hash.ToLowerInvariant())  Grand.Touring.exe" | Set-Content -Encoding ascii "dist/Grand.Touring.exe.sha256"
 } finally {
     Pop-Location
 }

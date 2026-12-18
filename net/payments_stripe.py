@@ -102,7 +102,7 @@ class ProCheckout:
                     checkout.executor.submit(checkout.verify_session,session)
                 else:
                     checkout.status = "Checkout canceled."
-                body = b"Return to GT 101 to see your checkout status."
+                body = b"Return to Grand Touring 1:1 to see your checkout status."
                 self.send_response(200)
                 self.send_header("Content-Type","text/plain; charset=utf-8")
                 self.send_header("Cache-Control","no-store")

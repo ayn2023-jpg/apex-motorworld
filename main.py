@@ -15,6 +15,8 @@ from rendercanvas.glfw import RenderCanvas, loop
 from wgpu.utils.imgui import ImguiRenderer
 
 from engine.frontend import Frontend
+from engine.updates import Updates
+from engine.version import PRODUCT, VERSION
 from engine.gpu_pipeline import Pipeline
 from engine.preferences import Preferences, PRESETS
 from engine.math3d import frustum_planes, look_at, perspective, rotation, sphere_visible, translation
@@ -45,6 +47,7 @@ class Game:
         self.sim = Simulation()
         self.lobby = Lobby(self.sim.catalog)
         self.checkout = ProCheckout()
+        self.updates = Updates(enabled=not args.smoke_test)
         self.preferences = Preferences.load()
         self.frame_rate = 60.
         self.fullscreen = False
@@ -576,6 +579,12 @@ class Game:
         self.pipeline.draw(vp,eye-offset,sun,(now-self.start_time,self.weather,offset[0],offset[2]),
                            [] if show_cover else objects,show_cover=show_cover)
         self.gui.render()
+        marker = os.environ.pop("GT_UPDATE_READY",None) if self.frames == 0 else None
+        if marker:
+            from pathlib import Path
+            path = Path(marker)
+            if path.parent == STATE and path.name.startswith("update-") and path.suffix == ".ready":
+                path.touch()
         self.frames += 1
         if self.smoke and self.ready and self.steps_checked >= 60:
             if not np.all(np.isfinite(position)) or self.sim.state["v"] <= 0.:
@@ -591,6 +600,7 @@ class Game:
     def close(self):
         if not self.smoke:
             self.save_preferences()
+        self.updates.close()
         self.checkout.close()
         self.lobby.leave()
         self.audio.close()
@@ -599,7 +609,8 @@ class Game:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="GT 101 native desktop")
+    parser = argparse.ArgumentParser(description=PRODUCT)
+    parser.add_argument("--version",action="version",version=VERSION)
     parser.add_argument("--smoke-test", action="store_true")
     parser.add_argument("--vehicle", choices=("car","plane"), default="car")
     parser.add_argument("--location",type=int,choices=range(len(LOCATIONS)),default=0)
@@ -610,7 +621,7 @@ def main():
     logging.basicConfig(filename=STATE/"gt.log",level=logging.INFO,encoding="utf-8",
                         format="%(asctime)s %(levelname)s %(message)s")
     os.environ.setdefault("WGPU_LOG_LEVEL","warn")
-    canvas = RenderCanvas(title="GT 101", size=(1280,720), update_mode="continuous", max_fps=60, vsync=False)
+    canvas = RenderCanvas(title=f"{PRODUCT}  |  {VERSION}", size=(1280,720), update_mode="continuous", max_fps=60, vsync=False)
     game = Game(canvas,args)
     error = None
 
@@ -635,8 +646,8 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        LOG.exception("GT 101 stopped")
+        LOG.exception(f"{PRODUCT} stopped")
         if not getattr(sys,"stderr",None) and "--smoke-test" not in sys.argv:
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None,f"{exc}\n\nLog file: {STATE / 'gt.log'}","GT 101",0x10)
+            ctypes.windll.user32.MessageBoxW(None,f"{exc}\n\nLog file: {STATE / 'gt.log'}",PRODUCT,0x10)
         raise SystemExit(1) from exc

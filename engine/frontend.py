@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+from math import sin
+from time import perf_counter
+
 from imgui_bundle import imgui as ui
+from engine.version import VERSION
 
 from engine.paths import ASSETS
 from engine.preferences import PRESETS
 from world.data_streamer import LOCATIONS
 from world.japan import REGIONS
 
-TABS = ("World", "Garage", "Graphics", "Online")
+TABS = ("World", "Garage", "Graphics", "Online", "Updates")
 INK = (0.031,0.046,0.055,1.0)
 TEXT = (0.92,0.95,0.94,1.0)
 MUTED = (0.55,0.65,0.66,1.0)
-LIME = (0.79,0.98,0.31,1.0)
+LIME = (0.95,0.83,0.61,1.0)
 CLEAR = (0.,0.,0.,0.)
 WINDOW_FLAGS = (ui.WindowFlags_.no_title_bar | ui.WindowFlags_.no_move | ui.WindowFlags_.no_resize |
                 ui.WindowFlags_.no_saved_settings | ui.WindowFlags_.no_background)
@@ -62,8 +66,8 @@ class Frontend:
     def button(self,label,x,y,width,height=44,selected=False):
         ui.set_cursor_screen_pos(point(x,y))
         if selected:
-            for token,value in ((ui.Col_.button,LIME),(ui.Col_.button_hovered,(.89,1.,.53,1.)),
-                                (ui.Col_.button_active,(.65,.86,.26,1.)),(ui.Col_.text,INK)):
+            for token,value in ((ui.Col_.button,LIME),(ui.Col_.button_hovered,(1.,.91,.74,1.)),
+                                (ui.Col_.button_active,(.83,.68,.43,1.)),(ui.Col_.text,INK)):
                 ui.push_style_color(token,ui.ImVec4(*value))
         hit = ui.button(label,point(width,height))
         if selected:
@@ -72,6 +76,7 @@ class Frontend:
 
     def draw(self):
         g = self.game
+        g.updates.poll()
         size = ui.get_io().display_size
         w,h = size.x,size.y
         pad = max(20.,min(46.,w*.042))
@@ -90,7 +95,10 @@ class Frontend:
         draw.add_rect_filled_multi_color(point(0,h-175),point(w,h),clear,clear,dark,dark)
         draw.add_rect_filled(point(0,0),point(w,67),rgba((.024,.037,.044,.95)))
         draw.add_line(point(0,67),point(w,67),rgba((.25,.33,.34,.55)))
-        self.text(draw,pad,12,"GT 101",35,LIME,True)
+        self.mark(draw,pad,15,36)
+        self.text(draw,pad+44,17,"GT 1:1",26,TEXT,True)
+        if w>=1060:
+            self.text(draw,w-pad-158,24,f"v{VERSION}",15,MUTED)
         ui.set_next_window_pos(point(0,0))
         ui.set_next_window_size(size)
         ui.begin("##GT101-menu", flags=WINDOW_FLAGS | ui.WindowFlags_.no_scrollbar)
@@ -115,14 +123,14 @@ class Frontend:
 
     def world_page(self,draw,w,h,pad):
         g = self.game
-        title = "JAPAN" if g.japan_index is not None else "GT 101 WORLD"
+        title = "JAPAN" if g.japan_index is not None else "GRAND TOURING 1:1"
         location = g.location_name
         top = 94 if h < 590 else 122
-        title_size = min(116.,max(53.,w*.083),h*.157)
+        title_size = min(116.,max(53.,w*.066),h*.157)
         self.text(draw,pad,top,title,title_size,TEXT,True)
         self.text(draw,pad+4,top+title_size+4,location,23,TEXT)
         y = top+title_size+49
-        if self.button("GT 101 World",pad,y,148,44,g.japan_index is None) and g.japan_index is not None:
+        if self.button("GT 1:1 World",pad,y,148,44,g.japan_index is None) and g.japan_index is not None:
             g.change_location(g.world_index)
         if self.button("Japan",pad+158,y,116,44,g.japan_index is not None) and g.japan_index is None:
             g.change_japan(0)
@@ -150,10 +158,8 @@ class Frontend:
         bottom = h-83
         label = "Resume" if g.session_started else ("Fly" if g.kind=="plane" else "Drive")
         if not g.ready:
-            ui.begin_disabled()
-            self.button("Preparing terrain",pad,bottom,198,53)
-            ui.end_disabled()
-            if g.spawn_tile in g.stream.errors and self.button("Retry terrain",pad+209,bottom,148,53):
+            self.loading(draw,pad,bottom,min(360,w-pad*2))
+            if g.spawn_tile in g.stream.errors and self.button("Retry terrain",pad,bottom-54,148,46):
                 g.stream.errors.clear()
         elif self.button(label,pad,bottom,198,53,True):
             g.menu_open = False
@@ -177,6 +183,8 @@ class Frontend:
                 self.garage()
             elif self.tab == "Graphics":
                 self.graphics()
+            elif self.tab == "Updates":
+                self.update_page()
             else:
                 g.multiplayer_ui()
                 if g.checkout.configured:
@@ -190,6 +198,49 @@ class Frontend:
         ui.end_child()
         if self.button("Back to World",pad,h-66,190,41):
             self.tab = "World"
+
+    def mark(self, draw, x, y, size):
+        for coords,color in [
+            ([(0,19),(19,2),(46,2),(37,9),(21,9),(11,19),(23,19),(18,25),(4,25)],LIME),
+            ([(26,13),(52,13),(44,20),(36,20),(21,34),(11,34),(26,20),(18,20)],TEXT),
+        ]:
+            draw.add_concave_poly_filled([point(x+a*size/52,y+b*size/34) for a,b in coords],rgba(color))
+
+    def loading(self, draw, x, y, width):
+        g = self.game
+        waiting = g.spawn_tile not in g.terrain
+        elapsed = perf_counter()
+        needed = "Loading terrain" if waiting else "Preparing your vehicle"
+        if g.spawn_tile in g.stream.errors:
+            needed = "Terrain source unavailable"
+        draw.add_rect_filled(point(x,y),point(x+width,y+56),rgba((.04,.06,.09,.97)),5.)
+        self.text(draw,x+15,y+10,needed,17)
+        left = x+15
+        span = width-30
+        pulse = .5+.5*sin(elapsed*2.7)
+        draw.add_line(point(left,y+42),point(left+span,y+42),rgba((.24,.31,.38,1.)),3.)
+        if g.spawn_tile not in g.stream.errors:
+            start = left+(span-42)*pulse
+            draw.add_line(point(start,y+42),point(start+42,y+42),rgba(LIME),3.)
+
+    def update_page(self):
+        g = self.game
+        updater = g.updates
+        ui.text(f"Installed version  {VERSION}")
+        ui.separator()
+        ui.text_wrapped(updater.status if updater.enabled else "In-app updates are available in the Windows release.")
+        if not updater.enabled:
+            return
+        if updater.staged:
+            if ui.button("Restart and apply") and updater.restart():
+                g.canvas.close()
+        elif updater.pending and updater.operation == "download":
+            ui.progress_bar(min(1.,updater.received / updater.release.length),point(-1,24))
+        elif updater.pending is None:
+            if updater.release and ui.button(f"Download {updater.release.version}"):
+                updater.download()
+            if ui.button("Check for updates"):
+                updater.check()
 
     def garage(self):
         g = self.game
@@ -273,6 +324,6 @@ class Frontend:
         self.text(draw,left+15,top+65,detail,15,MUTED)
         draw.add_line(point(left+15,top+94),point(left+220,top+94),rgba((.21,.27,.28,1)),3.)
         draw.add_line(point(left+15,top+94),point(left+15+205*gauge,top+94),rgba(LIME),3.)
-        self.text(draw,pad,pad,"GT 101",27,LIME,True)
+        self.text(draw,pad,pad,"GT 1:1",27,LIME,True)
         self.text(draw,pad,pad+32,g.location_name,18)
         self.text(draw,pad,h-pad-27,"ESC Menu    C Camera    R Reset",16,MUTED)

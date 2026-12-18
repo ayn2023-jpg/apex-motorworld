@@ -46,7 +46,7 @@ class Pipeline:
     def __init__(self, canvas):
         self.canvas = canvas
         self.adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance", canvas=canvas)
-        self.device = self.adapter.request_device_sync(label="GT 101")
+        self.device = self.adapter.request_device_sync(label="GT 1:1")
         self.queue = self.device.queue
         self.context = canvas.get_context("wgpu")
         self.target_format = self.context.get_preferred_format(self.adapter)
@@ -201,7 +201,7 @@ class Pipeline:
         limit = self.device.limits["max-texture-dimension-2d"]
         factor = min(self.render_scale,limit/max(width,height))
         self.resize((max(1,round(width*factor)),max(1,round(height*factor))))
-        self.queue.write_buffer(self.grade_settings,0,np.array((self.antialias,show_cover,width/height,0),dtype=np.float32))
+        self.queue.write_buffer(self.grade_settings,0,np.array((self.antialias,show_cover,width/height,weather[0]),dtype=np.float32))
         inverse = np.linalg.inv(view_projection)
         world = np.concatenate((view_projection.T.ravel(), inverse.T.ravel(), (*eye,1), sun, weather))
         self.queue.write_buffer(self.scene, 0, world.astype(np.float32))

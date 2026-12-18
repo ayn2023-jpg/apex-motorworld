@@ -1,0 +1,149 @@
+"""Check public releases and replace the portable Windows executable on restart."""
+
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from uuid import uuid4
+
+import requests
+
+from engine.paths import ROOT, STATE
+from engine.version import ASSET, TAG_PREFIX, VERSION, version_tuple
+
+REPO = "ayn2023-jpg/apex-motorworld"
+API = f"https://api.github.com/repos/{REPO}/releases"
+
+
+@dataclass(frozen=True)
+class Release:
+    version: str
+    url: str
+    digest: str
+    length: int
+
+
+def available(releases, current):
+    choices = []
+    for release in releases:
+        tag = release.get("tag_name", "")
+        if not tag.startswith(TAG_PREFIX) or release.get("draft") or release.get("prerelease"):
+            continue
+        version = tag[len(TAG_PREFIX):]
+        try:
+            if version_tuple(version) <= version_tuple(current):
+                continue
+        except ValueError:
+            continue
+        expected = f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}"
+        for asset in release.get("assets", ()):
+            digest = asset.get("digest") or ""
+            length = asset.get("size", 0)
+            if (asset.get("state") == "uploaded" and asset.get("name") == ASSET
+                    and asset.get("browser_download_url") == expected
+                    and re.fullmatch(r"sha256:[0-9a-f]{64}", digest) and 0 < length < 2_000_000_000):
+                choices.append(Release(version, expected, digest[7:], length))
+    return max(choices, key=lambda choice: version_tuple(choice.version), default=None)
+
+
+class Updates:
+    def __init__(self, enabled=True):
+        self.enabled = enabled and sys.platform == "win32" and getattr(sys, "frozen", False)
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="GT-updates")
+        self.pending = None
+        self.release = None
+        self.status = "Check online for a new version."
+        self.received = 0
+        self.installed = Path(sys.executable).resolve()
+        self.staged = None
+        notice = STATE / "update-status.txt"
+        if notice.is_file():
+            self.status = notice.read_text(encoding="utf-8-sig").strip()
+            notice.unlink(missing_ok=True)
+        if self.enabled:
+            self.check()
+
+    def check(self):
+        if self.enabled and self.pending is None:
+            self.status = "Checking for updates"
+            self.pending = self.pool.submit(self.discover)
+            self.operation = "check"
+
+    def discover(self):
+        response = requests.get(API, params={"per_page":30}, timeout=8,
+                                headers={"Accept":"application/vnd.github+json"})
+        response.raise_for_status()
+        return available(response.json(), VERSION)
+
+    def poll(self):
+        if self.pending is None or not self.pending.done():
+            return
+        try:
+            result = self.pending.result()
+            if self.operation == "check":
+                self.release = result
+                self.status = f"Version {result.version} is ready to download." if result else "You’re up to date."
+            else:
+                self.staged = result
+                self.status = "Update verified. Restart to apply."
+        except (OSError, ValueError, requests.RequestException):
+            self.status = ("Could not check for updates. Try again online." if self.operation == "check"
+                           else "Download failed. Your current build is intact.")
+        finally:
+            self.pending = None
+
+    def download(self):
+        if self.release and self.pending is None and self.staged is None:
+            self.operation = "download"
+            self.received = 0
+            self.status = "Downloading update"
+            self.pending = self.pool.submit(self.fetch, self.release)
+
+    def fetch(self, release):
+        stage = self.installed.with_name(f".gt-update-{uuid4().hex}.download")
+        digest = hashlib.sha256()
+        try:
+            with stage.open("xb") as output, requests.get(release.url, stream=True, timeout=(10,12)) as source:
+                source.raise_for_status()
+                for chunk in source.iter_content(512*1024):
+                    self.received += len(chunk)
+                    if self.received > release.length:
+                        raise ValueError("Unexpected download size")
+                    digest.update(chunk)
+                    output.write(chunk)
+                output.flush()
+                os.fsync(output.fileno())
+            if self.received != release.length or digest.hexdigest() != release.digest:
+                raise ValueError("Update checksum mismatch")
+            return stage
+        except Exception:
+            stage.unlink(missing_ok=True)
+            raise
+
+    def restart(self):
+        if self.staged is None or self.release is None:
+            return False
+        settings = dict(pid=os.getpid(), current=str(self.installed), staged=str(self.staged),
+                        sha=self.release.digest, state=str(STATE))
+        encoded = base64.b64encode(json.dumps(settings).encode()).decode()
+        source = (ROOT/"engine"/"restart-update.ps1").read_text(encoding="utf-8-sig")
+        command = base64.b64encode(source.replace("__UPDATE_DATA__", encoded).encode("utf-16-le")).decode()
+        shell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        try:
+            subprocess.Popen([str(shell),"-NoProfile","-NonInteractive","-EncodedCommand",command],
+                             creationflags=subprocess.CREATE_NO_WINDOW,
+                             env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT":"1"})
+        except OSError:
+            self.status = "Could not restart. Try again."
+            return False
+        self.staged = None
+        return True
+
+    def close(self):
+        self.pool.shutdown(wait=False, cancel_futures=True)

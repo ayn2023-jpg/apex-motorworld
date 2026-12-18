@@ -23,8 +23,8 @@ fn luma(rgb: vec3f) -> f32 {
     let uv = p.uv;
     if (controls.y > 0.5) {
         let ratio = controls.z/1.5;
-        let crop = vec2f(min(1.0,ratio),min(1.0,1.0/ratio));
-        let aim = vec2f(mix(0.66,0.5,crop.x),0.51);
+        let crop = vec2f(min(1.0,ratio),min(1.0,1.0/ratio)) * 0.956;
+        let aim = vec2f(mix(0.66,0.5,crop.x),0.51) + vec2f(sin(controls.w*0.16)*0.012,cos(controls.w*0.13)*0.006);
         let photo = textureSampleLevel(cover,linear_sampler,(uv-0.5)*crop+aim,0.0).rgb;
         let srgb = select(12.92*photo,1.055*pow(photo,vec3f(1.0/2.4))-0.055,photo>vec3f(0.0031308));
         return vec4f(select(photo,srgb,gamma_encode),1.0);
