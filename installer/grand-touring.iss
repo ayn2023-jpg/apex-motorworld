@@ -20,7 +20,7 @@ AppVersion={#AppVersion}
 AppPublisher=Grand Touring
 AppPublisherURL=https://ayn2023-jpg.github.io/apex-motorworld/
 DefaultDirName={localappdata}\Programs\Grand Touring
-DefaultGroupName={#ProductName}
+DefaultGroupName=Grand Touring 1-1
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -48,8 +48,8 @@ Root: HKCU; Subkey: "{#ProductKey}"; ValueType: string; ValueName: "InstallDir";
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Icons]
-Name: "{userprograms}\{#ProductName}"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"
-Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"
+Name: "{userdesktop}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Grand.Touring.exe"; Description: "Launch Grand Touring 1:1"; Flags: nowait postinstall skipifsilent
