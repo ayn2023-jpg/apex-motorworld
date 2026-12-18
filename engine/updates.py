@@ -2,6 +2,7 @@
 
 import base64
 from threading import Event
+from time import monotonic
 from engine.background import service_workers
 from dataclasses import dataclass
 import hashlib
@@ -57,6 +58,8 @@ class Updates:
     def __init__(self, enabled=True, automatic=True):
         self.enabled = enabled and sys.platform == "win32" and getattr(sys, "frozen", False)
         self.cancelled = Event()
+        self.next_check = 0.
+        self.attempted = None
         self.pending = None
         self.release = None
         self.status = "Check online for a new version."
@@ -76,8 +79,18 @@ class Updates:
     def check(self):
         if self.enabled and self.pending is None:
             self.status = "Checking for updates"
+            self.next_check = monotonic()+1800.
             self.pending = service_workers.submit(self.discover)
             self.operation = "check"
+
+    def tick(self, *, automatic_checks, automatic_downloads, in_menu):
+        self.poll()
+        if not self.enabled or self.pending or self.staged:
+            return
+        if automatic_downloads and in_menu and self.release and self.attempted != self.release.version:
+            self.download()
+        elif automatic_checks and monotonic()>=self.next_check:
+            self.check()
 
     def discover(self):
         response = requests.get(API, params={"per_page":30}, timeout=8,
@@ -107,6 +120,7 @@ class Updates:
     def download(self):
         if self.release and self.pending is None and self.staged is None:
             self.cancelled.clear()
+            self.attempted = self.release.version
             self.operation = "download"
             self.received = 0
             self.status = "Downloading update"
@@ -137,11 +151,11 @@ class Updates:
             stage.unlink(missing_ok=True)
             raise
 
-    def restart(self):
+    def restart(self, relaunch=True):
         if self.staged is None or self.release is None:
             return False
         settings = dict(pid=os.getpid(), current=str(self.installed), staged=str(self.staged),
-                        sha=self.release.digest, state=str(STATE), version=self.release.version)
+                        sha=self.release.digest, state=str(STATE), version=self.release.version, relaunch=relaunch)
         encoded = base64.b64encode(json.dumps(settings).encode()).decode()
         source = (ROOT/"engine"/"restart-update.ps1").read_text(encoding="utf-8-sig")
         command = base64.b64encode(source.replace("__UPDATE_DATA__", encoded).encode("utf-16-le")).decode()

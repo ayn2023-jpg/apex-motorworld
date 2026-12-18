@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from math import sin
+from math import exp, sin
 from time import perf_counter
 
 from imgui_bundle import imgui as ui
 from engine.version import VERSION
+from engine.window_chrome import BUTTON_WIDTH, HEIGHT
 
 from engine.paths import ASSETS
 from engine.preferences import PRESETS
@@ -35,6 +36,9 @@ class Frontend:
     def __init__(self,game):
         self.game = game
         self.tab = "World"
+        self.previous_tab = self.tab
+        self.tab_switched = 0.
+        self.title_inset = 0.
         io = ui.get_io()
         io.set_ini_filename(None)
         io.config_flags |= ui.ConfigFlags_.nav_enable_keyboard
@@ -56,7 +60,8 @@ class Frontend:
             "button_active":(.23,.34,.33,1.), "frame_bg":(.075,.11,.125,1.),
             "frame_bg_hovered":(.14,.22,.23,1.), "header":(.10,.16,.18,1.),
             "header_hovered":(.16,.25,.27,1.), "check_mark":LIME, "slider_grab":LIME,
-            "nav_cursor":LIME,
+            "nav_cursor":LIME, "tab":(.13,.22,.28,1.), "tab_selected":(.24,.39,.45,1.),
+            "tab_hovered":(.30,.48,.53,1.),
         }.items():
             style.set_color_(getattr(ui.Col_,token),ui.ImVec4(*value))
 
@@ -76,11 +81,19 @@ class Frontend:
 
     def draw(self):
         g = self.game
-        g.updates.poll()
+        g.updates.tick(automatic_checks=g.preferences.check_updates,
+                       automatic_downloads=g.preferences.auto_install,in_menu=g.menu_open)
         size = ui.get_io().display_size
         w,h = size.x,size.y
         pad = max(20.,min(46.,w*.042))
         draw = ui.get_background_draw_list()
+        self.title_inset = HEIGHT if g.chrome and g.chrome.enabled and not g.fullscreen else 0.
+        if self.title_inset:
+            self.window_bar(w,draw)
+        if self.tab != self.previous_tab:
+            self.previous_tab = self.tab
+            self.tab_switched = perf_counter()
+        fade = 1. if g.preferences.reduce_motion else 1.-.85*exp(-(perf_counter()-self.tab_switched)*14.)
         for x,y,tag in g.remote_tags:
             self.text(draw,x,y,tag,16)
         if not g.menu_open:
@@ -95,39 +108,68 @@ class Frontend:
         draw.add_rect_filled_multi_color(point(0,0),point(w,h),dark,clear,clear,dark)
         draw.add_rect_filled_multi_color(point(0,0),point(w,130),dark,dark,clear,clear)
         draw.add_rect_filled_multi_color(point(0,h-175),point(w,h),clear,clear,dark,dark)
-        draw.add_rect_filled(point(0,0),point(w,67),rgba((.024,.037,.044,.95)))
-        draw.add_line(point(0,67),point(w,67),rgba((.25,.33,.34,.55)))
-        self.mark(draw,pad,15,36)
-        self.text(draw,pad+44,17,"GT 1:1",26,TEXT,True)
+        draw.add_rect_filled(point(0,self.title_inset),point(w,self.title_inset+67),rgba((.024,.037,.044,.95)))
+        draw.add_line(point(0,self.title_inset+67),point(w,self.title_inset+67),rgba((.25,.33,.34,.55)))
+        self.mark(draw,pad,15+self.title_inset,36)
+        self.text(draw,pad+44,17+self.title_inset,"GT 1:1",26,TEXT,True)
         if w>=1060:
-            self.text(draw,w-pad-158,24,f"v{VERSION}",15,MUTED)
+            self.text(draw,w-pad-158,24+self.title_inset,f"v{VERSION}",15,MUTED)
         ui.set_next_window_pos(point(0,0))
         ui.set_next_window_size(size)
         ui.begin("##GT101-menu", flags=WINDOW_FLAGS | ui.WindowFlags_.no_scrollbar)
         tab_width = min(112.,(w-pad*2-104)/len(TABS))
         if w>450:
             for i,tab in enumerate(TABS):
-                if self.button(tab,pad+116+i*tab_width,12,tab_width-6,42,tab==self.tab):
+                if self.button(tab,pad+116+i*tab_width,12+self.title_inset,tab_width-6,42,tab==self.tab):
                     self.tab = tab
         else:
-            ui.set_cursor_screen_pos(point(pad+100,16))
+            ui.set_cursor_screen_pos(point(pad+100,16+self.title_inset))
             ui.set_next_item_width(w-pad*2-100)
             changed,index = ui.combo("##Page",TABS.index(self.tab),TABS)
             if changed:
                 self.tab = TABS[index]
-        if w>=890 and self.button("Quit",w-pad-80,12,80,42):
+        if w>=890 and self.button("Quit",w-pad-80,12+self.title_inset,80,42):
             g.canvas.close()
         if self.tab == "World":
             self.world_page(draw,w,h,pad)
         else:
-            self.detail_page(draw,w,h,pad)
+            self.detail_page(draw,w,h,pad,fade)
+        ui.end()
+
+    def window_bar(self,w,draw):
+        g = self.game
+        ui.set_next_window_pos(point(0,0))
+        ui.set_next_window_size(point(w,HEIGHT))
+        ui.begin("##window-chrome",flags=WINDOW_FLAGS|ui.WindowFlags_.no_scrollbar)
+        draw.add_rect_filled(point(0,0),point(w,HEIGHT),rgba((.047,.075,.105,.98)))
+        draw.add_line(point(0,HEIGHT),point(w,HEIGHT),rgba((.32,.45,.52,.55)))
+        self.text(draw,21,7,"Grand Touring 1:1",16,TEXT)
+        for i,(label, action) in enumerate((("Minimize",g.chrome.minimize),("Maximize or restore",g.chrome.maximize),("Close",g.canvas.close))):
+            x=w-10-(3-i)*BUTTON_WIDTH
+            ui.set_cursor_screen_pos(point(x,3))
+            clicked=ui.invisible_button(label,point(BUTTON_WIDTH-3,26))
+            if ui.is_item_hovered() or ui.is_item_focused():
+                fill=(.54,.18,.21,.94) if i==2 else (.20,.31,.39,.88)
+                draw.add_rect_filled(point(x,3),point(x+BUTTON_WIDTH-3,29),rgba(fill),6.)
+                ui.set_item_tooltip(label)
+            center=x+(BUTTON_WIDTH-3)*.5
+            color=rgba(TEXT)
+            if i==0:
+                draw.add_line(point(center-5,18),point(center+5,18),color,1.35)
+            elif i==1:
+                draw.add_rect(point(center-5,10),point(center+5,20),color,1.,1.35)
+            else:
+                draw.add_line(point(center-4,11),point(center+4,19),color,1.35)
+                draw.add_line(point(center-4,19),point(center+4,11),color,1.35)
+            if clicked:
+                action()
         ui.end()
 
     def world_page(self,draw,w,h,pad):
         g = self.game
         title = "JAPAN" if g.japan_index is not None else "GRAND TOURING 1:1"
         location = g.location_name
-        top = 94 if h < 590 else 122
+        top = (94 if h < 590 else 122)+self.title_inset
         title_size = min(116.,max(53.,w*.066),h*.157)
         self.text(draw,pad,top,title,title_size,TEXT,True)
         self.text(draw,pad+4,top+title_size+4,location,23,TEXT)
@@ -188,13 +230,17 @@ class Frontend:
             if self.button("Open Garage",x+24,top+116,132,33):
                 self.tab = "Garage"
 
-    def detail_page(self,draw,w,h,pad):
+    def detail_page(self,draw,w,h,pad,fade):
         g = self.game
         width = min(650. if self.tab=="Settings" else 485.,w-pad*2)
-        height = max(132.,h-255)
-        draw.add_rect_filled(point(pad,154),point(pad+width,h-81),rgba((.038,.058,.068,.96)),6.)
-        self.text(draw,pad,90,self.tab.upper(),52,TEXT,True)
-        ui.set_cursor_screen_pos(point(pad+17,169))
+        height = max(132.,h-255-self.title_inset)
+        top = 154+self.title_inset
+        draw.add_rect_filled(point(pad,top),point(pad+width,h-81),rgba((.042,.077,.105,.92)),12.)
+        draw.add_rect(point(pad,top),point(pad+width,h-81),rgba((.25,.40,.49,.76)),12.)
+        draw.add_line(point(pad+17,top+1),point(pad+width-17,top+1),rgba((.45,.62,.68,.62)))
+        self.text(draw,pad,90+self.title_inset,self.tab.upper(),52,TEXT,True)
+        ui.set_cursor_screen_pos(point(pad+17,top+15))
+        ui.push_style_var(ui.StyleVar_.alpha,fade)
         if ui.begin_child("##options",point(width-30,height)):
             ui.push_item_width(min(255.,width*.55))
             if self.tab == "Garage":
@@ -214,6 +260,7 @@ class Frontend:
                         ui.text_wrapped(g.checkout.status)
             ui.pop_item_width()
         ui.end_child()
+        ui.pop_style_var()
         if self.button("Back to World",pad,h-66,190,41):
             self.tab = "World"
 
@@ -281,7 +328,8 @@ class Frontend:
     def update_page(self):
         g = self.game
         updater = g.updates
-        ui.text(f"Installed version  {VERSION}")
+        ui.text_colored(ui.ImVec4(*LIME),"WINDOWS RELEASE")
+        ui.text(f"Installed version   {VERSION}")
         ui.separator()
         ui.text_wrapped(updater.status if updater.enabled else "In-app updates are available in the Windows release.")
         if not updater.enabled:
@@ -300,6 +348,11 @@ class Frontend:
                 updater.download()
             if ui.button("Check for updates"):
                 updater.check()
+        ui.separator()
+        changed,g.preferences.auto_install = ui.checkbox("Download and install on exit",g.preferences.auto_install)
+        if changed:
+            g.save_preferences()
+        ui.text_wrapped("Downloads run in the menu. Setup waits until you quit, so a driving session can finish.")
 
     def garage(self):
         g = self.game
@@ -421,6 +474,7 @@ class Frontend:
         unit = "KT" if g.kind=="plane" else ("KM/H" if g.preferences.metric else "MPH")
         factor = 1.9438 if g.kind=="plane" else (3.6 if g.preferences.metric else 2.23694)
         speed = abs(state.get("indicated",state["v"]))*factor
+        pad_top = pad+self.title_inset
         left,top = w-pad-236,h-pad-107
         draw.add_rect_filled(point(left,top),point(w-pad,h-pad),rgba((.024,.038,.045,.92)),5.)
         draw.add_rect_filled(point(left,top),point(left+4,h-pad),rgba(LIME),2.)
@@ -436,8 +490,8 @@ class Frontend:
         self.text(draw,left+15,top+65,detail,15,MUTED)
         draw.add_line(point(left+15,top+94),point(left+220,top+94),rgba((.21,.27,.28,1)),3.)
         draw.add_line(point(left+15,top+94),point(left+15+205*gauge,top+94),rgba(LIME),3.)
-        self.text(draw,pad,pad,"GT 1:1",27,LIME,True)
-        self.text(draw,pad,pad+32,g.location_name,18)
+        self.text(draw,pad,pad_top,"GT 1:1",27,LIME,True)
+        self.text(draw,pad,pad_top+32,g.location_name,18)
         if g.preferences.telemetry:
             self.text(draw,pad,pad+56,f"{g.frame_rate:.0f} FPS",15,MUTED)
         self.text(draw,pad,h-pad-27,"ESC Menu    C Camera    R Reset",16,MUTED)

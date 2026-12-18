@@ -27,6 +27,6 @@ try {
 } finally {
     Remove-Item -LiteralPath $config.staged -Force -ErrorAction SilentlyContinue
 }
-if (Test-Path -LiteralPath $launch) {
+if ($config.relaunch -and (Test-Path -LiteralPath $launch)) {
     Start-Process -FilePath $launch -WorkingDirectory ([IO.Path]::GetDirectoryName($launch))
 }

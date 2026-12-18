@@ -19,6 +19,7 @@ try {
     $assets = @(
         "build/native/VERSION;.",
         "engine/restart-update.ps1;engine",
+        "site/grand-touring.ico;site",
         "shaders/surface_pbr.wgsl;shaders",
         "shaders/color_grade.wgsl;shaders",
         "tools/japan-regions.json;tools",

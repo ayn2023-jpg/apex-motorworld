@@ -15,6 +15,7 @@ from rendercanvas.glfw import RenderCanvas, loop
 from wgpu.utils.imgui import ImguiRenderer
 
 from engine.frontend import Frontend
+from engine.window_chrome import WindowChrome, set_identity
 from engine.background import asset_workers
 from engine.recovery import SessionRecovery
 from engine.updates import Updates
@@ -43,6 +44,7 @@ FLIGHT_CAMERAS = ("Chase", "Cockpit", "Wing", "Survey")
 class Game:
     def __init__(self, canvas, args):
         self.canvas = canvas
+        self.chrome = WindowChrome(canvas) if hasattr(canvas,"_window") and not args.smoke_test else None
         self.pipeline = Pipeline(canvas)
         LOG.info("GPU %s", self.pipeline.adapter.info)
         self.gui = ImguiRenderer(self.pipeline.device, canvas, self.pipeline.target_format)
@@ -805,6 +807,8 @@ class Game:
     def close(self):
         if not self.smoke:
             self.save_preferences()
+        if not self.smoke and self.preferences.auto_install and self.updates.staged:
+            self.updates.restart(relaunch=False)
         self.updates.close()
         self.checkout.close()
         self.lobby.leave()
@@ -833,6 +837,7 @@ def main():
     os.environ.setdefault("WGPU_LOG_LEVEL","warn")
     recovery = SessionRecovery(not args.smoke_test)
     args.recovered = recovery.recovered
+    set_identity()
     canvas = RenderCanvas(title=f"{PRODUCT}  |  {VERSION}", size=(1280,720), update_mode="continuous", max_fps=60, vsync=False)
     try:
         game = Game(canvas,args)

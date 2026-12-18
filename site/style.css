@@ -29,3 +29,5 @@ footer{border-top:1px solid #45514f}
 .brand { display:inline-flex;align-items:center;gap:12px }
 .brand img { width:38px;height:38px }
 .hero h1 { font-size:clamp(57px,7vw,115px); max-width: 8ch }
+
+.nav nav{display:flex;gap:clamp(12px,3vw,40px);align-items:center}.installation{padding:35px clamp(22px,6vw,88px) 65px;border-top:1px solid #45514f}.install-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px;margin-top:25px}.install-grid article{border:1px solid #45514f;border-radius:6px;padding:6px 20px;background:#142227}.install-grid p{color:var(--muted);line-height:1.55}@media(max-width:520px){.nav{height:auto;min-height:70px;flex-wrap:wrap;padding-top:10px;padding-bottom:10px}.nav nav{flex-wrap:wrap}.nav nav a{font-size:14px}}

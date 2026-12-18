@@ -25,6 +25,7 @@ class Preferences:
     telemetry: bool = False
     check_updates: bool = True
     traffic: bool = True
+    auto_install: bool = True
 
     @classmethod
     def load(cls):
@@ -35,7 +36,7 @@ class Preferences:
                 return cls(data["preset"],data["frame_limit"],max(0.,min(1.,volume)) if isfinite(volume) else .66,
                            data.get("metric") is True,data.get("reduce_motion") is True,
                            data.get("telemetry") is True,data.get("check_updates",True) is True,
-                           data.get("traffic",True) is True)
+                           data.get("traffic",True) is True,data.get("auto_install",True) is True)
         except (OSError,ValueError,KeyError,TypeError):
             pass
         return cls()

@@ -48,8 +48,8 @@ Root: HKCU; Subkey: "{#ProductKey}"; ValueType: string; ValueName: "InstallDir";
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Icons]
-Name: "{userprograms}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"
-Name: "{userdesktop}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"
+Name: "{userdesktop}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Grand.Touring.exe"; Description: "Launch Grand Touring 1:1"; Flags: nowait postinstall skipifsilent
