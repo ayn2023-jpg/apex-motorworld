@@ -14,7 +14,7 @@ from engine.paths import ASSETS,ROOT
 from engine.physics_bvh import SurfaceBVH
 from world.data_streamer import N
 from world.traffic import create_lanes
-from world.vegetation_signs import tree_meshes
+from world.vegetation_signs import sign_meshes, tree_meshes
 
 
 @dataclass
@@ -349,6 +349,7 @@ def make_chunk(projection,key,dem,layers,airports):
                 batch("roof",[(x,roof(x,z),z) for x,z in reversed(tri)],(.31,.26,.23) if slope else (.36,.36,.34))
 
     tree_meshes(key,size,projection.lat,wooded,footprints,mapped_roads,height,batch)
+    sign_meshes(key,size,mapped_roads,drivable_grade,batch)
     lanes,fixtures=create_lanes(mapped_roads,height,origin)
     signals=[]
     for end,curb,direction,signal in fixtures:

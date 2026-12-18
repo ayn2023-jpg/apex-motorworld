@@ -11,7 +11,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Native dependency installation failed." }
     }
     $assets = @(
-        "shaders;shaders",
+        "shaders/surface_pbr.wgsl;shaders",
+        "shaders/color_grade.wgsl;shaders",
         "tools/japan-regions.json;tools",
         "dist/assets/barlow-600.ttf;dist/assets",
         "dist/assets/barlow-condensed-800.ttf;dist/assets",

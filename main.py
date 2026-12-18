@@ -17,7 +17,7 @@ from wgpu.utils.imgui import ImguiRenderer
 from engine.frontend import Frontend
 from engine.gpu_pipeline import Pipeline
 from engine.preferences import Preferences, PRESETS
-from engine.math3d import look_at, perspective, rotation, translation
+from engine.math3d import frustum_planes, look_at, perspective, rotation, sphere_visible, translation
 from engine.mesh import Material, part
 from engine.paths import STATE
 from net.multiplayer_mqtt import Lobby, SERVERS
@@ -550,9 +550,12 @@ class Game:
         view = look_at(eye-offset,target-offset)
         vp = perspective(63.,width/height) @ view
         objects = []
+        planes = frustum_planes(vp)
         for origin,drawables in self.terrain.values():
-            transform = translation(origin-offset)
-            objects.extend((d,transform,None) for d in drawables)
+            shift = origin-offset
+            transform = translation(shift)
+            objects.extend((d,transform,None) for d in drawables
+                           if sphere_visible(planes,d.part.bounds_center+shift,d.part.bounds_radius))
         if self.ready and self.kind == "car" and not self.smoke and not self.menu_open:
             self.traffic_objects(objects,position,offset,dt,now-self.start_time)
         if self.ready and (self.menu_open or (self.camera != 1 and (self.kind == "plane" or self.camera != 3))):
