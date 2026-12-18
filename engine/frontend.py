@@ -13,7 +13,7 @@ from engine.preferences import PRESETS
 from world.data_streamer import LOCATIONS
 from world.japan import REGIONS
 
-TABS = ("World", "Garage", "Graphics", "Online", "Updates")
+TABS = ("World", "Garage", "Settings", "Online", "Updates")
 INK = (0.031,0.046,0.055,1.0)
 TEXT = (0.92,0.95,0.94,1.0)
 MUTED = (0.55,0.65,0.66,1.0)
@@ -84,6 +84,8 @@ class Frontend:
         for x,y,tag in g.remote_tags:
             self.text(draw,x,y,tag,16)
         if not g.menu_open:
+            if g.waiting_terrain:
+                self.loading(draw,pad,pad+74,min(410,w-pad*2))
             if not g.hide_ui:
                 self.hud(draw,w,h,pad)
             return
@@ -157,10 +159,15 @@ class Frontend:
                     g.load_location(len(LOCATIONS),g.latitude,g.longitude,None)
         bottom = h-83
         label = "Resume" if g.session_started else ("Fly" if g.kind=="plane" else "Drive")
-        if not g.ready:
-            self.loading(draw,pad,bottom,min(360,w-pad*2))
-            if g.spawn_tile in g.stream.errors and self.button("Retry terrain",pad,bottom-54,148,46):
-                g.stream.errors.clear()
+        if g.recovery_message:
+            self.text(draw,pad,h-166,g.recovery_message,16,LIME)
+        if not g.ready or g.waiting_terrain:
+            self.loading(draw,pad,bottom,min(430,w-pad*2))
+            failed = g.terrain_error or (g.waiting_terrain and bool(g.stream.errors))
+            if failed and self.button("Try again",pad,bottom-52,112,44):
+                g.retry_loading()
+            if (failed or perf_counter()-g.load_started>12) and self.button("Play offline in Japan",pad+122,bottom-52,180,44):
+                g.change_japan(0)
         elif self.button(label,pad,bottom,198,53,True):
             g.menu_open = False
             g.session_started = True
@@ -172,7 +179,7 @@ class Frontend:
 
     def detail_page(self,draw,w,h,pad):
         g = self.game
-        width = min(485.,w-pad*2)
+        width = min(650. if self.tab=="Settings" else 485.,w-pad*2)
         height = max(132.,h-255)
         draw.add_rect_filled(point(pad,154),point(pad+width,h-81),rgba((.038,.058,.068,.96)),6.)
         self.text(draw,pad,90,self.tab.upper(),52,TEXT,True)
@@ -181,8 +188,8 @@ class Frontend:
             ui.push_item_width(min(255.,width*.55))
             if self.tab == "Garage":
                 self.garage()
-            elif self.tab == "Graphics":
-                self.graphics()
+            elif self.tab == "Settings":
+                self.settings()
             elif self.tab == "Updates":
                 self.update_page()
             else:
@@ -210,17 +217,30 @@ class Frontend:
         g = self.game
         waiting = g.spawn_tile not in g.terrain
         elapsed = perf_counter()
-        needed = "Loading terrain" if waiting else "Preparing your vehicle"
-        if g.spawn_tile in g.stream.errors:
-            needed = "Terrain source unavailable"
+        if g.load_error:
+            needed = g.load_error
+        elif g.terrain_error or (g.waiting_terrain and g.stream and g.stream.errors):
+            needed = "Terrain unavailable. Try again or change destination."
+        elif g.waiting_terrain:
+            needed = "Streaming the road ahead. Driving is paused."
+        elif g.region_job:
+            needed = "Opening Japan map data"
+        elif waiting:
+            needed = "Loading terrain"
+        elif g.spawn_tile in g.terrain_uploads:
+            needed = "Preparing terrain graphics"
+        else:
+            needed = "Preparing your vehicle"
+        if not g.terrain_error and not g.waiting_terrain and elapsed-g.load_started>8:
+            needed += f"   {int(elapsed-g.load_started)}s"
         draw.add_rect_filled(point(x,y),point(x+width,y+56),rgba((.04,.06,.09,.97)),5.)
         self.text(draw,x+15,y+10,needed,17)
         left = x+15
         span = width-30
         pulse = .5+.5*sin(elapsed*2.7)
         draw.add_line(point(left,y+42),point(left+span,y+42),rgba((.24,.31,.38,1.)),3.)
-        if g.spawn_tile not in g.stream.errors:
-            start = left+(span-42)*pulse
+        if not g.terrain_error:
+            start = left+(span-42)*(0. if g.preferences.reduce_motion else pulse)
             draw.add_line(point(start,y+42),point(start+42,y+42),rgba(LIME),3.)
 
     def update_page(self):
@@ -235,7 +255,11 @@ class Frontend:
             if ui.button("Restart and apply") and updater.restart():
                 g.canvas.close()
         elif updater.pending and updater.operation == "download":
-            ui.progress_bar(min(1.,updater.received / updater.release.length),point(-1,24))
+            received = updater.received
+            length = updater.release.length
+            ui.progress_bar(min(1.,received/length),point(-1,24),f"{received/1048576:.0f} / {length/1048576:.0f} MB")
+            if ui.button("Cancel download"):
+                updater.cancel()
         elif updater.pending is None:
             if updater.release and ui.button(f"Download {updater.release.version}"):
                 updater.download()
@@ -266,6 +290,65 @@ class Frontend:
             ui.text_wrapped("W/S throttle, arrows pitch and bank, A/D rudder, G gear, F/V flaps")
         ui.text_wrapped("Esc menu, C camera, R reset, Tab HUD")
 
+    def settings(self):
+        g = self.game
+        if ui.begin_tab_bar("##settings-tabs"):
+            for label, panel in (("Display",self.graphics),("Gameplay",self.gameplay_settings),
+                                 ("Audio",self.audio_settings),("Support",self.support_settings)):
+                selected,_ = ui.begin_tab_item(label)
+                if selected:
+                    panel()
+                    ui.end_tab_item()
+            ui.end_tab_bar()
+        ui.separator()
+        if ui.button("Restore recommended settings"):
+            from engine.preferences import Preferences
+            g.preferences = Preferences()
+            g.audio.volume = g.preferences.volume
+            g.apply_preferences()
+            g.save_preferences()
+
+    def gameplay_settings(self):
+        g = self.game
+        config = g.preferences
+        changed,config.metric = ui.checkbox("Metric instruments",config.metric)
+        traffic,config.traffic = ui.checkbox("Road traffic",config.traffic)
+        motion,config.reduce_motion = ui.checkbox("Reduce menu motion",config.reduce_motion)
+        hud,config.telemetry = ui.checkbox("Show FPS during play",config.telemetry)
+        if changed or traffic or motion or hud:
+            g.save_preferences()
+        ui.separator()
+        ui.text_wrapped("Esc pauses. C changes camera. R resets the vehicle. Tab toggles the HUD.")
+
+    def audio_settings(self):
+        g = self.game
+        changed,g.preferences.volume = ui.slider_float("Vehicle volume",g.preferences.volume,0.,1.)
+        if changed:
+            g.audio.volume = g.preferences.volume
+        if ui.is_item_deactivated_after_edit():
+            g.save_preferences()
+        if g.audio.opening:
+            ui.text("Connecting audio output")
+        elif g.audio.device is None:
+            ui.text_wrapped("No audio output is active. The game can still be played.")
+            if ui.button("Retry audio"):
+                g.audio.start()
+
+    def support_settings(self):
+        import os
+        from engine.paths import STATE
+        g = self.game
+        ui.text(f"Version {VERSION}")
+        ui.text_wrapped("After an unclean exit, the game opens with safer graphics settings.")
+        changed,g.preferences.check_updates = ui.checkbox("Check for updates on startup",g.preferences.check_updates)
+        if changed:
+            g.save_preferences()
+        if ui.button("Open diagnostics folder"):
+            try:
+                os.startfile(STATE)
+            except (AttributeError,OSError):
+                g.recovery_message = f"Diagnostics are stored in {STATE}"
+
     def graphics(self):
         g = self.game
         config = g.preferences
@@ -290,13 +373,7 @@ class Frontend:
         ui.text_wrapped(f"{info['backend_type']} / {info['device']}")
         ui.text(f"{g.frame_rate:.0f} FPS")
         ui.separator()
-        changed,config.volume = ui.slider_float("Vehicle audio",config.volume,0.,1.)
-        save_volume = ui.is_item_deactivated_after_edit()
-        units,config.metric = ui.checkbox("Metric instruments",config.metric)
-        if changed:
-            g.audio.volume = config.volume
-        if save_volume or units:
-            g.save_preferences()
+        ui.text_wrapped("Balanced is recommended. Performance reduces render resolution and traffic load.")
         _,g.sun_angle = ui.slider_float("Sun elevation",g.sun_angle,.10,1.55)
         _,g.weather = ui.slider_float("Overcast",g.weather,0.,1.)
 
@@ -326,4 +403,6 @@ class Frontend:
         draw.add_line(point(left+15,top+94),point(left+15+205*gauge,top+94),rgba(LIME),3.)
         self.text(draw,pad,pad,"GT 1:1",27,LIME,True)
         self.text(draw,pad,pad+32,g.location_name,18)
+        if g.preferences.telemetry:
+            self.text(draw,pad,pad+56,f"{g.frame_rate:.0f} FPS",15,MUTED)
         self.text(draw,pad,h-pad-27,"ESC Menu    C Camera    R Reset",16,MUTED)

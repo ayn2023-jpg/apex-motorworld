@@ -199,8 +199,9 @@ class Pipeline:
         if min(width,height) <= 0:
             return
         limit = self.device.limits["max-texture-dimension-2d"]
-        factor = min(self.render_scale,limit/max(width,height))
-        self.resize((max(1,round(width*factor)),max(1,round(height*factor))))
+        factor = min(self.render_scale,limit/max(width,height), (8294400/(width*height))**.5)
+        if not show_cover or self.hdr is None:
+            self.resize((1,1) if show_cover else (max(1,round(width*factor)),max(1,round(height*factor))))
         self.queue.write_buffer(self.grade_settings,0,np.array((self.antialias,show_cover,width/height,weather[0]),dtype=np.float32))
         inverse = np.linalg.inv(view_projection)
         world = np.concatenate((view_projection.T.ravel(), inverse.T.ravel(), (*eye,1), sun, weather))
@@ -211,27 +212,28 @@ class Pipeline:
                                    (mat.roughness,mat.metalness,mat.clearcoat,mat.alpha_cutoff),
                                    (mat.normal is not None,mat.orm is not None,mat.water,0)))
             self.queue.write_buffer(drawable.uniform, 0, data.astype(np.float32))
-        hdr_view = self.hdr.create_view()
         frame = self.context.get_current_texture()
         encoder = self.device.create_command_encoder()
-        attachment = {"view": hdr_view, "load_op": "clear", "store_op": "store",
-                      "clear_value": (0.02,0.06,0.11,1)}
-        sky = encoder.begin_render_pass(color_attachments=[attachment])
-        sky.set_pipeline(self.sky)
-        sky.set_bind_group(0,self.scene_bind)
-        sky.draw(3)
-        sky.end()
-        scene = encoder.begin_render_pass(color_attachments=[{**attachment, "load_op": "load"}],
-            depth_stencil_attachment={"view": self.depth.create_view(), "depth_clear_value": 1,
-                                      "depth_load_op": "clear", "depth_store_op": "store"})
-        scene.set_pipeline(self.surface)
-        scene.set_bind_group(0,self.scene_bind)
-        for drawable, _, _ in objects:
-            scene.set_bind_group(1,drawable.bindings)
-            scene.set_vertex_buffer(0,drawable.vertices)
-            scene.set_index_buffer(drawable.indices,"uint32")
-            scene.draw_indexed(len(drawable.part.indexes))
-        scene.end()
+        if not show_cover:
+            hdr_view = self.hdr.create_view()
+            attachment = {"view": hdr_view, "load_op": "clear", "store_op": "store",
+                          "clear_value": (0.02,0.06,0.11,1)}
+            sky = encoder.begin_render_pass(color_attachments=[attachment])
+            sky.set_pipeline(self.sky)
+            sky.set_bind_group(0,self.scene_bind)
+            sky.draw(3)
+            sky.end()
+            scene = encoder.begin_render_pass(color_attachments=[{**attachment, "load_op": "load"}],
+                depth_stencil_attachment={"view": self.depth.create_view(), "depth_clear_value": 1,
+                                          "depth_load_op": "clear", "depth_store_op": "store"})
+            scene.set_pipeline(self.surface)
+            scene.set_bind_group(0,self.scene_bind)
+            for drawable, _, _ in objects:
+                scene.set_bind_group(1,drawable.bindings)
+                scene.set_vertex_buffer(0,drawable.vertices)
+                scene.set_index_buffer(drawable.indices,"uint32")
+                scene.draw_indexed(len(drawable.part.indexes))
+            scene.end()
         display = encoder.begin_render_pass(color_attachments=[{
             "view": frame.create_view(), "load_op": "clear", "store_op": "store", "clear_value": (0,0,0,1),
         }])

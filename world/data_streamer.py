@@ -1,6 +1,6 @@
 """Native terrain streaming with CPU-only workers and disk-backed source tiles."""
 
-from concurrent.futures import ThreadPoolExecutor
+from engine.background import terrain_workers
 from dataclasses import dataclass
 import gzip
 from io import BytesIO
@@ -100,7 +100,7 @@ class DataStreamer:
         self.projection=projection
         self.airports=airports
         self.radius=radius
-        self.executor=ThreadPoolExecutor(max_workers=3,thread_name_prefix="world")
+        self.wanted=set()
         self.jobs={}
         self.loaded={}
         self.errors={}
@@ -112,6 +112,8 @@ class DataStreamer:
         center=self.tile_at(x,z)
         wanted={(center[0]+i,center[1]+j) for i in range(-self.radius,self.radius+1)
                 for j in range(-self.radius,self.radius+1)}
+        self.wanted=wanted
+        self.errors={key:error for key,error in self.errors.items() if key in wanted}
         removed=[]
         for key in tuple(self.loaded):
             if key not in wanted:
@@ -122,8 +124,10 @@ class DataStreamer:
                 del self.jobs[key]
         requested=wanted if prefetch else {center}
         for key in sorted(requested,key=lambda key:abs(key[0]-center[0])+abs(key[1]-center[1])):
+            if len(self.jobs)>=5:
+                break
             if key not in self.jobs and key not in self.loaded and key not in self.errors:
-                self.jobs[key]=self.executor.submit(self._load,key)
+                self.jobs[key]=terrain_workers.submit(self._load,key)
         return removed
 
     def _load(self,key):
@@ -136,6 +140,8 @@ class DataStreamer:
         for key,job in tuple(self.jobs.items()):
             if job.done():
                 del self.jobs[key]
+                if key not in self.wanted:
+                    continue
                 try:
                     chunk=job.result()
                 except Exception as exc:
@@ -161,4 +167,6 @@ class DataStreamer:
         return triangles,walls
 
     def close(self):
-        self.executor.shutdown(wait=False,cancel_futures=True)
+        for job in self.jobs.values():
+            job.cancel()
+        self.jobs.clear()

@@ -2,6 +2,8 @@
 
 from dataclasses import asdict, dataclass
 import json
+from math import isfinite
+from uuid import uuid4
 
 from engine.paths import STATE
 
@@ -15,24 +17,34 @@ PRESETS = {
 
 @dataclass
 class Preferences:
-    preset: str = "High"
-    frame_limit: int = 90
+    preset: str = "Balanced"
+    frame_limit: int = 60
     volume: float = .66
     metric: bool = False
+    reduce_motion: bool = False
+    telemetry: bool = False
+    check_updates: bool = True
+    traffic: bool = True
 
     @classmethod
     def load(cls):
         try:
             data = json.loads((STATE/"settings.json").read_text(encoding="utf-8"))
             if data["preset"] in PRESETS and data["frame_limit"] in (30,60,90,120,144,240):
-                return cls(data["preset"],data["frame_limit"],max(0.,min(1.,float(data["volume"]))),
-                           data["metric"] is True)
+                volume = float(data["volume"])
+                return cls(data["preset"],data["frame_limit"],max(0.,min(1.,volume)) if isfinite(volume) else .66,
+                           data.get("metric") is True,data.get("reduce_motion") is True,
+                           data.get("telemetry") is True,data.get("check_updates",True) is True,
+                           data.get("traffic",True) is True)
         except (OSError,ValueError,KeyError,TypeError):
             pass
         return cls()
 
     def save(self):
         target = STATE/"settings.json"
-        pending = target.with_suffix(".tmp")
-        pending.write_text(json.dumps(asdict(self),indent=2),encoding="utf-8")
-        pending.replace(target)
+        pending = target.with_suffix(f".{uuid4().hex}.tmp")
+        try:
+            pending.write_text(json.dumps(asdict(self),indent=2),encoding="utf-8")
+            pending.replace(target)
+        finally:
+            pending.unlink(missing_ok=True)

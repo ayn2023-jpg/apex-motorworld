@@ -1,7 +1,8 @@
 """Check public releases and replace the portable Windows executable on restart."""
 
 import base64
-from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from engine.background import service_workers
 from dataclasses import dataclass
 import hashlib
 import json
@@ -53,9 +54,9 @@ def available(releases, current):
 
 
 class Updates:
-    def __init__(self, enabled=True):
+    def __init__(self, enabled=True, automatic=True):
         self.enabled = enabled and sys.platform == "win32" and getattr(sys, "frozen", False)
-        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="GT-updates")
+        self.cancelled = Event()
         self.pending = None
         self.release = None
         self.status = "Check online for a new version."
@@ -63,16 +64,19 @@ class Updates:
         self.installed = Path(sys.executable).resolve()
         self.staged = None
         notice = STATE / "update-status.txt"
-        if notice.is_file():
-            self.status = notice.read_text(encoding="utf-8-sig").strip()
-            notice.unlink(missing_ok=True)
-        if self.enabled:
+        try:
+            if notice.is_file():
+                self.status = notice.read_text(encoding="utf-8-sig").strip()
+                notice.unlink(missing_ok=True)
+        except OSError:
+            pass
+        if self.enabled and automatic:
             self.check()
 
     def check(self):
         if self.enabled and self.pending is None:
             self.status = "Checking for updates"
-            self.pending = self.pool.submit(self.discover)
+            self.pending = service_workers.submit(self.discover)
             self.operation = "check"
 
     def discover(self):
@@ -92,6 +96,8 @@ class Updates:
             else:
                 self.staged = result
                 self.status = "Update verified. Restart to apply."
+        except InterruptedError:
+            self.status = "Download canceled. You can try again."
         except (OSError, ValueError, requests.RequestException):
             self.status = ("Could not check for updates. Try again online." if self.operation == "check"
                            else "Download failed. Your current build is intact.")
@@ -100,10 +106,11 @@ class Updates:
 
     def download(self):
         if self.release and self.pending is None and self.staged is None:
+            self.cancelled.clear()
             self.operation = "download"
             self.received = 0
             self.status = "Downloading update"
-            self.pending = self.pool.submit(self.fetch, self.release)
+            self.pending = service_workers.submit(self.fetch, self.release)
 
     def fetch(self, release):
         stage = self.installed.with_name(f".gt-update-{uuid4().hex}.download")
@@ -112,6 +119,8 @@ class Updates:
             with stage.open("xb") as output, requests.get(release.url, stream=True, timeout=(10,12)) as source:
                 source.raise_for_status()
                 for chunk in source.iter_content(512*1024):
+                    if self.cancelled.is_set():
+                        raise InterruptedError("Update download canceled")
                     self.received += len(chunk)
                     if self.received > release.length:
                         raise ValueError("Unexpected download size")
@@ -119,6 +128,8 @@ class Updates:
                     output.write(chunk)
                 output.flush()
                 os.fsync(output.fileno())
+            if self.cancelled.is_set():
+                raise InterruptedError("Update download canceled")
             if self.received != release.length or digest.hexdigest() != release.digest:
                 raise ValueError("Update checksum mismatch")
             return stage
@@ -145,5 +156,15 @@ class Updates:
         self.staged = None
         return True
 
+    def cancel(self):
+        self.cancelled.set()
+
     def close(self):
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.cancel()
+        if self.pending:
+            self.pending.cancel()
+        if self.staged:
+            try:
+                self.staged.unlink(missing_ok=True)
+            except OSError:
+                pass

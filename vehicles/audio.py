@@ -2,6 +2,9 @@
 
 import logging
 import math
+from threading import Lock
+
+from engine.background import asset_workers
 
 import miniaudio
 import numpy as np
@@ -24,6 +27,9 @@ def clamp(value, lower=0., upper=1.):
 class VehicleAudio:
     def __init__(self):
         self.device = None
+        self.lock = Lock()
+        self.opening = False
+        self.closed = False
         self.params = (0.,0.,0.,0.,0.,0.)
         self.samples = None
         self.previous = np.zeros(6)
@@ -38,15 +44,30 @@ class VehicleAudio:
         self.low = 0.
 
     def start(self):
+        with self.lock:
+            if self.device or self.opening or self.closed:
+                return
+            self.opening = True
+        asset_workers.submit(self._open)
+
+    def _open(self):
+        device = None
         try:
-            self.device = miniaudio.PlaybackDevice(output_format=miniaudio.SampleFormat.FLOAT32,nchannels=1,
+            device = miniaudio.PlaybackDevice(output_format=miniaudio.SampleFormat.FLOAT32,nchannels=1,
                                                   sample_rate=RATE,buffersize_msec=60)
             self.samples = self.stream()
             next(self.samples)
-            self.device.start(self.samples)
+            device.start(self.samples)
+            with self.lock:
+                if not self.closed:
+                    self.device,device = device,None
         except (miniaudio.MiniaudioError, OSError):
             logging.getLogger(__name__).exception("Native audio output unavailable")
-            self.close()
+        finally:
+            with self.lock:
+                self.opening = False
+            if device:
+                device.close()
 
     def update(self, state, spec, fly, cabin):
         speed = abs(state["v"])
@@ -91,6 +112,8 @@ class VehicleAudio:
             frames = yield np.tanh(output*current[5]).astype(np.float32).tobytes()
 
     def close(self):
-        if self.device:
-            self.device.close()
-            self.device = None
+        with self.lock:
+            self.closed = True
+            device,self.device = self.device,None
+        if device:
+            device.close()

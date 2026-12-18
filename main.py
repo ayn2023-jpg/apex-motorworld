@@ -15,6 +15,8 @@ from rendercanvas.glfw import RenderCanvas, loop
 from wgpu.utils.imgui import ImguiRenderer
 
 from engine.frontend import Frontend
+from engine.background import asset_workers
+from engine.recovery import SessionRecovery
 from engine.updates import Updates
 from engine.version import PRODUCT, VERSION
 from engine.gpu_pipeline import Pipeline
@@ -32,7 +34,7 @@ from world.japan import JapanStreamer, REGIONS
 from world.mesher_cities import local_airports
 from world.traffic import RED, YELLOW, GREEN, Traffic, signal_phase
 
-LOG = logging.getLogger("GT 101")
+LOG = logging.getLogger(PRODUCT)
 FIXED_STEP = 1 / 120
 CAR_CAMERAS = ("Chase", "Cockpit", "Hood", "Bumper", "Far chase")
 FLIGHT_CAMERAS = ("Chase", "Cockpit", "Wing", "Survey")
@@ -47,11 +49,16 @@ class Game:
         self.sim = Simulation()
         self.lobby = Lobby(self.sim.catalog)
         self.checkout = ProCheckout()
-        self.updates = Updates(enabled=not args.smoke_test)
         self.preferences = Preferences.load()
+        self.recovery_message = ""
+        if getattr(args,"safe_mode",False) or getattr(args,"recovered",False):
+            self.preferences.preset = "Performance"
+            self.preferences.frame_limit = 60
+            self.recovery_message = "Safe graphics are active after an interrupted session."
+        self.updates = Updates(enabled=not args.smoke_test, automatic=self.preferences.check_updates)
         self.frame_rate = 60.
         self.fullscreen = False
-        self.menu_open = not args.smoke_test and not args.drive_now
+        self.menu_open = not args.smoke_test and (not args.drive_now or bool(self.recovery_message))
         self.session_started = not self.menu_open
         self.japan_index = None
         self.world_index = args.location
@@ -74,6 +81,13 @@ class Game:
         self.hide_ui = False
         self.key_history = set()
         self.terrain = {}
+        self.terrain_uploads = {}
+        self.region_job = None
+        self.vehicle_job = None
+        self.vehicle_build = None
+        self.load_error = ""
+        self.load_started = perf_counter()
+        self.waiting_terrain = False
         self.vehicle = []
         self.traffic = Traffic()
         self.traffic_models = {}
@@ -94,6 +108,8 @@ class Game:
         self.camera_eye = None
         self.camera_target = None
         self.stream = None
+        self.spawn = (0.,0.,0.)
+        self.spawn_tile = None
         if args.japan is None:
             self.change_location(args.location)
         else:
@@ -145,6 +161,15 @@ class Game:
     def reset_scene(self):
         if self.stream:
             self.stream.close()
+        self.stream = None
+        if self.region_job:
+            self.region_job.cancel()
+            self.region_job = None
+        self.clear_vehicle_request()
+        self.terrain_uploads.clear()
+        self.load_error = ""
+        self.load_started = perf_counter()
+        self.waiting_terrain = False
         for _, drawables in self.terrain.values():
             for drawable in drawables:
                 self.pipeline.release(drawable)
@@ -190,10 +215,9 @@ class Game:
             self.kind = "car"
             self.model_index = 0
             self.camera = 0
-        self.stream = JapanStreamer(self.projection,region["id"])
-        self.stream.radius = self.view_radius+1
-        self.spawn = self.stream.spawn
-        self.set_spawn()
+        self.spawn = (0.,0.,0.)
+        self.spawn_tile = None
+        self.region_job = asset_workers.submit(JapanStreamer,self.projection,region["id"])
 
     def set_spawn(self):
         if self.kind == "plane":
@@ -212,7 +236,21 @@ class Game:
                 self.model_index = 0
         self.spawn_tile = self.stream.tile_at(self.spawn[0],self.spawn[1])
 
+    def clear_vehicle_request(self):
+        if self.vehicle_job:
+            self.vehicle_job.cancel()
+            self.vehicle_job = None
+        if self.vehicle_build:
+            for drawable in self.vehicle_build[2]:
+                self.pipeline.release(drawable)
+            self.vehicle_build = None
+
     def choose_vehicle(self, kind, index):
+        if self.stream is None:
+            return
+        self.clear_vehicle_request()
+        self.load_error = ""
+        self.load_started = perf_counter()
         if self.kind != kind:
             self.spawn = (0., 0., 0.)
         self.kind = kind
@@ -249,20 +287,96 @@ class Game:
                 "fallback": fallback}
 
     def initialize_player(self):
-        if self.kind == "car" and self.japan_index is None:
-            self.land_spawn()
         spec = self.sim.catalog[self.kind][self.model_index]
-        parts, self.dimensions = load_model(self.kind, spec.get("modelId", spec.get("model", spec["id"])),
-                                           spec.get("length", 0.))
-        if self.spec != spec:
-            for drawable in self.vehicle:
-                self.pipeline.release(drawable)
-            self.vehicle = [self.pipeline.upload(part) for part in parts if len(part.indexes)]
-        self.spec = spec
-        self.sim.reset(self.kind, spec["id"], self.surfaces(*self.spawn[:2]), self.airport, self.dimensions)
+        try:
+            if self.spec != spec:
+                if self.vehicle_job is None and self.vehicle_build is None:
+                    model = spec.get("modelId", spec.get("model",spec["id"]))
+                    self.vehicle_job = asset_workers.submit(load_model,self.kind,model,spec.get("length",0.))
+                    return
+                if self.vehicle_job:
+                    if not self.vehicle_job.done():
+                        return
+                    job,self.vehicle_job = self.vehicle_job,None
+                    parts,dimensions = job.result()
+                    self.vehicle_build = ([p for p in parts if len(p.indexes)],dimensions,[])
+                parts,dimensions,drawables = self.vehicle_build
+                stop = perf_counter()+.004
+                while len(drawables)<len(parts):
+                    drawables.append(self.pipeline.upload(parts[len(drawables)]))
+                    if perf_counter()>=stop:
+                        return
+                for drawable in self.vehicle:
+                    self.pipeline.release(drawable)
+                self.vehicle,self.dimensions = drawables,dimensions
+                self.vehicle_build = None
+                self.spec = spec
+            if self.kind == "car" and self.japan_index is None:
+                self.land_spawn()
+            self.sim.reset(self.kind,spec["id"],self.surfaces(*self.spawn[:2]),self.airport,self.dimensions)
+        except Exception:
+            LOG.exception("Player preparation failed for %s",spec["id"])
+            self.clear_vehicle_request()
+            self.load_error = "Vehicle preparation failed."
+            return
         self.wheel_phase = 0.
         self.orbit_yaw = self.orbit_pitch = 0.
         self.ready = True
+
+    def update_stream(self,position):
+        if self.region_job and self.region_job.done():
+            job,self.region_job = self.region_job,None
+            try:
+                self.stream = job.result()
+                self.stream.radius = self.view_radius+1
+                self.spawn = self.stream.spawn
+                self.set_spawn()
+            except Exception:
+                LOG.exception("Japan region preparation failed")
+                self.load_error = "This Japan region could not be opened."
+        if self.stream is None:
+            return
+        x,z = position[0],position[2]
+        for key in self.stream.update(x,z,prefetch=self.ready and not self.menu_open):
+            self.terrain_uploads.pop(key,None)
+            if key in self.terrain:
+                _,drawables = self.terrain.pop(key)
+                for drawable in drawables:
+                    self.pipeline.release(drawable)
+        for key,chunk in self.stream.poll(limit=2):
+            self.terrain[key] = (chunk.origin,[])
+            self.terrain_uploads[key] = iter(chunk.parts)
+        anchor = self.stream.tile_at(x,z) if self.ready else self.spawn_tile
+        keys = sorted(self.terrain_uploads,key=lambda key:key!=anchor)
+        stop = perf_counter()+.004
+        for key in keys:
+            _,drawables = self.terrain[key]
+            try:
+                for part_data in self.terrain_uploads[key]:
+                    drawables.append(self.pipeline.upload(part_data))
+                    if perf_counter()>=stop:
+                        return
+            except Exception:
+                LOG.exception("Terrain graphics upload failed for %s",key)
+                self.stream.errors[key] = "Terrain graphics could not be prepared."
+                del self.stream.loaded[key]
+                del self.terrain[key]
+                for drawable in drawables:
+                    self.pipeline.release(drawable)
+            del self.terrain_uploads[key]
+
+    @property
+    def terrain_error(self):
+        return self.load_error or (self.stream is not None and self.spawn_tile in self.stream.errors)
+
+    def retry_loading(self):
+        if self.stream is None and self.japan_index is not None:
+            self.change_japan(self.japan_index)
+        else:
+            self.load_error = ""
+            self.load_started = perf_counter()
+            if self.stream is not None:
+                self.stream.errors.clear()
 
     def pointer(self, event):
         kind = event["event_type"]
@@ -277,6 +391,10 @@ class Game:
             self.drag = (x,y)
 
     def controls(self):
+        if not self.smoke and not glfw.get_window_attrib(self.canvas._window,glfw.FOCUSED):
+            self.menu_open = True
+            self.key_history.clear()
+            return {},{}
         wanted = (glfw.KEY_W, glfw.KEY_A, glfw.KEY_S, glfw.KEY_D, glfw.KEY_UP, glfw.KEY_DOWN,
                   glfw.KEY_LEFT, glfw.KEY_RIGHT, glfw.KEY_SPACE, glfw.KEY_R, glfw.KEY_C, glfw.KEY_G,
                   glfw.KEY_F, glfw.KEY_V, glfw.KEY_L, glfw.KEY_H, glfw.KEY_TAB, glfw.KEY_ESCAPE)
@@ -505,16 +623,16 @@ class Game:
         if self.canvas.get_closed():
             return
         position = self.position()
-        for key in self.stream.update(position[0],position[2],prefetch=self.ready and not self.menu_open):
-            if key in self.terrain:
-                _,drawables = self.terrain.pop(key)
-                for drawable in drawables:
-                    self.pipeline.release(drawable)
-        for key,chunk in self.stream.poll(limit=2):
-            self.terrain[key] = (chunk.origin,[self.pipeline.upload(p) for p in chunk.parts])
-        if not self.ready and self.spawn_tile in self.terrain:
+        self.update_stream(position)
+        if not self.ready and not self.terrain_error and self.spawn_tile in self.terrain and self.spawn_tile not in self.terrain_uploads:
             self.initialize_player()
-        if self.ready and not self.menu_open:
+        position = self.position()
+        current_tile = self.stream.tile_at(position[0],position[2]) if self.ready else None
+        self.waiting_terrain = self.ready and current_tile not in self.stream.loaded
+        if self.waiting_terrain and current_tile in self.stream.errors:
+            self.menu_open = True
+            self.frontend.tab = "World"
+        if self.ready and not self.menu_open and not self.waiting_terrain:
             if not inputs:
                 inputs = {"throttle":0,"brake":0,"steer":0,"hand":False,"roll":0,"pitch":0,"rudder":0}
             if self.smoke:
@@ -533,8 +651,23 @@ class Game:
                     self.camera_eye = self.camera_target = None
                 else:
                     x,z = before[0],before[2]
-                self.sim.step(self.surfaces(x,z,max(22.,abs(model_state["v"])*.13+12)),
-                              inputs,count,0.,commands)
+                try:
+                    state = self.sim.step(self.surfaces(x,z,max(22.,abs(model_state["v"])*.13+12)),
+                                          inputs,count,0.,commands)
+                    if not all(math.isfinite(state[key]) for key in ("x","z","v","yaw")):
+                        raise ValueError("Non-finite vehicle state")
+                except Exception:
+                    if self.smoke:
+                        raise
+                    LOG.exception("Driving session interrupted")
+                    self.ready = False
+                    self.menu_open = True
+                    self.session_started = False
+                    self.frontend.tab = "World"
+                    self.last_ground = None
+                    self.load_error = "Session interrupted. Try again to reset."
+                    self.accumulator = 0.
+                    return
                 self.steps_checked += count
                 if self.kind == "car":
                     self.wheel_phase += self.sim.state["v"]*count*FIXED_STEP / self.spec["radius"]
@@ -559,7 +692,7 @@ class Game:
             transform = translation(shift)
             objects.extend((d,transform,None) for d in drawables
                            if sphere_visible(planes,d.part.bounds_center+shift,d.part.bounds_radius))
-        if self.ready and self.kind == "car" and not self.smoke and not self.menu_open:
+        if self.ready and self.kind == "car" and not self.smoke and not self.menu_open and self.preferences.traffic and not self.waiting_terrain:
             self.traffic_objects(objects,position,offset,dt,now-self.start_time)
         if self.ready and (self.menu_open or (self.camera != 1 and (self.kind == "plane" or self.camera != 3))):
             root = translation(position-offset) @ pose
@@ -576,10 +709,10 @@ class Game:
             self.multiplayer_objects(objects,position,offset,vp,dt)
         sun = (math.cos(self.sun_angle)*.8,math.sin(self.sun_angle),math.cos(self.sun_angle)*.6,1.45)
         show_cover = self.menu_open and self.frontend.tab != "Garage"
-        self.pipeline.draw(vp,eye-offset,sun,(now-self.start_time,self.weather,offset[0],offset[2]),
+        self.pipeline.draw(vp,eye-offset,sun,(0. if show_cover and self.preferences.reduce_motion else now-self.start_time,self.weather,offset[0],offset[2]),
                            [] if show_cover else objects,show_cover=show_cover)
         self.gui.render()
-        marker = os.environ.pop("GT_UPDATE_READY",None) if self.frames == 0 else None
+        marker = os.environ.pop("GT_UPDATE_READY",None) if self.ready and self.frames>=10 else None
         if marker:
             from pathlib import Path
             path = Path(marker)
@@ -595,7 +728,7 @@ class Game:
             (STATE / f"smoke-{self.kind}.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
             self.canvas.close()
         elif self.smoke and now - self.start_time > 55:
-            raise RuntimeError(f"Smoke test timed out waiting for terrain: {self.stream.errors}")
+            raise RuntimeError(f"Smoke test timed out: {self.load_error or (self.stream.errors if self.stream else self.location_name)}")
 
     def close(self):
         if not self.smoke:
@@ -605,7 +738,11 @@ class Game:
         self.lobby.leave()
         self.audio.close()
         self.sim.close()
-        self.stream.close()
+        if self.stream:
+            self.stream.close()
+        if self.region_job:
+            self.region_job.cancel()
+        self.clear_vehicle_request()
 
 
 def main():
@@ -616,13 +753,21 @@ def main():
     parser.add_argument("--location",type=int,choices=range(len(LOCATIONS)),default=0)
     parser.add_argument("--japan",choices=[r["id"] for r in REGIONS])
     parser.add_argument("--drive-now",action="store_true")
+    parser.add_argument("--safe-mode",action="store_true")
     args = parser.parse_args()
     STATE.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=STATE/"gt.log",level=logging.INFO,encoding="utf-8",
                         format="%(asctime)s %(levelname)s %(message)s")
     os.environ.setdefault("WGPU_LOG_LEVEL","warn")
+    recovery = SessionRecovery(not args.smoke_test)
+    args.recovered = recovery.recovered
     canvas = RenderCanvas(title=f"{PRODUCT}  |  {VERSION}", size=(1280,720), update_mode="continuous", max_fps=60, vsync=False)
-    game = Game(canvas,args)
+    try:
+        game = Game(canvas,args)
+    except Exception:
+        recovery.close(False)
+        canvas.close()
+        raise
     error = None
 
     def draw():
@@ -637,7 +782,10 @@ def main():
         canvas.request_draw(draw)
         loop.run()
     finally:
-        game.close()
+        try:
+            game.close()
+        finally:
+            recovery.close(error is None)
     if error is not None:
         raise error
 

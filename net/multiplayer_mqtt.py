@@ -9,6 +9,7 @@ from time import monotonic, time
 from uuid import uuid4
 
 import paho.mqtt.client as mqtt
+from engine.background import service_workers
 
 SERVERS = ("US-MIDWEST","US-EAST","US-WEST","GLOBAL-USA")
 
@@ -42,6 +43,7 @@ class Lobby:
         if room not in SERVERS and not re.fullmatch(r"ROOM-[A-Z0-9]{6,20}",room):
             raise ValueError("Use a room code with 6 to 20 letters or digits.")
         self.leave()
+        self.identifier = uuid4().hex[:20]
         self.room = room
         self.topic = f"gt1to1_v1/lobby/{room}/players"
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,client_id=self.identifier,transport="websockets")
@@ -107,10 +109,16 @@ class Lobby:
     def leave(self):
         client,self.client = self.client,None
         if client is not None:
-            if client.is_connected():
-                client.publish(f"{self.topic}/{self.identifier}",b"",qos=0,retain=True).wait_for_publish(.2)
-            client.disconnect()
-            client.loop_stop()
+            service_workers.submit(self.disconnect,client,f"{self.topic}/{self.identifier}")
         self.room = ""
         with self.lock:
             self.peers.clear()
+
+    @staticmethod
+    def disconnect(client, topic):
+        try:
+            if client.is_connected():
+                client.publish(topic,b"",qos=0,retain=True).wait_for_publish(.2)
+        finally:
+            client.disconnect()
+            client.loop_stop()
