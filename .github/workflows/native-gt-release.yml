@@ -1,5 +1,7 @@
 name: Build GT 1:1 for Windows
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       release_tag:

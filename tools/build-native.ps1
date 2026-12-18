@@ -29,14 +29,19 @@ try {
     $flags = @(
         "--noconfirm", "--onefile", "--windowed", "--name", "GT 1-1",
         "--distpath", "dist", "--workpath", "build/native", "--specpath", "build/native",
-        "--collect-all", "py_mini_racer", "--collect-data", "wgpu",
-        "--collect-binaries", "wgpu", "--collect-binaries", "glfw",
+        "--collect-all", "py_mini_racer", "--collect-all", "duckdb",
+        "--collect-data", "wgpu", "--collect-binaries", "wgpu",
+        "--collect-binaries", "glfw",
         "--collect-binaries", "imgui_bundle", "--collect-data", "imgui_bundle"
     )
     foreach ($asset in $assets) {
         $source, $destination = $asset.Split(";", 2)
-        $sourcePath = (Resolve-Path -LiteralPath $source).Path
-        $flags += @("--add-data", "$sourcePath;$destination")
+        if (Test-Path -LiteralPath $source) {
+            $sourcePath = (Resolve-Path -LiteralPath $source).Path
+            $flags += @("--add-data", "$sourcePath;$destination")
+        } else {
+            Write-Warning "Skipping missing asset path: $source"
+        }
     }
     & $Python -m PyInstaller @flags main.py
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }

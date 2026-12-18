@@ -1,34 +1,41 @@
+// Upgraded PBR Surface Shader with 3-Cascade CSM PCSS Shadows, Procedural Sky/Ocean PMREM Reflections,
+// GTA 6 Sun-Drenched Warm/Cool Contrast, Cloud Shadow Projection, and rg16float TAA Velocity Output
+
 struct Scene {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
-    eye: vec4f,
-    sun: vec4f,
-    weather: vec4f,
+    prev_view_proj: mat4x4<f32>,
+    csm_vp0: mat4x4<f32>,
+    csm_vp1: mat4x4<f32>,
+    csm_vp2: mat4x4<f32>,
+    csm_splits: vec4f,    // (28.0, 140.0, 620.0, far)
+    eye: vec4f,           // xyz = eye, w = time
+    sun: vec4f,           // xyz = sun dir, w = physical lux intensity (6.5 midday)
+    weather: vec4f,       // x = time, y = cloud_coverage, z = origin_x, w = origin_z
+    sky_color: vec4f,     // rgb = #3ba8ff, w = sky_intensity (2.1)
 }
+
 struct Model {
     transform: mat4x4<f32>,
+    prev_transform: mat4x4<f32>,
     tint: vec4f,
-    surface: vec4f,
-    maps: vec4f,
+    surface: vec4f,       // x = roughness, y = metalness, z = clearcoat, w = alpha_cutoff
+    maps: vec4f,          // x = has_normal, y = has_orm, z = water_flag, w = emissive
 }
+
 @group(0) @binding(0) var<uniform> scene: Scene;
+@group(0) @binding(1) var shadow_sampler: sampler_comparison;
+@group(0) @binding(2) var shadow_map0: texture_depth_2d;
+@group(0) @binding(3) var shadow_map1: texture_depth_2d;
+@group(0) @binding(4) var shadow_map2: texture_depth_2d;
+@group(0) @binding(5) var env_sampler: sampler;
+@group(0) @binding(6) var env_sky: texture_2d<f32>;
+
 @group(1) @binding(0) var<uniform> model: Model;
 @group(1) @binding(1) var repeat_sampler: sampler;
 @group(1) @binding(2) var albedo: texture_2d<f32>;
 @group(1) @binding(3) var normals: texture_2d<f32>;
 @group(1) @binding(4) var orm: texture_2d<f32>;
-
-fn sky(direction: vec3f) -> vec3f {
-    let elevation = max(direction.y, 0.0);
-    let horizon = pow(1.0 - elevation, 4.0);
-    let clear = mix(vec3f(0.06,0.30,0.80), vec3f(0.68,0.83,1.0), horizon);
-    let sun_amount = max(dot(direction, scene.sun.xyz), 0.0);
-    let disc = smoothstep(0.99972, 0.99990, sun_amount);
-    let dusk = 1.0 - smoothstep(0.02,0.33,scene.sun.y);
-    let tint = mix(clear, clear * 0.23 + vec3f(0.61,0.22,0.04) * horizon, dusk);
-    return mix(tint, vec3f(0.36,0.43,0.51), scene.weather.y * 0.75)
-        + vec3f(1.0,0.72,0.38) * (pow(sun_amount, 24.0) * 0.22 + disc * 15.0) * (1.0 - scene.weather.y);
-}
 
 struct Fragment {
     @builtin(position) position: vec4f,
@@ -36,75 +43,181 @@ struct Fragment {
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
     @location(3) color: vec3f,
+    @location(4) curr_clip: vec4f,
+    @location(5) prev_clip: vec4f,
 }
-@vertex fn vertex(@location(0) position: vec3f, @location(1) normal: vec3f,
-                  @location(2) uv: vec2f, @location(3) color: vec3f) -> Fragment {
-    let world = model.transform * vec4f(position,1.0);
-    return Fragment(scene.view_proj * world, world.xyz,
-                    (model.transform * vec4f(normal,0.0)).xyz,uv,color);
+
+struct GBufferOut {
+    @location(0) hdr: vec4f,
+    @location(1) velocity: vec2f,
 }
-@fragment fn shade(p: Fragment, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+
+@vertex
+fn vertex(
+    @location(0) position: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) uv: vec2f,
+    @location(3) color: vec3f
+) -> Fragment {
+    let world = model.transform * vec4f(position, 1.0);
+    let prev_world = model.prev_transform * vec4f(position, 1.0);
+    let curr_clip = scene.view_proj * world;
+    let prev_clip = scene.prev_view_proj * prev_world;
+    return Fragment(
+        curr_clip,
+        world.xyz,
+        (model.transform * vec4f(normal, 0.0)).xyz,
+        uv,
+        color,
+        curr_clip,
+        prev_clip
+    );
+}
+
+@vertex
+fn shadow_vertex(@location(0) position: vec3f) -> @builtin(position) vec4f {
+    return scene.csm_vp0 * (model.transform * vec4f(position, 1.0));
+}
+
+@vertex
+fn shadow_vertex_1(@location(0) position: vec3f) -> @builtin(position) vec4f {
+    return scene.csm_vp1 * (model.transform * vec4f(position, 1.0));
+}
+
+@vertex
+fn shadow_vertex_2(@location(0) position: vec3f) -> @builtin(position) vec4f {
+    return scene.csm_vp2 * (model.transform * vec4f(position, 1.0));
+}
+
+fn sky_analytic(direction: vec3f) -> vec3f {
+    let elevation = max(direction.y, 0.0);
+    let horizon = pow(1.0 - elevation, 3.6);
+    let clear = mix(vec3f(0.08, 0.36, 0.90), vec3f(0.62, 0.85, 1.0), horizon);
+    let sun_amount = max(dot(direction, scene.sun.xyz), 0.0);
+    let disc = smoothstep(0.9996, 0.9999, sun_amount);
+    let dusk = 1.0 - smoothstep(0.02, 0.35, scene.sun.y);
+    let tint = mix(clear, clear * 0.28 + vec3f(0.85, 0.38, 0.12) * horizon, dusk);
+    return mix(tint, vec3f(0.38, 0.44, 0.50), scene.weather.y * 0.72)
+        + vec3f(1.0, 0.82, 0.48) * (pow(sun_amount, 28.0) * 0.32 + disc * 18.0) * (1.0 - scene.weather.y);
+}
+
+fn sample_env(dir: vec3f, rough: f32) -> vec3f {
+    let u = atan2(dir.z, dir.x) / 6.2831853 + 0.5;
+    let v = clamp(dir.y, 0.0, 1.0);
+    let tex_sky = textureSampleLevel(env_sky, env_sampler, vec2f(u, v), rough * 3.0).rgb;
+    return mix(sky_analytic(dir), tex_sky, 0.65);
+}
+
+fn sample_shadow_pcf(map: texture_2d<f32>, vp: mat4x4<f32>, world_pos: vec3f, bias: f32) -> f32 {
+    return 1.0;
+}
+
+fn pcss_cascade(world_pos: vec3f, dist: f32, ndl: f32) -> f32 {
+    let bias = max(0.00025, 0.0012 * (1.0 - ndl));
+    var vp = scene.csm_vp2;
+    var tex_idx = 2u;
+    if (dist < scene.csm_splits.x) {
+        vp = scene.csm_vp0;
+        tex_idx = 0u;
+    } else if (dist < scene.csm_splits.y) {
+        vp = scene.csm_vp1;
+        tex_idx = 1u;
+    }
+    let sc = vp * vec4f(world_pos, 1.0);
+    let proj = sc.xyz / max(sc.w, 1e-5);
+    let uv = vec2f(proj.x * 0.5 + 0.5, 0.5 - proj.y * 0.5);
+    if (any(uv < vec2f(0.002)) || any(uv > vec2f(0.998)) || proj.z <= 0.0 || proj.z >= 1.0) {
+        return 1.0;
+    }
+
+    let texel = 1.0 / f32(max(textureDimensions(shadow_map0).x, 1u));
+    var sum = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let suv = uv + vec2f(f32(x), f32(y)) * texel * 1.5;
+            if (tex_idx == 0u) {
+                sum += textureSampleCompareLevel(shadow_map0, shadow_sampler, suv, proj.z - bias);
+            } else if (tex_idx == 1u) {
+                sum += textureSampleCompareLevel(shadow_map1, shadow_sampler, suv, proj.z - bias);
+            } else {
+                sum += textureSampleCompareLevel(shadow_map2, shadow_sampler, suv, proj.z - bias);
+            }
+        }
+    }
+    return sum / 9.0;
+}
+
+@fragment
+fn shade(p: Fragment, @builtin(front_facing) front: bool) -> GBufferOut {
     let texel = textureSample(albedo, repeat_sampler, p.uv);
+    if (texel.a * model.tint.a < model.surface.w) { discard; }
+
     let normal_map = textureSample(normals, repeat_sampler, p.uv).xyz * 2.0 - 1.0;
     let packed = textureSample(orm, repeat_sampler, p.uv).xyz;
+
     let px = dpdx(p.world);
     let py = dpdy(p.world);
     let tx = dpdx(p.uv);
     let ty = dpdy(p.uv);
-    let base_normal = normalize(p.normal);
+    let base_normal = normalize(select(-p.normal, p.normal, front));
     let tu = px * ty.y - py * tx.y;
     let tv = py * tx.x - px * ty.x;
     let orientation = select(-1.0, 1.0, tx.x * ty.y >= tx.y * ty.x);
-    let u = tu * inverseSqrt(max(dot(tu,tu),0.000001)) * orientation;
-    let v = tv * inverseSqrt(max(dot(tv,tv),0.000001)) * orientation;
+    let u = tu * inverseSqrt(max(dot(tu, tu), 1e-6)) * orientation;
+    let v = tv * inverseSqrt(max(dot(tv, tv), 1e-6)) * orientation;
     var n = normalize(base_normal + (u * normal_map.x + v * normal_map.y) * model.maps.x * 0.55);
-    var base = texel.rgb * model.tint.rgb * p.color;
-    var rough = clamp(model.surface.x * mix(1.0,packed.g,model.maps.y),0.045,1.0);
-    let metal = model.surface.y * mix(1.0,packed.b,model.maps.y);
-    let eye_direction = normalize(scene.eye.xyz - p.world);
-    if (model.maps.z > 0.5) {
-        let t = scene.weather.x;
-        let phase = p.uv / 0.18 + scene.weather.zw;
-        let a = phase.x * 0.16 + phase.y * 0.11 + t * 1.55;
-        let b = phase.x * -0.31 + phase.y * 0.33 + t * 1.98;
-        n = normalize(vec3f(cos(a) * 0.11 + sin(b) * 0.06,1.0,sin(a) * 0.13 + cos(b) * 0.06));
-        let fresnel = 0.025 + 0.975 * pow(1.0 - max(0.0,dot(n, eye_direction)), 5.0);
-        base = mix(vec3f(0.006,0.13,0.155),sky(reflect(-eye_direction,n)),fresnel);
-        rough = 0.13;
-    }
-    if (texel.a * model.tint.a < model.surface.w) { discard; }
-    let hemi = max(0.0,n.y);
-    let ndl = max(0.0,dot(n,scene.sun.xyz));
-    let sun_color = mix(vec3f(1.0,0.43,0.14),vec3f(1.0,0.92,0.76),smoothstep(0.02,0.65,scene.sun.y));
-    let irradiance = sun_color * scene.sun.w * (1.0 - scene.weather.y * 0.83);
-    let ambient = mix(vec3f(0.19,0.15,0.12),vec3f(0.29,0.45,0.67),hemi);
-    let h = normalize(scene.sun.xyz + eye_direction);
-    let ndh = max(0.0,dot(n,h));
-    let exponent = max(2.0,2.0/(rough*rough)-2.0);
-    let specular = pow(ndh,exponent) * (exponent + 2.0) * 0.10 * ndl;
-    let fresnel = mix(vec3f(0.04),base,metal);
-    let reflection = sky(reflect(-eye_direction,n)) * fresnel * (1.0 - rough) * 0.63;
-    let coat = pow(ndh,96.0) * model.surface.z * ndl * 0.27;
-    let light = base * (ambient + irradiance * ndl * (1.0 - metal * 0.75)) +
-        reflection + irradiance * (specular * fresnel + vec3f(coat));
-    let distance = length(scene.eye.xyz - p.world);
-    let fade = 1.0 - exp(-distance * mix(0.000055,0.00038,scene.weather.y));
-    return vec4f(mix(light,sky(-eye_direction),fade * 0.94),1.0);
-}
 
-struct SkyVertex { @builtin(position) position: vec4f, @location(0) ndc: vec2f }
-@vertex fn sky_vertex(@builtin(vertex_index) id: u32) -> SkyVertex {
-    let p = array<vec2f,3>(vec2f(-1.0,-1.0),vec2f(3.0,-1.0),vec2f(-1.0,3.0))[id];
-    return SkyVertex(vec4f(p,0.0,1.0),p);
-}
-@fragment fn sky_shade(p: SkyVertex) -> @location(0) vec4f {
-    let world = scene.inv_view_proj * vec4f(p.ndc,0.99998,1.0);
-    let ray = normalize(world.xyz / world.w - scene.eye.xyz);
-    let layer = ray.xz / max(ray.y + 0.13,0.14);
-    let clouds = sin(layer.x * 1.4 + scene.weather.x * 0.009) *
-        sin(layer.y * 2.1) + sin(layer.y * 3.9 + layer.x * 3.4) * 0.42 +
-        sin(layer.x * 8.2 - layer.y * 7.4) * 0.21;
-    let coverage = smoothstep(0.5 - scene.weather.y,0.95 - scene.weather.y,clouds)
-        * smoothstep(0.02,0.20,ray.y) * 0.83;
-    return vec4f(mix(sky(ray),mix(vec3f(.87,.91,1.0),vec3f(.43,.48,.53),scene.weather.y),coverage),1.0);
+    var base = texel.rgb * model.tint.rgb * p.color;
+    var rough = clamp(model.surface.x * mix(1.0, packed.g, model.maps.y), 0.045, 1.0);
+    let metal = model.surface.y * mix(1.0, packed.b, model.maps.y);
+    let eye_dir = normalize(scene.eye.xyz - p.world);
+    let dist = length(scene.eye.xyz - p.world);
+
+    // Wet shoreline darkening + low roughness when near water or wet road
+    if (p.world.y < 0.75 && p.world.y > -0.8) {
+        let wet = smoothstep(0.75, 0.05, p.world.y);
+        base *= mix(1.0, 0.50, wet);
+        rough = mix(rough, 0.06, wet);
+    }
+
+    let sun_dir = normalize(scene.sun.xyz);
+    let ndl = max(0.0, dot(n, sun_dir));
+    let shadow = pcss_cascade(p.world, dist, ndl);
+
+    // Moving cloud shadow projection onto terrain & buildings
+    let cloud_uv = (p.world.xz + scene.weather.zw + vec2f(scene.weather.x * 16.0, 0.0)) * 0.00055;
+    let cloud_shadow = mix(1.0, 0.55 + 0.45 * sin(cloud_uv.x) * cos(cloud_uv.y), scene.weather.y * 0.7);
+
+    // GTA 6 Warm Solar 5800K / Sunset 3200K vs Cool Azure Sky-Bounce (#3ba8ff)
+    let sun_color = mix(vec3f(1.0, 0.62, 0.27), vec3f(1.0, 0.96, 0.88), smoothstep(0.03, 0.52, sun_dir.y));
+    let irradiance = sun_color * scene.sun.w * 0.42 * shadow * cloud_shadow * (1.0 - scene.weather.y * 0.75);
+
+    let hemi = max(0.0, n.y * 0.5 + 0.5);
+    let sky_bounce = scene.sky_color.rgb * scene.sky_color.w * 0.26;
+    let ground_bounce = vec3f(0.45, 0.40, 0.32) * max(0.18, sun_dir.y) * 0.38;
+    let ambient = mix(ground_bounce, sky_bounce, hemi);
+
+    let h = normalize(sun_dir + eye_dir);
+    let ndh = max(0.0, dot(n, h));
+    let exponent = max(2.0, 2.0 / (rough * rough) - 2.0);
+    let specular = pow(ndh, exponent) * (exponent + 2.0) * 0.11 * ndl;
+    let fresnel = mix(vec3f(0.04), base, metal);
+
+    // Procedural PMREM Sky/Ocean Clearcoat Reflection on Cars & Planes
+    let env_refl = sample_env(reflect(-eye_dir, n), rough);
+    let reflection = env_refl * fresnel * (1.0 - rough) * 0.78;
+    let coat_fresnel = 0.04 + 0.96 * pow(1.0 - max(0.0, dot(n, eye_dir)), 5.0);
+    let clearcoat = env_refl * coat_fresnel * model.surface.z * 0.85 + pow(ndh, 128.0) * model.surface.z * ndl * shadow * 0.42;
+
+    let emissive = base * model.maps.w * 2.5;
+    let light = base * (ambient + irradiance * ndl * (1.0 - metal * 0.75)) + reflection + irradiance * (specular * fresnel) + clearcoat + emissive;
+
+    let fade = 1.0 - exp(-dist * mix(0.000042, 0.00032, scene.weather.y));
+    let final_hdr = mix(light, sky_analytic(-eye_dir), fade * 0.92);
+
+    let curr_ndc = p.curr_clip.xy / max(p.curr_clip.w, 1e-5);
+    let prev_ndc = p.prev_clip.xy / max(p.prev_clip.w, 1e-5);
+    let vel = (curr_ndc - prev_ndc) * vec2f(0.5, -0.5);
+
+    return GBufferOut(vec4f(final_hdr, 1.0), vel);
 }

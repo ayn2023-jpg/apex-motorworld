@@ -10,6 +10,12 @@
   "bugs": "https://github.com/ayn2023-jpg/apex-motorworld/issues",
   "license": "Apache-2.0",
   "scripts": {
-    "start": "node tools/serve.mjs"
+    "dev": "node tools/serve.mjs",
+    "start": "node tools/serve.mjs",
+    "build": "node tools/verify.mjs",
+    "lint": "node tools/verify.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
   }
 }
