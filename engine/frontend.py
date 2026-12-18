@@ -36,6 +36,7 @@ class Frontend:
         io.config_flags |= ui.ConfigFlags_.nav_enable_keyboard
         self.display = io.fonts.add_font_from_file_ttf(str(ASSETS/"barlow-condensed-800.ttf"),30.)
         self.body = io.fonts.add_font_from_file_ttf(str(ASSETS/"barlow-600.ttf"),19.)
+        io.font_default = self.body
         style = ui.get_style()
         style.window_padding = point(0,0)
         style.frame_padding = point(12,8)

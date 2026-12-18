@@ -347,7 +347,7 @@ class Game:
             distance = max(7.4,length*.95)
             eye = position + (math.sin(angle)*distance,max(2.,height*.84),math.cos(angle)*distance)
             forward = np.array((math.cos(angle),0.,-math.sin(angle)))
-            target = position + (0.,height*.43,0.) + forward * length * .41
+            target = position + (0.,height*.43,0.) - forward * length * .64
             return eye,target,pose
         if plane:
             distance = max(13.,length * .77)
@@ -572,7 +572,9 @@ class Game:
         if self.lobby.room or self.remote_models:
             self.multiplayer_objects(objects,position,offset,vp,dt)
         sun = (math.cos(self.sun_angle)*.8,math.sin(self.sun_angle),math.cos(self.sun_angle)*.6,1.45)
-        self.pipeline.draw(vp,eye-offset,sun,(now-self.start_time,self.weather,offset[0],offset[2]),objects)
+        show_cover = self.menu_open and self.frontend.tab != "Garage"
+        self.pipeline.draw(vp,eye-offset,sun,(now-self.start_time,self.weather,offset[0],offset[2]),
+                           [] if show_cover else objects,show_cover=show_cover)
         self.gui.render()
         self.frames += 1
         if self.smoke and self.ready and self.steps_checked >= 60:

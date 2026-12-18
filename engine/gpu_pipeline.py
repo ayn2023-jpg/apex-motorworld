@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 import wgpu
 
-from engine.paths import ROOT
+from engine.paths import ASSETS, ROOT
 
 LOG = logging.getLogger(__name__)
 SCENE_SIZE = 176
@@ -101,6 +101,7 @@ class Pipeline:
                                           mag_filter="linear", min_filter="linear", mipmap_filter="linear", max_anisotropy=8)
         self.white = self.image(None, True, (255, 255, 255, 255))
         self.flat_normal = self.image(None, False, (128, 128, 255, 255))
+        self.cover = self.image((ASSETS/"hero.jpg").read_bytes(),True)
 
     def shader(self, name):
         source = (ROOT / "shaders" / name).read_text(encoding="utf-8")
@@ -190,16 +191,17 @@ class Pipeline:
             {"binding": 0, "resource": self.hdr.create_view()},
             {"binding": 1, "resource": self.grade_sampler},
             {"binding": 2, "resource": {"buffer":self.grade_settings}},
+            {"binding": 3, "resource": self.cover.create_view()},
         ])
 
-    def draw(self, view_projection, eye, sun, weather, objects):
+    def draw(self, view_projection, eye, sun, weather, objects, show_cover=False):
         width, height = self.canvas.get_physical_size()
         if min(width,height) <= 0:
             return
         limit = self.device.limits["max-texture-dimension-2d"]
         factor = min(self.render_scale,limit/max(width,height))
         self.resize((max(1,round(width*factor)),max(1,round(height*factor))))
-        self.queue.write_buffer(self.grade_settings,0,np.array((self.antialias,0,0,0),dtype=np.float32))
+        self.queue.write_buffer(self.grade_settings,0,np.array((self.antialias,show_cover,width/height,0),dtype=np.float32))
         inverse = np.linalg.inv(view_projection)
         world = np.concatenate((view_projection.T.ravel(), inverse.T.ravel(), (*eye,1), sun, weather))
         self.queue.write_buffer(self.scene, 0, world.astype(np.float32))

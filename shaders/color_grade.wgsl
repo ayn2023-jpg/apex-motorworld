@@ -2,6 +2,7 @@ override gamma_encode: bool = false;
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
 @group(0) @binding(2) var<uniform> controls: vec4f;
+@group(0) @binding(3) var cover: texture_2d<f32>;
 
 struct Screen {
     @builtin(position) position: vec4f,
@@ -20,6 +21,14 @@ fn luma(rgb: vec3f) -> f32 {
 }
 @fragment fn fragment(p: Screen) -> @location(0) vec4f {
     let uv = p.uv;
+    if (controls.y > 0.5) {
+        let ratio = controls.z/1.5;
+        let crop = vec2f(min(1.0,ratio),min(1.0,1.0/ratio));
+        let aim = vec2f(mix(0.66,0.5,crop.x),0.51);
+        let photo = textureSampleLevel(cover,linear_sampler,(uv-0.5)*crop+aim,0.0).rgb;
+        let srgb = select(12.92*photo,1.055*pow(photo,vec3f(1.0/2.4))-0.055,photo>vec3f(0.0031308));
+        return vec4f(select(photo,srgb,gamma_encode),1.0);
+    }
     let center = color(uv);
     var rgb = center;
     if (controls.x > 0.5) {

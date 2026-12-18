@@ -50,6 +50,11 @@ def terrain_material():
     return Material(albedo=(ASSETS/"grass-color.webp").read_bytes(),roughness=.95)
 
 
+@lru_cache(maxsize=1)
+def sidewalk_material():
+    return Material(albedo=(ASSETS/"gt-materials"/"sidewalk-color.jpg").read_bytes(),roughness=.91)
+
+
 @lru_cache(maxsize=4)
 def road_material():
     photos=ASSETS/"gt-materials"
@@ -160,7 +165,7 @@ def make_chunk(projection,key,dem,layers,airports):
         for j in range(res-1):
             a=i*res+j
             terrain.extend([a,a+res,a+1,a+1,a+res,a+res+1])
-    grass_tone=(.38,.51,.32)
+    grass_tone=(.30,.39,.26)
     batch("earth",field[terrain],grass_tone,1)
 
     for poly,_ in feature_polygons("water"):
@@ -244,6 +249,11 @@ def make_chunk(projection,key,dem,layers,airports):
                     edge=axis[[1,0]]*(1,-1)*(width*.5-.24)
                     for side in (-1,1):
                         strip(a+edge*side,b+edge*side,.095,.11,"stripe",(.73,.73,.68),y0=ya,y1=yb)
+                if not bridge and cls in {"primary","secondary","tertiary","minor","residential"}:
+                    axis=(b-a)/np.linalg.norm(b-a)
+                    for side in (-1,1):
+                        verge=axis[[1,0]]*(1,-1)*side*(width*.5+.65)
+                        strip(a+verge,b+verge,1.38,.078,"sidewalk",(.65,.64,.60))
                 if bridge:
                     axis=(b-a)/np.linalg.norm(b-a)
                     rim=axis[[1,0]]*(1,-1)*width*.49
@@ -297,6 +307,7 @@ def make_chunk(projection,key,dem,layers,airports):
     footprints=[]
     for poly,p in feature_polygons("building"):
         ring=list(poly.exterior.coords)
+        outward=1 if poly.exterior.is_ccw else -1
         center=poly.representative_point()
         code=(round(center.x,1),round(center.y,1),round(poly.area))
         if code in seen:
@@ -329,15 +340,17 @@ def make_chunk(projection,key,dem,layers,airports):
                 walls.append((ox+ax,oz+az,ox+bx,oz+bz))
             width=math.hypot(ax-bx,az-bz)
             if width>4.2 and elevation>3.5:
-                nx,nz=(bz-az)/width*.045,-(bx-ax)/width*.045
-                for k in range(min(13,max(1,int((elevation-1)/3.35)))):
-                    cy=top-1.45-k*3.35
-                    if cy<base+1.2:
+                nx,nz=outward*(bz-az)/width*.085,-outward*(bx-ax)/width*.085
+                floors=min(18,max(1,int((elevation-1)/3.35)))
+                for k in range(floors):
+                    cy=base+3.05+k*(max(3.35,(top-base-4.)/floors))
+                    if cy+1.2>top:
                         break
                     for u in np.arange(1.7,width-1.1,3.35):
                         a=(ax+(bx-ax)*(u-.58)/width+nx,az+(bz-az)*(u-.58)/width+nz)
                         b=(ax+(bx-ax)*(u+.58)/width+nx,az+(bz-az)*(u+.58)/width+nz)
-                        quad("glass",(a[0],cy-.58,a[1]),(b[0],cy-.58,b[1]),(b[0],cy+.61,b[1]),(a[0],cy+.61,a[1]),(.065,.13,.18))
+                        quad("glass",(a[0],cy-.72,a[1]),(b[0],cy-.72,b[1]),
+                             (b[0],cy+.80,b[1]),(a[0],cy+.80,a[1]),(.10,.22,.29))
         roofs=[poly]
         if slope:
             from shapely.ops import split
@@ -370,7 +383,8 @@ def make_chunk(projection,key,dem,layers,airports):
     materials={
         "earth":terrain_material(),
         "road":road_material(),"water":Material(roughness=.15,metalness=.32,water=True),
-        "glass":Material(roughness=.27,metalness=.49),"lights":Material(roughness=.2),
+        "glass":Material(roughness=.27,metalness=.46),"lights":Material(roughness=.2),
+        "sidewalk":sidewalk_material(),
     }
     output=[]
     for style,(points,colors) in batches.items():
