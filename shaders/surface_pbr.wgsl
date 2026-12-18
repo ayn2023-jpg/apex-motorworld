@@ -73,6 +73,11 @@ struct Fragment {
         rough = 0.13;
     }
     if (texel.a * model.tint.a < model.surface.w) { discard; }
+    if (model.maps.w > 0.5) {
+        let reach = length(p.world.xz / vec2f(2.4,3.1));
+        let floor_light = smoothstep(0.24,1.25,reach) * exp(-reach*0.04);
+        return vec4f(mix(vec3f(.019,.023,.030),vec3f(.12,.15,.19),floor_light),1.0);
+    }
     let hemi = max(0.0,n.y);
     let ndl = max(0.0,dot(n,scene.sun.xyz));
     let sun_color = mix(vec3f(1.0,0.43,0.14),vec3f(1.0,0.92,0.76),smoothstep(0.02,0.65,scene.sun.y));
@@ -85,7 +90,9 @@ struct Fragment {
     let fresnel = mix(vec3f(0.04),base,metal);
     let reflection = sky(reflect(-eye_direction,n)) * fresnel * (1.0 - rough) * 0.63;
     let coat = pow(ndh,96.0) * model.surface.z * ndl * 0.27;
-    let light = base * (ambient + irradiance * ndl * (1.0 - metal * 0.75)) +
+    let softbox_reflection = pow(max(0.0,dot(reflect(-eye_direction,n),normalize(vec3f(-.3,.7,.42)))),10.0);
+    let studio_fill = select(vec3f(0.0),base*1.5 + vec3f(.19,.23,.33)*softbox_reflection,scene.eye.w>1.5);
+    let light = studio_fill + base * (ambient + irradiance * ndl * (1.0 - metal * 0.75)) +
         reflection + irradiance * (specular * fresnel + vec3f(coat));
     let distance = length(scene.eye.xyz - p.world);
     let fade = 1.0 - exp(-distance * mix(0.000055,0.00038,scene.weather.y));
@@ -100,6 +107,9 @@ struct SkyVertex { @builtin(position) position: vec4f, @location(0) ndc: vec2f }
 @fragment fn sky_shade(p: SkyVertex) -> @location(0) vec4f {
     let world = scene.inv_view_proj * vec4f(p.ndc,0.99998,1.0);
     let ray = normalize(world.xyz / world.w - scene.eye.xyz);
+    if (scene.eye.w>1.5) {
+        return vec4f(mix(vec3f(.09,.12,.17),vec3f(.026,.041,.065),clamp(ray.y*2.4,0.0,1.0)),1.0);
+    }
     let layer = ray.xz / max(ray.y + 0.13,0.14);
     let clouds = sin(layer.x * 1.4 + scene.weather.x * 0.009) *
         sin(layer.y * 2.1) + sin(layer.y * 3.9 + layer.x * 3.4) * 0.42 +

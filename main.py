@@ -765,7 +765,8 @@ class Game:
             if self.showroom_floor is None:
                 points = [(-190,-.06,-190),(-190,-.06,190),(190,-.06,190),(190,-.06,-190)]
                 self.showroom_floor = self.pipeline.upload(part(
-                    points,[0,1,2,0,2,3],Material(color=(.11,.14,.17,1.),roughness=.34,metalness=.22)
+                    points,[0,1,2,0,2,3],Material(color=(.11,.14,.17,1.),roughness=.34,metalness=.22),
+                    name="showroom-floor"
                 ))
             length = self.dimensions[2]
             time = 0. if self.preferences.reduce_motion else now-self.start_time
@@ -781,7 +782,7 @@ class Game:
         self.pipeline.draw(vp,eye if showroom else eye-offset,sun,
                            (0. if menu_backdrop and self.preferences.reduce_motion else now-self.start_time,
                             .06 if showroom else self.weather,offset[0],offset[2]),
-                           [] if menu_backdrop else objects,menu_backdrop=menu_backdrop,quick_preview=self.menu_open)
+                           [] if menu_backdrop else objects,menu_backdrop=menu_backdrop,quick_preview=self.menu_open,showroom=showroom)
         self.gui.render()
         marker = os.environ.pop("GT_UPDATE_READY",None) if self.ready and self.frames>=10 else None
         if marker:

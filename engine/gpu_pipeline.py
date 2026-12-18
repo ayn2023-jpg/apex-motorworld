@@ -192,7 +192,7 @@ class Pipeline:
             {"binding": 2, "resource": {"buffer":self.grade_settings}},
         ])
 
-    def draw(self, view_projection, eye, sun, weather, objects, menu_backdrop=False, quick_preview=False):
+    def draw(self, view_projection, eye, sun, weather, objects, menu_backdrop=False, quick_preview=False, showroom=False):
         width, height = self.canvas.get_physical_size()
         if min(width,height) <= 0:
             return
@@ -203,13 +203,13 @@ class Pipeline:
             self.resize((1,1) if menu_backdrop else (max(1,round(width*factor)),max(1,round(height*factor))))
         self.queue.write_buffer(self.grade_settings,0,np.array((self.antialias,menu_backdrop,width/height,weather[0]),dtype=np.float32))
         inverse = np.linalg.inv(view_projection)
-        world = np.concatenate((view_projection.T.ravel(), inverse.T.ravel(), (*eye,1), sun, weather))
+        world = np.concatenate((view_projection.T.ravel(), inverse.T.ravel(), (*eye,2 if showroom else 1), sun, weather))
         self.queue.write_buffer(self.scene, 0, world.astype(np.float32))
         for drawable, transform, paint in objects:
             mat = drawable.part.material
             data = np.concatenate((transform.T.ravel(), paint if paint is not None and mat.paint else mat.color,
                                    (mat.roughness,mat.metalness,mat.clearcoat,mat.alpha_cutoff),
-                                   (mat.normal is not None,mat.orm is not None,mat.water,0)))
+                                   (mat.normal is not None,mat.orm is not None,mat.water,drawable.part.name=="showroom-floor")))
             self.queue.write_buffer(drawable.uniform, 0, data.astype(np.float32))
         frame = self.context.get_current_texture()
         encoder = self.device.create_command_encoder()
