@@ -18,12 +18,12 @@ N=2**14
 EARTH=40_075_016.6856
 LOCATIONS=(
     ("New York City · Manhattan",40.7545,-73.9859,"KJFK"),
-    ("Minneapolisâ€“St. Paul Â· KMSP",44.8820,-93.2218,"KMSP"),
+    ("Minneapolis–St. Paul · KMSP",44.8820,-93.2218,"KMSP"),
     ("Cottage Grove / Woodbury",44.8277,-92.9461,"KMSP"),
-    ("Miami International Â· KMIA",25.7959,-80.2870,"KMIA"),
+    ("Miami International · KMIA",25.7959,-80.2870,"KMIA"),
     ("Miami Beach",25.7907,-80.1301,"KMIA"),
-    ("Los Angeles Â· KLAX",33.9416,-118.4085,"KLAX"),
-    ("New York Â· KJFK",40.6413,-73.7781,"KJFK"),
+    ("Los Angeles · KLAX",33.9416,-118.4085,"KLAX"),
+    ("New York · KJFK",40.6413,-73.7781,"KJFK"),
 )
 
 
@@ -108,7 +108,7 @@ class DataStreamer:
     def tile_at(self,x,z):
         return self.projection.tile(x,z)
 
-    def update(self,x,z):
+    def update(self,x,z,prefetch=True):
         center=self.tile_at(x,z)
         wanted={(center[0]+i,center[1]+j) for i in range(-self.radius,self.radius+1)
                 for j in range(-self.radius,self.radius+1)}
@@ -120,7 +120,8 @@ class DataStreamer:
         for key,job in tuple(self.jobs.items()):
             if key not in wanted and job.cancel():
                 del self.jobs[key]
-        for key in sorted(wanted,key=lambda key:abs(key[0]-center[0])+abs(key[1]-center[1])):
+        requested=wanted if prefetch else {center}
+        for key in sorted(requested,key=lambda key:abs(key[0]-center[0])+abs(key[1]-center[1])):
             if key not in self.jobs and key not in self.loaded and key not in self.errors:
                 self.jobs[key]=self.executor.submit(self._load,key)
         return removed

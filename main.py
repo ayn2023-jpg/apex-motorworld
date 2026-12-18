@@ -502,7 +502,7 @@ class Game:
         if self.canvas.get_closed():
             return
         position = self.position()
-        for key in self.stream.update(position[0],position[2]):
+        for key in self.stream.update(position[0],position[2],prefetch=self.ready and not self.menu_open):
             if key in self.terrain:
                 _,drawables = self.terrain.pop(key)
                 for drawable in drawables:
