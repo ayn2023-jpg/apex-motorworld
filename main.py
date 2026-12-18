@@ -68,9 +68,14 @@ class Game:
         if not args.smoke_test:
             self.audio.start()
         self.remote_models = {}
+        self.remote_jobs = {}
+        self.remote_uploads = {}
+        self.remote_failures = {}
         self.remote_tags = []
         self.room_code = ""
         self.room_error = ""
+        self.room_selection = 0
+        self.room_started = 0.
         self.kind = args.vehicle
         self.model_index = 0
         self.camera = 0
@@ -89,6 +94,7 @@ class Game:
         self.load_started = perf_counter()
         self.waiting_terrain = False
         self.vehicle = []
+        self.showroom_floor = None
         self.traffic = Traffic()
         self.traffic_models = {}
         self.signal_models = {}
@@ -507,7 +513,14 @@ class Game:
         if self.lobby.room:
             connected = self.lobby.client.is_connected()
             players = self.lobby.players()
-            imgui.text(f"{self.lobby.room} / {len(players)+int(connected)} online" if connected else "Connecting")
+            elapsed = perf_counter()-self.room_started
+            if connected:
+                imgui.text(f"{self.lobby.room} / {len(players)+1} connected")
+                imgui.text_wrapped("Drive or fly in a shared session. Nearby players appear in the world.")
+            else:
+                imgui.text(f"Connecting to {self.lobby.room}   {int(elapsed)}s")
+                if elapsed>=12:
+                    imgui.text_wrapped("Still waiting for the lobby. You can leave, pick another region, or keep playing solo.")
             if imgui.button("Leave lobby"):
                 self.lobby.leave()
             for identity,peer in list(players.items())[:12]:
@@ -515,9 +528,11 @@ class Game:
                     self.load_location(len(LOCATIONS),peer.lat,peer.lon,None)
         else:
             imgui.text_wrapped("Joining shares your in-game position and vehicle ID on a public broker.")
-            for room in SERVERS:
-                if imgui.button(room):
-                    self.join_lobby(room)
+            _, self.room_selection = imgui.combo("Region",self.room_selection,SERVERS)
+            if imgui.button("Join regional lobby"):
+                self.join_lobby(SERVERS[self.room_selection])
+            imgui.separator()
+            imgui.text("Play with friends")
             _,self.room_code = imgui.input_text("Room code",self.room_code)
             if imgui.button("Join code room"):
                 self.join_lobby(f"ROOM-{self.room_code.strip().upper()}")
@@ -527,6 +542,7 @@ class Game:
     def join_lobby(self, room):
         try:
             self.lobby.join(room)
+            self.room_started = perf_counter()
             self.room_error = ""
         except (ValueError,OSError) as error:
             self.room_error = str(error)
@@ -535,22 +551,42 @@ class Game:
         self.remote_tags = []
         players = self.lobby.players()
         valid = set()
+        budget = perf_counter()+.004
         for identity,peer in players.items():
             x,z = self.projection.local(peer.lat,peer.lon)
             target = np.array((x,peer.y,z))
             if np.linalg.norm(target-position)>1100. or len(valid)>=8:
                 continue
-            spec = next(i for i in self.sim.catalog[peer.kind] if i["id"]==peer.model)
+            valid.add(identity)
+            self.keep_remote_model(identity,peer.model)
             saved = self.remote_models.get(identity)
-            if saved is not None and saved[0] != peer.model:
-                for drawable in saved[3]:
-                    self.pipeline.release(drawable)
-                saved = None
             if saved is None:
-                parts,dims = load_model(peer.kind,spec.get("modelId",spec.get("model",spec["id"])),
-                                        spec.get("length",0.))
-                saved = (peer.model,target.copy(),peer.yaw,
-                         [self.pipeline.upload(p) for p in parts if len(p.indexes)],dims[1])
+                if self.remote_failures.get(identity)==peer.model:
+                    continue
+                try:
+                    if identity not in self.remote_jobs and identity not in self.remote_uploads:
+                        spec = next(i for i in self.sim.catalog[peer.kind] if i["id"]==peer.model)
+                        name = spec.get("modelId",spec.get("model",spec["id"]))
+                        self.remote_jobs[identity] = (peer.model,asset_workers.submit(load_model,peer.kind,name,spec.get("length",0.)))
+                    if identity in self.remote_jobs:
+                        _,job = self.remote_jobs[identity]
+                        if not job.done():
+                            continue
+                        del self.remote_jobs[identity]
+                        parts,dims = job.result()
+                        self.remote_uploads[identity] = (peer.model,[p for p in parts if len(p.indexes)],[],dims[1])
+                    _,parts,drawables,height = self.remote_uploads[identity]
+                    while len(drawables)<len(parts) and perf_counter()<budget:
+                        drawables.append(self.pipeline.upload(parts[len(drawables)]))
+                    if len(drawables)!=len(parts):
+                        continue
+                    del self.remote_uploads[identity]
+                    saved = (peer.model,target.copy(),peer.yaw,drawables,height)
+                except Exception:
+                    LOG.warning("Could not prepare a remote vehicle",exc_info=True)
+                    self.keep_remote_model(identity,None)
+                    self.remote_failures[identity] = peer.model
+                    continue
             model,point,yaw,drawables,height = saved
             delta = target-point
             alpha = 1.-math.exp(-dt*14.)
@@ -567,11 +603,24 @@ class Game:
                 width,status_height=self.canvas.get_logical_size()
                 self.remote_tags.append(((label[0]/label[3]+1.)*width*.5-23.,
                                          (1.-label[1]/label[3])*status_height*.5,f"GT-{identity[:5]}"))
-            valid.add(identity)
-        for identity in tuple(self.remote_models):
-            if identity not in valid:
-                for drawable in self.remote_models.pop(identity)[3]:
-                    self.pipeline.release(drawable)
+        all_remote = set(self.remote_models) | set(self.remote_jobs) | set(self.remote_uploads) | set(self.remote_failures)
+        for identity in all_remote-valid:
+            self.keep_remote_model(identity,None)
+
+    def keep_remote_model(self, identity, expected):
+        saved = self.remote_models.get(identity)
+        if saved and saved[0]!=expected:
+            for drawable in self.remote_models.pop(identity)[3]:
+                self.pipeline.release(drawable)
+        job = self.remote_jobs.get(identity)
+        if job and job[0]!=expected:
+            self.remote_jobs.pop(identity)[1].cancel()
+        pending = self.remote_uploads.get(identity)
+        if pending and pending[0]!=expected:
+            for drawable in self.remote_uploads.pop(identity)[2]:
+                self.pipeline.release(drawable)
+        if self.remote_failures.get(identity)!=expected:
+            self.remote_failures.pop(identity,None)
 
     def traffic_objects(self, objects, position, offset, dt, moment):
         lanes = [lane for chunk in self.stream.loaded.values() for lane in chunk.lanes]
@@ -705,12 +754,34 @@ class Game:
                     transform = (translation(p.pivot) @ rotation(steer,self.wheel_phase)
                                  @ translation(-p.pivot) @ transform)
                 objects.append((d,root @ transform,paint))
-        if self.lobby.room or self.remote_models:
+        if not self.menu_open and (self.lobby.room or self.remote_models or self.remote_jobs or self.remote_uploads):
             self.multiplayer_objects(objects,position,offset,vp,dt)
+        elif self.menu_open:
+            self.remote_tags.clear()
         sun = (math.cos(self.sun_angle)*.8,math.sin(self.sun_angle),math.cos(self.sun_angle)*.6,1.45)
-        show_cover = self.menu_open and self.frontend.tab != "Garage"
-        self.pipeline.draw(vp,eye-offset,sun,(0. if show_cover and self.preferences.reduce_motion else now-self.start_time,self.weather,offset[0],offset[2]),
-                           [] if show_cover else objects,show_cover=show_cover)
+        showroom = self.menu_open and self.frontend.tab == "Garage" and self.ready
+        menu_backdrop = self.menu_open and not showroom
+        if showroom:
+            if self.showroom_floor is None:
+                points = [(-190,-.06,-190),(-190,-.06,190),(190,-.06,190),(190,-.06,-190)]
+                self.showroom_floor = self.pipeline.upload(part(
+                    points,[0,1,2,0,2,3],Material(color=(.11,.14,.17,1.),roughness=.34,metalness=.22)
+                ))
+            length = self.dimensions[2]
+            time = 0. if self.preferences.reduce_motion else now-self.start_time
+            angle = -.58+math.sin(time*.22)*.25
+            stage = rotation(angle)
+            eye = np.array((0.,max(1.65,length*.20),max(7.,length*1.12)))
+            target = np.array((-.30*length,self.dimensions[1]*.43,0.))
+            vp = perspective(57.,width/height) @ look_at(eye,target)
+            paint = (*self.paint,1.) if self.apply_paint else None
+            objects = [(self.showroom_floor,translation((0.,0.,0.)),None)]
+            objects.extend((vehicle,stage@vehicle.part.transform,paint) for vehicle in self.vehicle)
+            sun = (.38,.78,.50,2.0)
+        self.pipeline.draw(vp,eye if showroom else eye-offset,sun,
+                           (0. if menu_backdrop and self.preferences.reduce_motion else now-self.start_time,
+                            .06 if showroom else self.weather,offset[0],offset[2]),
+                           [] if menu_backdrop else objects,menu_backdrop=menu_backdrop,quick_preview=self.menu_open)
         self.gui.render()
         marker = os.environ.pop("GT_UPDATE_READY",None) if self.ready and self.frames>=10 else None
         if marker:

@@ -1,6 +1,6 @@
 # Grand Touring 1:1
 
-[Download Grand Touring 1:1 for Windows x64](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.exe) · [Release notes and SHA-256](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest)
+[Download Windows installer](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) · [Release notes and SHA-256](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest)
 
 Grand Touring 1:1 is a native Windows driving and flight game. **GT 1:1 World** combines mapped terrain, highways, city streets, and real airport starts. **Japan** includes the original seven driving regions as native, offline maps. The standalone executable includes 17 cars and 10 aircraft profiles.
 

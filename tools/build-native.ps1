@@ -1,7 +1,8 @@
 param(
     [string]$Python = "python",
     [switch]$SkipInstall,
-    [string]$ReleaseVersion = ""
+    [string]$ReleaseVersion = "",
+    [switch]$TestInstaller
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
@@ -21,7 +22,7 @@ try {
         "shaders/surface_pbr.wgsl;shaders",
         "shaders/color_grade.wgsl;shaders",
         "tools/japan-regions.json;tools",
-        "dist/assets/hero.jpg;dist/assets",
+
         "dist/assets/barlow-600.ttf;dist/assets",
         "dist/assets/barlow-condensed-800.ttf;dist/assets",
         "dist/assets/BARLOW-LICENSE.txt;dist/assets",
@@ -43,8 +44,8 @@ try {
         $assets += "dist/$module.js;dist"
     }
     $flags = @(
-        "--noconfirm", "--onefile", "--windowed", "--name", "Grand.Touring", "--icon", (Resolve-Path "site/grand-touring.ico").Path,
-        "--distpath", "dist", "--workpath", "build/native", "--specpath", "build/native",
+        "--noconfirm", "--onedir", "--windowed", "--name", "Grand.Touring", "--icon", (Resolve-Path "site/grand-touring.ico").Path,
+        "--distpath", "build/installed", "--workpath", "build/native", "--specpath", "build/native",
         "--collect-all", "py_mini_racer", "--collect-data", "wgpu",
         "--collect-binaries", "wgpu", "--collect-binaries", "glfw",
         "--collect-binaries", "imgui_bundle", "--collect-data", "imgui_bundle"
@@ -56,8 +57,26 @@ try {
     }
     & $Python -m PyInstaller @flags main.py
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
-    $package = Get-FileHash "dist/Grand.Touring.exe" -Algorithm SHA256
-    "$($package.Hash.ToLowerInvariant())  Grand.Touring.exe" | Set-Content -Encoding ascii "dist/Grand.Touring.exe.sha256"
+    $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+    if (!$compiler) {
+        $candidates = @(
+            "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe",
+            "$env:ProgramFiles/Inno Setup 6/ISCC.exe",
+            "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe"
+        )
+        $compiler = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    }
+    if (!$compiler) { throw "Inno Setup 6 is required to build the Windows installer." }
+    $app = (Resolve-Path "build/installed/Grand.Touring").Path
+    & $compiler "/DAppVersion=$version" "/DBuildRoot=$app" "installer/grand-touring.iss"
+    if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed." }
+    $package = Get-FileHash "dist/Grand.Touring.Setup.exe" -Algorithm SHA256
+    "$($package.Hash.ToLowerInvariant())  Grand.Touring.Setup.exe" | Set-Content -Encoding ascii "dist/Grand.Touring.Setup.exe.sha256"
+    if ($TestInstaller) {
+        $testOutput = (Resolve-Path build).Path
+        & $compiler "/DAppVersion=$version" "/DBuildRoot=$app" "/DTestBuild=1" "/O$testOutput" "/FGrand.Touring.Setup.Test" "installer/grand-touring.iss"
+        if ($LASTEXITCODE -ne 0) { throw "Verification installer build failed." }
+    }
 } finally {
     Pop-Location
 }

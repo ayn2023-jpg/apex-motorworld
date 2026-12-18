@@ -1,4 +1,4 @@
-name: Publish GT 101
+name: Publish Grand Touring 1:1
 on:
   push:
     branches: [main]
@@ -18,9 +18,8 @@ jobs:
       artifact: ${{ steps.artifact.outputs.name }}
     steps:
       - uses: actions/checkout@v6
-      - name: Stage GT 101 cover and type
+      - name: Stage Grand Touring type
         run: |
-          cp dist/assets/hero.jpg site/cover.jpg
           cp dist/assets/barlow-600.ttf dist/assets/barlow-condensed-800.ttf dist/assets/BARLOW-LICENSE.txt site/
       - uses: actions/configure-pages@v5
       - id: artifact

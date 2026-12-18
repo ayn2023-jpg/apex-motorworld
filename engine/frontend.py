@@ -162,7 +162,10 @@ class Frontend:
         if g.recovery_message:
             self.text(draw,pad,h-166,g.recovery_message,16,LIME)
         if not g.ready or g.waiting_terrain:
-            self.loading(draw,pad,bottom,min(430,w-pad*2))
+            if w>=870 and h>=560 and not g.waiting_terrain:
+                self.departure_panel(draw,w-pad-350,h*.33,350)
+            else:
+                self.loading(draw,pad,bottom,min(430,w-pad*2))
             failed = g.terrain_error or (g.waiting_terrain and bool(g.stream.errors))
             if failed and self.button("Try again",pad,bottom-52,112,44):
                 g.retry_loading()
@@ -172,10 +175,18 @@ class Frontend:
             g.menu_open = False
             g.session_started = True
             g.camera_eye = g.camera_target = None
-        if w > 630:
-            g_label = g.sim.catalog[g.kind][g.model_index]["name"]
-            self.text(draw,w-pad-280,h-65,g_label[:34],22,TEXT,True)
-            self.text(draw,w-pad-280,h-37,"CURRENT VEHICLE",14,MUTED)
+        if w>=870 and h>=560 and g.ready and not g.waiting_terrain:
+            x=w-pad-350
+            top=h*.33
+            draw.add_rect_filled(point(x,top),point(x+350,top+167),rgba((.039,.077,.107,.96)),10.)
+            draw.add_rect(point(x,top),point(x+350,top+167),rgba((.23,.38,.44,.9)),10.)
+            title = "FLIGHT SESSION" if g.kind=="plane" else "FREE DRIVE"
+            self.text(draw,x+24,top+15,title,28,TEXT,True)
+            self.text(draw,x+25,top+57,g.location_name,19,TEXT)
+            label=g.sim.catalog[g.kind][g.model_index]["name"]
+            self.text(draw,x+25,top+85,label[:38],17,MUTED)
+            if self.button("Open Garage",x+24,top+116,132,33):
+                self.tab = "Garage"
 
     def detail_page(self,draw,w,h,pad):
         g = self.game
@@ -212,6 +223,30 @@ class Frontend:
             ([(26,13),(52,13),(44,20),(36,20),(21,34),(11,34),(26,20),(18,20)],TEXT),
         ]:
             draw.add_concave_poly_filled([point(x+a*size/52,y+b*size/34) for a,b in coords],rgba(color))
+
+    def departure_panel(self, draw, x, y, width):
+        g = self.game
+        tone = rgba((.039,.077,.107,.98))
+        draw.add_rect_filled(point(x,y),point(x+width,y+260),tone,10.)
+        draw.add_rect(point(x,y),point(x+width,y+260),rgba((.23,.38,.44,.9)),10.)
+        self.text(draw,x+24,y+15,"PREPARING SESSION",27,TEXT,True)
+        self.text(draw,x+25,y+52,g.location_name,17,MUTED)
+        scene_ready = g.stream is not None
+        terrain_ready = scene_ready and g.spawn_tile in g.terrain
+        graphics_ready = terrain_ready and g.spawn_tile not in g.terrain_uploads
+        milestones = ((scene_ready,"Open world data"),(terrain_ready,"Build terrain"),
+                      (graphics_ready,"Prepare graphics"),(g.ready,"Load vehicle"))
+        active = next((idx for idx,(done,_) in enumerate(milestones) if not done),None)
+        for i,(done,label) in enumerate(milestones):
+            cy = y+94+i*29
+            color = LIME if done or i==active else MUTED
+            if i==active and not g.preferences.reduce_motion and not g.terrain_error:
+                alpha = .62+.38*sin(perf_counter()*4.)
+                color = (*color[:3],alpha)
+            draw.add_circle_filled(point(x+29,cy+8),4.,rgba(color))
+            self.text(draw,x+46,cy,label,17,color)
+        status = "Load failed. Choose Try again." if g.terrain_error else f"{int(perf_counter()-g.load_started)}s elapsed"
+        self.text(draw,x+25,y+224,status,16,LIME if g.terrain_error else MUTED)
 
     def loading(self, draw, x, y, width):
         g = self.game
@@ -252,7 +287,7 @@ class Frontend:
         if not updater.enabled:
             return
         if updater.staged:
-            if ui.button("Restart and apply") and updater.restart():
+            if ui.button("Install update and restart") and updater.restart():
                 g.canvas.close()
         elif updater.pending and updater.operation == "download":
             received = updater.received

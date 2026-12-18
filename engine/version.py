@@ -7,7 +7,7 @@ from engine.paths import ROOT
 PRODUCT = "Grand Touring 1:1"
 SHORT_NAME = "GT 1:1"
 TAG_PREFIX = "grand-touring-v"
-ASSET = "Grand.Touring.exe"
+ASSET = "Grand.Touring.Setup.exe"
 
 
 def version_tuple(value):

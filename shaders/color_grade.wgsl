@@ -2,7 +2,6 @@ override gamma_encode: bool = false;
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
 @group(0) @binding(2) var<uniform> controls: vec4f;
-@group(0) @binding(3) var cover: texture_2d<f32>;
 
 struct Screen {
     @builtin(position) position: vec4f,
@@ -22,12 +21,15 @@ fn luma(rgb: vec3f) -> f32 {
 @fragment fn fragment(p: Screen) -> @location(0) vec4f {
     let uv = p.uv;
     if (controls.y > 0.5) {
-        let ratio = controls.z/1.5;
-        let crop = vec2f(min(1.0,ratio),min(1.0,1.0/ratio)) * 0.956;
-        let aim = vec2f(mix(0.66,0.5,crop.x),0.51) + vec2f(sin(controls.w*0.16)*0.012,cos(controls.w*0.13)*0.006);
-        let photo = textureSampleLevel(cover,linear_sampler,(uv-0.5)*crop+aim,0.0).rgb;
-        let srgb = select(12.92*photo,1.055*pow(photo,vec3f(1.0/2.4))-0.055,photo>vec3f(0.0031308));
-        return vec4f(select(photo,srgb,gamma_encode),1.0);
+        let pos = (uv-vec2f(.71,.47))*vec2f(controls.z,1.0);
+        let field = length(pos*vec2f(.80,1.23)) + .018*sin(pos.y*19.0+pos.x*9.0) +
+            .011*sin(pos.x*25.0-pos.y*15.0);
+        let contour = 1.0-smoothstep(.012,.034,abs(fract(field*24.0-controls.w*.045)-.5));
+        let line = contour*exp(-dot(pos,pos)*2.5)*smoothstep(.18,.55,uv.x);
+        let light = exp(-dot(pos,pos)*4.0);
+        let scene = vec3f(.029,.052,.080)+light*vec3f(.025,.070,.098)+line*vec3f(.092,.144,.157);
+        let linear = pow(scene,vec3f(2.2));
+        return vec4f(select(linear,scene,gamma_encode),1.0);
     }
     let center = color(uv);
     var rgb = center;

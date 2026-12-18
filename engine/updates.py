@@ -1,4 +1,4 @@
-"""Check public releases and replace the portable Windows executable on restart."""
+"""Check public releases and stage the verified Windows installer."""
 
 import base64
 from threading import Event
@@ -95,7 +95,7 @@ class Updates:
                 self.status = f"Version {result.version} is ready to download." if result else "You’re up to date."
             else:
                 self.staged = result
-                self.status = "Update verified. Restart to apply."
+                self.status = "Update verified. Close the game and install when ready."
         except InterruptedError:
             self.status = "Download canceled. You can try again."
         except (OSError, ValueError, requests.RequestException):
@@ -113,7 +113,7 @@ class Updates:
             self.pending = service_workers.submit(self.fetch, self.release)
 
     def fetch(self, release):
-        stage = self.installed.with_name(f".gt-update-{uuid4().hex}.download")
+        stage = STATE / f"gt-setup-{uuid4().hex}.exe"
         digest = hashlib.sha256()
         try:
             with stage.open("xb") as output, requests.get(release.url, stream=True, timeout=(10,12)) as source:
@@ -141,7 +141,7 @@ class Updates:
         if self.staged is None or self.release is None:
             return False
         settings = dict(pid=os.getpid(), current=str(self.installed), staged=str(self.staged),
-                        sha=self.release.digest, state=str(STATE))
+                        sha=self.release.digest, state=str(STATE), version=self.release.version)
         encoded = base64.b64encode(json.dumps(settings).encode()).decode()
         source = (ROOT/"engine"/"restart-update.ps1").read_text(encoding="utf-8-sig")
         command = base64.b64encode(source.replace("__UPDATE_DATA__", encoded).encode("utf-16-le")).decode()
