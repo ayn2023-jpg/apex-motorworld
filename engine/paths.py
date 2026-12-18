@@ -6,5 +6,5 @@ from pathlib import Path
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 ASSETS = ROOT / "dist" / "assets"
-STATE = Path(os.getenv("LOCALAPPDATA", Path.home())) / "GT 101"
+STATE = Path(os.getenv("LOCALAPPDATA", Path.home())) / "GT 1-1"
 CITY_CACHE = STATE / "city_cache"
