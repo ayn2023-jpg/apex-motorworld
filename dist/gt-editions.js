@@ -27,7 +27,8 @@ export function setupGT({get,launch,session,onGraphics}){
   }
   async function api(path,options={},auth){
     if(!endpoint)throw Error('Connect a GT1:1 server first.');
-    const response=await fetch(new URL(path,endpoint),{...options,credentials:'omit',
+    const target=new URL(path,endpoint);
+    const response=await fetch(target,{...options,credentials:target.origin===location.origin?'same-origin':'omit',
       signal:AbortSignal.timeout(9500),headers:{
         ...(options.body?{'Content-Type':'application/json'}:{}),...(auth?{'X-GT-Device':device}:{}),
         ...options.headers}});

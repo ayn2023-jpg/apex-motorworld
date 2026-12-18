@@ -1,5 +1,5 @@
 {
-  "name": "Grand Touring 1:1",
-  "description": "Grand Touring 1:1 native driving and flight simulator",
+  "name": "GT 1:1",
+  "description": "GT 1:1 standalone native Windows driving and flight simulator built with Python, wgpu, glfw, and imgui-bundle",
   "requestFramePermissions": []
 }

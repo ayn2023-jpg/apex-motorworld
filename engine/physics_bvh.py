@@ -1,95 +1,220 @@
-"""Vectorized triangle queries for drivable roads, bridge decks, runways, and ground terrain."""
+"""Zero-C++-dependency vectorized NumPy BVH triangle-mesh & wall collision solver (120 Hz)."""
 
-from dataclasses import dataclass
+from __future__ import annotations
 
+from dataclasses import dataclass, field
+import math
 import numpy as np
 
 
 @dataclass
-class Cell:
-    lo: np.ndarray
-    hi: np.ndarray
-    ids: np.ndarray | None
-    children: tuple = ()
+class BVHNode:
+    min_x: float
+    min_z: float
+    max_x: float
+    max_z: float
+    left: BVHNode | None = None
+    right: BVHNode | None = None
+    tri_indices: np.ndarray | None = None
 
 
-class SurfaceBVH:
-    def __init__(self, triangles, kinds):
-        self.triangles = np.asarray(triangles, dtype=np.float64).reshape(-1, 3, 3)
-        self.kinds = np.asarray(kinds, dtype=np.int16)
-        if len(self.triangles):
-            self.lo = self.triangles[:, :, [0, 2]].min(1)
-            self.hi = self.triangles[:, :, [0, 2]].max(1)
-            self.center = (self.lo + self.hi) * .5
-            self.packed = np.column_stack((self.triangles.reshape(-1, 9), self.kinds))
-            self.root = self._build(np.arange(len(self.triangles)))
+@dataclass
+class CollisionWorld:
+    """Fast XZ-accelerated BVH over drivable surfaces + tight exterior wall segments.
+
+    Airspace, water, trees, grass, signs, and remote players have zero colliders.
+    """
+
+    tri_verts: np.ndarray = field(default_factory=lambda: np.zeros((0, 9), dtype=np.float32))
+    tri_types: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.int32))
+    tri_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 4), dtype=np.float32))  # minx, minz, maxx, maxz
+    walls: np.ndarray = field(default_factory=lambda: np.zeros((0, 5), dtype=np.float32))  # ax, az, bx, bz, top_y
+    fallback_y: float = 0.0
+    _root: BVHNode | None = None
+    _grid_cell: float = 64.0
+    _grid_tris: dict[tuple[int, int], np.ndarray] = field(default_factory=dict)
+    _grid_walls: dict[tuple[int, int], np.ndarray] = field(default_factory=dict)
+
+    def rebuild(
+        self,
+        triangles: list[tuple[float, ...]] | np.ndarray,
+        walls: list[tuple[float, ...]] | np.ndarray,
+        fallback_y: float = 0.0,
+    ) -> None:
+        self.fallback_y = float(fallback_y)
+        if len(triangles):
+            arr = np.asarray(triangles, dtype=np.float32)
+            self.tri_verts = np.ascontiguousarray(arr[:, :9])
+            self.tri_types = np.ascontiguousarray(arr[:, 9].astype(np.int32)) if arr.shape[1] > 9 else np.ones(len(arr), dtype=np.int32)
+            xs = self.tri_verts[:, [0, 3, 6]]
+            zs = self.tri_verts[:, [2, 5, 8]]
+            self.tri_bounds = np.column_stack([xs.min(axis=1), zs.min(axis=1), xs.max(axis=1), zs.max(axis=1)])
+            self._root = self._build_bvh(np.arange(len(self.tri_verts), dtype=np.int32))
+            self._build_grid_tris()
         else:
-            self.lo = np.zeros((0, 2), dtype=np.float64)
-            self.hi = np.zeros((0, 2), dtype=np.float64)
-            self.center = np.zeros((0, 2), dtype=np.float64)
-            self.packed = np.zeros((0, 10), dtype=np.float64)
-            self.root = None
-        self._cache_key = None
-        self._cache_val = []
+            self.tri_verts = np.zeros((0, 9), dtype=np.float32)
+            self.tri_types = np.zeros((0,), dtype=np.int32)
+            self.tri_bounds = np.zeros((0, 4), dtype=np.float32)
+            self._root = None
+            self._grid_tris.clear()
 
-    def _build(self, ids):
-        low, high = self.lo[ids].min(0), self.hi[ids].max(0)
-        if len(ids) <= 16:
-            return Cell(low, high, ids)
-        axis = int(np.argmax(high - low))
-        n = len(ids) // 2
-        order = ids[np.argpartition(self.center[ids, axis], n)]
-        return Cell(low, high, None, (self._build(order[:n]), self._build(order[n:])))
+        if len(walls):
+            warr = np.asarray(walls, dtype=np.float32)
+            if warr.shape[1] == 4:
+                tops = np.full((len(warr), 1), 35.0, dtype=np.float32)
+                warr = np.hstack([warr, tops])
+            self.walls = np.ascontiguousarray(warr[:, :5])
+            self._build_grid_walls()
+        else:
+            self.walls = np.zeros((0, 5), dtype=np.float32)
+            self._grid_walls.clear()
 
-    def candidates(self, x, z, radius=0.0):
-        stack = [self.root] if self.root else []
-        hits = []
-        xr0, xr1 = x - radius, x + radius
-        zr0, zr1 = z - radius, z + radius
+    def _build_bvh(self, indices: np.ndarray, depth: int = 0) -> BVHNode:
+        b = self.tri_bounds[indices]
+        min_x, min_z = float(b[:, 0].min()), float(b[:, 1].min())
+        max_x, max_z = float(b[:, 2].max()), float(b[:, 3].max())
+        if len(indices) <= 32 or depth >= 18:
+            return BVHNode(min_x, min_z, max_x, max_z, tri_indices=indices)
+        cx = 0.5 * (b[:, 0] + b[:, 2])
+        cz = 0.5 * (b[:, 1] + b[:, 3])
+        axis_x = (max_x - min_x) >= (max_z - min_z)
+        coords = cx if axis_x else cz
+        med = float(np.median(coords))
+        left_mask = coords <= med
+        if left_mask.all() or (~left_mask).all():
+            mid = len(indices) // 2
+            left_idx, right_idx = indices[:mid], indices[mid:]
+        else:
+            left_idx, right_idx = indices[left_mask], indices[~left_mask]
+        return BVHNode(
+            min_x, min_z, max_x, max_z,
+            left=self._build_bvh(left_idx, depth + 1),
+            right=self._build_bvh(right_idx, depth + 1),
+        )
+
+    def _build_grid_tris(self) -> None:
+        self._grid_tris.clear()
+        buckets: dict[tuple[int, int], list[int]] = {}
+        cs = self._grid_cell
+        for i, (x0, z0, x1, z1) in enumerate(self.tri_bounds):
+            gx0, gx1 = int(math.floor(x0 / cs)), int(math.floor(x1 / cs))
+            gz0, gz1 = int(math.floor(z0 / cs)), int(math.floor(z1 / cs))
+            for gx in range(gx0, gx1 + 1):
+                for gz in range(gz0, gz1 + 1):
+                    buckets.setdefault((gx, gz), []).append(i)
+        for k, idxs in buckets.items():
+            self._grid_tris[k] = np.asarray(idxs, dtype=np.int32)
+
+    def _build_grid_walls(self) -> None:
+        self._grid_walls.clear()
+        buckets: dict[tuple[int, int], list[int]] = {}
+        cs = self._grid_cell
+        for i, (ax, az, bx, bz, _) in enumerate(self.walls):
+            x0, x1 = min(ax, bx), max(ax, bx)
+            z0, z1 = min(az, bz), max(az, bz)
+            for gx in range(int(math.floor(x0 / cs)), int(math.floor(x1 / cs)) + 1):
+                for gz in range(int(math.floor(z0 / cs)), int(math.floor(z1 / cs)) + 1):
+                    buckets.setdefault((gx, gz), []).append(i)
+        for k, idxs in buckets.items():
+            self._grid_walls[k] = np.asarray(idxs, dtype=np.int32)
+
+    def _query_bvh_point(self, x: float, z: float) -> np.ndarray:
+        if self._root is None:
+            return np.zeros((0,), dtype=np.int32)
+        out: list[np.ndarray] = []
+        stack = [self._root]
         while stack:
             node = stack.pop()
-            if node.lo[0] > xr1 or node.hi[0] < xr0 or node.lo[1] > zr1 or node.hi[1] < zr0:
+            if x < node.min_x - 0.05 or x > node.max_x + 0.05 or z < node.min_z - 0.05 or z > node.max_z + 0.05:
                 continue
-            if node.ids is None:
-                stack.extend(node.children)
+            if node.tri_indices is not None:
+                out.append(node.tri_indices)
             else:
-                hits.append(node.ids)
-        if not hits:
-            return np.zeros((0,), dtype=np.int32)
-        ids = np.concatenate(hits).astype(np.int32, copy=False)
-        a, b = self.lo[ids], self.hi[ids]
-        return ids[(a[:, 0] <= xr1) & (a[:, 1] <= zr1) & (b[:, 0] >= xr0) & (b[:, 1] >= zr0)]
+                if node.left is not None:
+                    stack.append(node.left)
+                if node.right is not None:
+                    stack.append(node.right)
+        return np.concatenate(out) if out else np.zeros((0,), dtype=np.int32)
 
-    def patch(self, x, z, radius=18.0):
-        # Quantize cache query to 2m grid so 120 Hz substeps reuse cached triangle lists
-        key = (round(x * 0.5), round(z * 0.5), round(radius))
-        if key == self._cache_key:
-            return self._cache_val
-        ids = self.candidates(key[0]*2, key[1]*2, key[2]+1.5)
-        res = self.packed[ids].tolist() if len(ids) else []
-        self._cache_key = key
-        self._cache_val = res
-        return res
+    def raycast_surface(self, x: float, z: float, previous_y: float | None = None) -> tuple[float, int, float, float]:
+        """Vectorized barycentric ground/bridge/runway query returning (y, type, slopeX, slopeZ)."""
+        cand = self._query_bvh_point(x, z)
+        if len(cand) == 0:
+            return self.fallback_y, 1, 0.0, 0.0
 
-    def raycast(self, x, z, altitude=None):
-        ids = self.candidates(x, z)
-        if not len(ids):
-            return None
-        a, b, c = np.moveaxis(self.triangles[ids], 1, 0)
-        u, v = b - a, c - a
-        determinant = u[:, 0] * v[:, 2] - u[:, 2] * v[:, 0]
-        denom = np.where(np.abs(determinant) > 1e-10, determinant, 1.0)
-        s = ((x - a[:, 0]) * v[:, 2] - (z - a[:, 2]) * v[:, 0]) / denom
-        t = (u[:, 0] * (z - a[:, 2]) - u[:, 2] * (x - a[:, 0])) / denom
-        y = a[:, 1] + s * u[:, 1] + t * v[:, 1]
-        valid = (np.abs(determinant) > 1e-10) & (s >= -1e-6) & (t >= -1e-6) & (s + t <= 1.000001)
-        if altitude is not None:
-            valid &= y <= altitude + 1.8
+        t = self.tri_verts[cand]
+        ax, ay, az = t[:, 0], t[:, 1], t[:, 2]
+        bx, by, bz = t[:, 3], t[:, 4], t[:, 5]
+        cx, cy, cz = t[:, 6], t[:, 7], t[:, 8]
+
+        ux, uz = bx - ax, bz - az
+        vx, vz = cx - ax, cz - az
+        denom = ux * vz - uz * vx
+        valid = np.abs(denom) > 1e-8
         if not valid.any():
-            return None
-        pick = int(np.argmax(np.where(valid, y, -np.inf)))
-        n = np.cross(u[pick], v[pick])
-        if n[1] < 0:
-            n = -n
-        n = n / max(1e-9, float(np.linalg.norm(n)))
-        return float(y[pick]), n, int(self.kinds[ids[pick]])
+            return self.fallback_y, 1, 0.0, 0.0
+
+        safe_d = np.where(valid, denom, 1.0)
+        a = ((x - ax) * vz - (z - az) * vx) / safe_d
+        b = (ux * (z - az) - uz * (x - ax)) / safe_d
+        hit = valid & (a >= -1e-4) & (b >= -1e-4) & (a + b <= 1.0001)
+        if not hit.any():
+            return self.fallback_y, 1, 0.0, 0.0
+
+        uy = by - ay
+        vy = cy - ay
+        ys = ay + a * uy + b * vy
+        if previous_y is not None:
+            hit &= ys <= previous_y + 1.85
+            if not hit.any():
+                return self.fallback_y, 1, 0.0, 0.0
+
+        ys_filtered = np.where(hit, ys, -1e9)
+        best_local = int(np.argmax(ys_filtered))
+        best_y = float(ys[best_local])
+        d_val = float(safe_d[best_local])
+        sx = float((uy[best_local] * vz[best_local] - uz[best_local] * vy[best_local]) / d_val)
+        sz = float((ux[best_local] * vy[best_local] - uy[best_local] * vx[best_local]) / d_val)
+        surf_type = int(self.tri_types[cand[best_local]])
+        return best_y, surf_type, sx, sz
+
+    def query_nearby_for_js(self, x: float, z: float, radius: float = 45.0) -> tuple[list[list[float]], list[list[float]]]:
+        """Return compact nearby surface triangles and wall segments for native-course.js at 120 Hz."""
+        cs = self._grid_cell
+        gx0 = int(math.floor((x - radius) / cs))
+        gx1 = int(math.floor((x + radius) / cs))
+        gz0 = int(math.floor((z - radius) / cs))
+        gz1 = int(math.floor((z + radius) / cs))
+
+        tri_chunks = [self._grid_tris[(gx, gz)] for gx in range(gx0, gx1 + 1) for gz in range(gz0, gz1 + 1) if (gx, gz) in self._grid_tris]
+        if tri_chunks:
+            t_idx = np.unique(np.concatenate(tri_chunks))
+            tb = self.tri_bounds[t_idx]
+            keep = (tb[:, 2] >= x - radius) & (tb[:, 0] <= x + radius) & (tb[:, 3] >= z - radius) & (tb[:, 1] <= z + radius)
+            t_idx = t_idx[keep][:96]
+            tri_rows = np.column_stack([self.tri_verts[t_idx], self.tri_types[t_idx].astype(np.float32)]).tolist()
+        else:
+            tri_rows = []
+
+        wall_chunks = [self._grid_walls[(gx, gz)] for gx in range(gx0, gx1 + 1) for gz in range(gz0, gz1 + 1) if (gx, gz) in self._grid_walls]
+        if wall_chunks:
+            w_idx = np.unique(np.concatenate(wall_chunks))[:64]
+            wall_rows = self.walls[w_idx, :4].tolist()
+        else:
+            wall_rows = []
+
+        return tri_rows, wall_rows
+
+    def shift_all(self, dx: float, dz: float) -> None:
+        """Shift all collision geometry on a Floating Origin rebase."""
+        if len(self.tri_verts):
+            self.tri_verts[:, [0, 3, 6]] += dx
+            self.tri_verts[:, [2, 5, 8]] += dz
+            self.tri_bounds[:, [0, 2]] += dx
+            self.tri_bounds[:, [1, 3]] += dz
+            self._root = self._build_bvh(np.arange(len(self.tri_verts), dtype=np.int32))
+            self._build_grid_tris()
+        if len(self.walls):
+            self.walls[:, [0, 2]] += dx
+            self.walls[:, [1, 3]] += dz
+            self._build_grid_walls()

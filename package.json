@@ -1,14 +1,18 @@
 {
-  "name": "grand-touring",
-  "version": "1.1.0",
+  "name": "gt-1-1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Grand Touring 1:1 native driving and flight simulator",
+  "description": "GT 1:1 standalone native Windows driving and flight simulator",
   "author": "Narayan Yadav",
   "homepage": "https://ayn2023-jpg.github.io/apex-motorworld/",
   "bugs": "https://github.com/ayn2023-jpg/apex-motorworld/issues",
   "license": "Apache-2.0",
   "scripts": {
-    "start": "python main.py"
+    "dev": "node tools/serve.mjs",
+    "start": "node tools/serve.mjs",
+    "build": "node tools/verify.mjs",
+    "lint": "node tools/verify.mjs",
+    "verify": "node tools/verify.mjs"
   }
 }

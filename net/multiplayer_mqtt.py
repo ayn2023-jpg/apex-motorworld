@@ -1,124 +1,170 @@
-"""Opt-in game telemetry over MQTT TLS WebSockets."""
+"""Zero-setup paho-mqtt TLS WebSocket multiplayer client (wss://broker.emqx.io:8084/mqtt)."""
 
-from dataclasses import dataclass
+from __future__ import annotations
+
 import json
-import math
 import re
-from threading import Lock
-from time import monotonic, time
-from uuid import uuid4
+import ssl
+import time
+import uuid
+from dataclasses import dataclass, field
 
-import paho.mqtt.client as mqtt
-from engine.background import service_workers
+try:
+    import paho.mqtt.client as mqtt  # type: ignore
+except Exception:
+    mqtt = None  # type: ignore
 
-SERVERS = ("US-MIDWEST","US-EAST","US-WEST","GLOBAL-USA")
+PREMADE_SERVERS = ("US-MIDWEST", "US-EAST", "US-WEST", "GLOBAL-USA")
+BROKER_HOST = "broker.emqx.io"
+BROKER_PORT = 8084
+BROKER_PATH = "/mqtt"
+TOPIC_PREFIX = "gt1to1_v1/lobby"
 
 
-@dataclass(frozen=True)
-class Player:
-    model: str
-    kind: str
+@dataclass
+class RemotePlayer:
+    player_id: str
+    gamertag: str
     lat: float
     lon: float
     y: float
     yaw: float
-    speed: float
-    sequence: int
-    received: float
+    pitch: float
+    roll: float
+    kind: str
+    vehicle_id: str
+    last_seen: float = field(default_factory=time.monotonic)
 
 
-class Lobby:
-    def __init__(self,catalog):
-        self.allowed = {kind:{item["id"] for item in rows} for kind,rows in catalog.items()}
-        self.lock = Lock()
-        self.client = None
-        self.room = ""
-        self.topic = ""
-        self.peers = {}
-        self.next_send = 0.
-        self.seq = 0
-        self.identifier = uuid4().hex[:20]
+class MultiplayerClient:
+    """Thread-safe MQTT over TLS WebSockets client with 15 Hz rate guard and LWT cleanup."""
 
-    def join(self, room):
-        if room not in SERVERS and not re.fullmatch(r"ROOM-[A-Z0-9]{6,20}",room):
-            raise ValueError("Use a room code with 6 to 20 letters or digits.")
-        self.leave()
-        self.identifier = uuid4().hex[:20]
-        self.room = room
-        self.topic = f"gt1to1_v1/lobby/{room}/players"
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,client_id=self.identifier,transport="websockets")
-        client.tls_set()
-        client.ws_set_options(path="/mqtt")
-        client.will_set(f"{self.topic}/{self.identifier}",b"",qos=0,retain=True)
-        client.on_connect = self.connected
-        client.on_message = self.receive
-        client.reconnect_delay_set(2,30)
-        self.client = client
-        client.connect_async("broker.emqx.io",8084,keepalive=15)
-        client.loop_start()
-
-    def connected(self, client, _data, _flags, reason, _props):
-        if client is self.client and not reason.is_failure:
-            client.subscribe(f"{self.topic}/+",qos=0)
-
-    def receive(self, client, _data, message):
-        if client is not self.client:
-            return
-        identity = message.topic.rsplit("/",1)[-1]
-        if identity == self.identifier or not re.fullmatch(r"[a-f0-9]{20}",identity):
-            return
-        if not message.payload:
-            with self.lock:
-                self.peers.pop(identity,None)
-            return
-        if len(message.payload)>512:
-            return
-        try:
-            v = json.loads(message.payload)
-            kind,model = v["kind"],v["model"]
-            lat,lon,y,yaw,speed = (float(v[key]) for key in ("lat","lon","y","yaw","speed"))
-            stamp=float(v["time"])
-            seq=int(v["seq"])
-            if (model not in self.allowed.get(kind,()) or not all(map(math.isfinite,(lat,lon,y,yaw,speed,stamp)))
-                    or not (-85<=lat<=85 and -180<=lon<=180 and -1000<=y<=1000000)
-                    or abs(yaw)>100 or abs(speed)>11000 or abs(time()-stamp)>30):
-                return
-        except (KeyError,ValueError,TypeError,OverflowError):
-            return
-        with self.lock:
-            old=self.peers.get(identity)
-            if (old is None and len(self.peers)<32) or (old is not None and seq>old.sequence):
-                self.peers[identity]=Player(model,kind,lat,lon,y,yaw,speed,seq,monotonic())
-
-    def send(self, kind,model,lat,lon,y,yaw,speed):
-        now = monotonic()
-        if self.client is None or not self.client.is_connected() or now < self.next_send:
-            return
-        self.next_send = now + 1/15
-        self.seq += 1
-        payload=dict(kind=kind,model=model,lat=lat,lon=lon,y=y,yaw=yaw,speed=speed,seq=self.seq,time=time())
-        self.client.publish(f"{self.topic}/{self.identifier}",json.dumps(payload,separators=(",",":")),
-                            qos=0,retain=True)
-
-    def players(self):
-        now = monotonic()
-        with self.lock:
-            self.peers = {key:value for key,value in self.peers.items() if now-value.received<8.}
-            return dict(self.peers)
-
-    def leave(self):
-        client,self.client = self.client,None
-        if client is not None:
-            service_workers.submit(self.disconnect,client,f"{self.topic}/{self.identifier}")
-        self.room = ""
-        with self.lock:
-            self.peers.clear()
+    def __init__(self, gamertag: str = "Driver01") -> None:
+        self.player_id = uuid.uuid4().hex[:12]
+        self.gamertag = gamertag
+        self.server_id = "US-MIDWEST"
+        self.connected = False
+        self.remote_players: dict[str, RemotePlayer] = {}
+        self._client = None
+        self._last_pub = 0.0
+        self._min_interval = 1.0 / 15.0  # 15 Hz rate-limit guard
 
     @staticmethod
-    def disconnect(client, topic):
+    def sanitize_room(room_id: str) -> str:
+        cleaned = re.sub(r"[^A-Za-z0-9_-]", "", room_id.strip())
+        return (cleaned or "US-MIDWEST")[:32]
+
+    def connect(self, server_id: str, gamertag: str | None = None) -> None:
+        self.disconnect()
+        self.server_id = self.sanitize_room(server_id)
+        if gamertag:
+            self.gamertag = gamertag[:24]
+        if mqtt is None:
+            return
         try:
-            if client.is_connected():
-                client.publish(topic,b"",qos=0,retain=True).wait_for_publish(.2)
-        finally:
-            client.disconnect()
-            client.loop_stop()
+            client = mqtt.Client(
+                callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+                client_id=f"gt11_{self.player_id}",
+                transport="websockets",
+            )
+            client.ws_set_options(path=BROKER_PATH)
+            client.tls_set(cert_reqs=ssl.CERT_REQUIRED)
+            topic = f"{TOPIC_PREFIX}/{self.server_id}/players/{self.player_id}"
+            client.will_set(topic, payload=b"", qos=0, retain=True)
+            client.on_connect = self._on_connect
+            client.on_message = self._on_message
+            client.on_disconnect = self._on_disconnect
+            client.connect_async(BROKER_HOST, BROKER_PORT, keepalive=30)
+            client.loop_start()
+            self._client = client
+        except Exception as exc:
+            print(f"[Multiplayer] Connect skipped: {exc}")
+
+    def _on_connect(self, client, _userdata, _flags, reason_code, _properties=None) -> None:
+        if reason_code == 0:
+            self.connected = True
+            client.subscribe(f"{TOPIC_PREFIX}/{self.server_id}/players/+", qos=0)
+
+    def _on_disconnect(self, _client, _userdata, _flags, _rc, _properties=None) -> None:
+        self.connected = False
+
+    def _on_message(self, _client, _userdata, msg) -> None:
+        parts = msg.topic.split("/")
+        if len(parts) < 4:
+            return
+        pid = parts[-1]
+        if pid == self.player_id:
+            return
+        if not msg.payload:
+            self.remote_players.pop(pid, None)
+            return
+        try:
+            d = json.loads(msg.payload.decode("utf-8"))
+            self.remote_players[pid] = RemotePlayer(
+                player_id=pid,
+                gamertag=str(d.get("tag", "Player"))[:24],
+                lat=float(d["lat"]),
+                lon=float(d["lon"]),
+                y=float(d.get("y", 0.0)),
+                yaw=float(d.get("yaw", 0.0)),
+                pitch=float(d.get("pitch", 0.0)),
+                roll=float(d.get("roll", 0.0)),
+                kind=str(d.get("kind", "car")),
+                vehicle_id=str(d.get("vid", "vesper")),
+            )
+        except Exception:
+            pass
+
+    def publish_state(
+        self,
+        lat: float,
+        lon: float,
+        y: float,
+        yaw: float,
+        pitch: float,
+        roll: float,
+        kind: str,
+        vehicle_id: str,
+    ) -> None:
+        if not self.connected or self._client is None:
+            return
+        now = time.monotonic()
+        if (now - self._last_pub) < self._min_interval:
+            return
+        self._last_pub = now
+        topic = f"{TOPIC_PREFIX}/{self.server_id}/players/{self.player_id}"
+        payload = json.dumps({
+            "tag": self.gamertag,
+            "lat": round(lat, 7),
+            "lon": round(lon, 7),
+            "y": round(y, 3),
+            "yaw": round(yaw, 4),
+            "pitch": round(pitch, 4),
+            "roll": round(roll, 4),
+            "kind": kind,
+            "vid": vehicle_id,
+        })
+        try:
+            self._client.publish(topic, payload=payload, qos=0, retain=False)
+        except Exception:
+            pass
+
+    def prune_stale(self, timeout_sec: float = 12.0) -> list[RemotePlayer]:
+        now = time.monotonic()
+        stale = [k for k, v in self.remote_players.items() if (now - v.last_seen) > timeout_sec]
+        for k in stale:
+            self.remote_players.pop(k, None)
+        return list(self.remote_players.values())
+
+    def disconnect(self) -> None:
+        if self._client is not None:
+            try:
+                topic = f"{TOPIC_PREFIX}/{self.server_id}/players/{self.player_id}"
+                self._client.publish(topic, payload=b"", qos=0, retain=True)
+                self._client.loop_stop()
+                self._client.disconnect()
+            except Exception:
+                pass
+            self._client = None
+        self.connected = False
+        self.remote_players.clear()

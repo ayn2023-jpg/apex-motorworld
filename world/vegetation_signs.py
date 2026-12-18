@@ -1,172 +1,153 @@
-"""Vegetation Exclusion Mask, multi-species trees, and non-solid 3D traffic/highway/storefront signs."""
+"""Vegetation Exclusion Mask rasterizer, Cubic-Bezier grass candidates, multi-species trees, and 3D signs."""
+
+from __future__ import annotations
 
 import math
-
 import numpy as np
-from shapely import contains_xy, points
-from shapely.geometry import LineString
-from shapely.strtree import STRtree
+
+from engine.mesh import PackedMesh, pack_vertices
+from engine.math3d import FloatingOrigin
+from .data_streamer import WorldChunkData
+from .mesher_cities import BuiltWorldChunk, _sample_elevation
 
 
-def build_exclusion_mask(size, buildings, roads, water, extra_exclude=(), res=128):
-    """Rasterize roads, buildings, water, and runways/aprons into a [0,1] exclusion mask."""
+def rasterize_exclusion_mask(
+    exclusion_rects: list[tuple[float, float, float, float]],
+    span_m: float,
+    res: int = 256,
+) -> np.ndarray:
+    """Rasterize roads, runways, taxiways, buildings, and driveways into [0,1] exclusion mask."""
     mask = np.zeros((res, res), dtype=np.float32)
-    exclude = [p.buffer(1.2) for p in buildings]
-    exclude.extend(w.buffer(0.8) for w in water)
-    exclude.extend(p.buffer(1.5) for p in extra_exclude)
-    exclude.extend(LineString(path).buffer(width * 0.5 + 1.5) for path, width, *_ in roads)
-    if not exclude:
-        return mask
-    coords = np.linspace(0, size, res, endpoint=False) + (size / res) * 0.5
-    gx, gz = np.meshgrid(coords, coords)
-    pts = np.column_stack((gx.ravel(), gz.ravel()))
-    hits = STRtree(exclude).query(points(pts), predicate="intersects")[0]
-    if len(hits):
-        mask.ravel()[hits] = 1.0
-    return mask
+    half = span_m * 0.5
+    for x0, z0, x1, z1 in exclusion_rects:
+        ix0 = max(0, min(res - 1, int(((x0 + half) / span_m) * res)))
+        ix1 = max(0, min(res - 1, int(((x1 + half) / span_m) * res)))
+        iz0 = max(0, min(res - 1, int(((z0 + half) / span_m) * res)))
+        iz1 = max(0, min(res - 1, int(((z1 + half) / span_m) * res)))
+        if ix1 >= ix0 and iz1 >= iz0:
+            mask[iz0 : iz1 + 1, ix0 : ix1 + 1] = 1.0
+    return np.ascontiguousarray(mask)
 
 
-def generate_grass_blades(tile, size, exclusion_mask, height, lawns=(), count=3600):
-    """Generate GrassBlade buffer rows (8 float32 = 32 bytes) filtered by exclusion mask."""
-    rng = np.random.default_rng((tile[0] + 13) * 49999 + tile[1])
-    grid_n = int(math.sqrt(count))
-    step = (size - 2.0) / max(grid_n, 1)
-    xs = 1.0 + (np.arange(grid_n) + 0.5) * step
-    gx, gz = np.meshgrid(xs, xs)
-    pts_x = gx.ravel() + rng.uniform(-0.42 * step, 0.42 * step, grid_n * grid_n)
-    pts_z = gz.ravel() + rng.uniform(-0.42 * step, 0.42 * step, grid_n * grid_n)
-    pts_x = np.clip(pts_x, 0.5, size - 0.5)
-    pts_z = np.clip(pts_z, 0.5, size - 0.5)
+def build_vegetation_and_signs(
+    chunk: WorldChunkData,
+    built: BuiltWorldChunk,
+    origin: FloatingOrigin,
+) -> tuple[list[PackedMesh], np.ndarray]:
+    """Build multi-species trees (Oak/Maple, Pine, Palm), 3D signs, and Vegetation Exclusion Mask (all non-solid)."""
+    meshes: list[PackedMesh] = []
+    span = chunk.grid_span_m
+    mask = rasterize_exclusion_mask(built.exclusion_rects, span)
 
-    res = exclusion_mask.shape[0]
-    ix = np.clip((pts_x / size * res).astype(np.int32), 0, res - 1)
-    iz = np.clip((pts_z / size * res).astype(np.int32), 0, res - 1)
-    keep = exclusion_mask[iz, ix] < 0.35
-    pts_x = pts_x[keep]
-    pts_z = pts_z[keep]
-    if len(pts_x) == 0:
+    # 1. Multi-species trees (non-solid: zero collision bodies added to physics_bvh)
+    t_pts, t_cols, t_idx = [], [], []
+    is_tropical = abs(chunk.center_lat) < 30.0
+    for ti, (tlat, tlon, height) in enumerate(chunk.canopy_points):
+        tx, tz = origin.latlon_to_local(tlat, tlon)
+        # Skip if masked by road/runway/building
+        u = int(max(0, min(255, ((tx + span * 0.5) / span) * 255)))
+        v = int(max(0, min(255, ((tz + span * 0.5) / span) * 255)))
+        if mask[v, u] > 0.35:
+            continue
+        gy = _sample_elevation(chunk.elevation_grid, span, tx, tz)
+        species = 2 if is_tropical else (ti % 2)  # 0=Oak/Maple, 1=Pine, 2=Palm
+        _append_tree_mesh(tx, gy, tz, height, species, t_pts, t_cols, t_idx)
+
+    if t_idx:
+        tp = np.asarray(t_pts, dtype=np.float32)
+        tc = np.asarray(t_cols, dtype=np.float32)
+        ti_arr = np.asarray(t_idx, dtype=np.uint32)
+        v, i = pack_vertices(tp, None, None, tc, ti_arr)
+        meshes.append(PackedMesh(vertices=v, indices=i, name="trees_canopy", roughness=0.78))
+
+    # 2. Mapillary / Overture 3D Traffic, Highway Gantry & Glowing Storefront Signs (non-solid)
+    s_pts, s_cols, s_idx = [], [], []
+    for s in chunk.signs:
+        sx, sz = origin.latlon_to_local(s["lat"], s["lon"])
+        gy = _sample_elevation(chunk.elevation_grid, span, sx, sz)
+        kind = s.get("kind", "stop")
+        if kind == "gantry":
+            _append_box(sx, gy + 5.8, sz, 11.0, 2.2, 0.35, (0.06, 0.42, 0.22), s_pts, s_cols, s_idx)
+            _append_box(sx - 5.2, gy + 3.0, sz, 0.3, 6.0, 0.3, (0.62, 0.65, 0.68), s_pts, s_cols, s_idx)
+            _append_box(sx + 5.2, gy + 3.0, sz, 0.3, 6.0, 0.3, (0.62, 0.65, 0.68), s_pts, s_cols, s_idx)
+        elif kind == "storefront":
+            _append_box(sx, gy + 3.4, sz, 3.6, 0.9, 0.22, (0.98, 0.72, 0.24), s_pts, s_cols, s_idx)
+        else:
+            _append_box(sx, gy + 1.3, sz, 0.10, 2.6, 0.10, (0.65, 0.67, 0.70), s_pts, s_cols, s_idx)
+            _append_box(sx, gy + 2.5, sz, 0.75, 0.75, 0.08, (0.85, 0.12, 0.12), s_pts, s_cols, s_idx)
+
+    if s_idx:
+        sp = np.asarray(s_pts, dtype=np.float32)
+        sc = np.asarray(s_cols, dtype=np.float32)
+        si_arr = np.asarray(s_idx, dtype=np.uint32)
+        v, i = pack_vertices(sp, None, None, sc, si_arr)
+        meshes.append(PackedMesh(vertices=v, indices=i, name="signs_3d", roughness=0.32, emissive=0.18))
+
+    return meshes, mask
+
+
+def build_grass_candidates(
+    chunk: WorldChunkData,
+    mask: np.ndarray,
+    count_per_axis: int = 96,
+) -> np.ndarray:
+    """Build GPU GrassBlade candidates (8 float32s per blade) filtered by terrain bounds."""
+    span = float(chunk.grid_span_m)
+    half = span * 0.5
+    rng = np.random.default_rng(int(abs(chunk.center_lat * 1000.0 + chunk.center_lon * 1000.0)) & 0xFFFFFFFF)
+    xs = np.linspace(-min(half * 0.45, 280.0), min(half * 0.45, 280.0), count_per_axis, dtype=np.float32)
+    zs = np.linspace(-min(half * 0.45, 280.0), min(half * 0.45, 280.0), count_per_axis, dtype=np.float32)
+    gx, gz = np.meshgrid(xs, zs)
+    gx = gx.ravel() + rng.uniform(-1.8, 1.8, size=gx.size).astype(np.float32)
+    gz = gz.ravel() + rng.uniform(-1.8, 1.8, size=gz.size).astype(np.float32)
+
+    mres = mask.shape[0]
+    u = np.clip(((gx + half) / span) * (mres - 1), 0, mres - 1).astype(np.int32)
+    v = np.clip(((gz + half) / span) * (mres - 1), 0, mres - 1).astype(np.int32)
+    keep = mask[v, u] <= 0.35
+    gx = gx[keep]
+    gz = gz[keep]
+    if gx.size == 0:
         return np.zeros((0, 8), dtype=np.float32)
 
-    ys = np.array([height(float(x), float(z)) for x, z in zip(pts_x, pts_z)], dtype=np.float32)
-    keep_above = ys > 0.35
-    pts_x, pts_z, ys = pts_x[keep_above], pts_z[keep_above], ys[keep_above]
-    if len(pts_x) == 0:
-        return np.zeros((0, 8), dtype=np.float32)
-
-    n = len(pts_x)
-    blades = np.empty((n, 8), dtype=np.float32)
-    blades[:, 0] = pts_x
-    blades[:, 1] = pts_z
-    blades[:, 2] = ys
-    blades[:, 3] = rng.uniform(0.75, 1.38, n).astype(np.float32)
-    blades[:, 4] = rng.uniform(0.0, math.tau, n).astype(np.float32)
-    blades[:, 5] = rng.uniform(0.15, 0.95, n).astype(np.float32)
+    gy = np.array([_sample_elevation(chunk.elevation_grid, span, float(x), float(z)) for x, z in zip(gx, gz)], dtype=np.float32)
+    blades = np.zeros((gx.size, 8), dtype=np.float32)
+    blades[:, 0] = gx
+    blades[:, 1] = gz
+    blades[:, 2] = gy
+    blades[:, 3] = rng.uniform(0.75, 1.35, size=gx.size).astype(np.float32)
+    blades[:, 4] = rng.uniform(0.0, math.tau, size=gx.size).astype(np.float32)
+    blades[:, 5] = rng.uniform(0.25, 1.0, size=gx.size).astype(np.float32)
     blades[:, 6] = 1.0
-    lawn_flags = np.zeros(n, dtype=np.float32)
-    if lawns:
-        tree = STRtree(list(lawns))
-        lawn_hits = tree.query(points(np.column_stack((pts_x, pts_z))), predicate="intersects")[0]
-        if len(lawn_hits):
-            lawn_flags[lawn_hits] = 1.0
-    blades[:, 7] = lawn_flags
-    return blades
+    blades[:, 7] = (rng.random(gx.size) < 0.25).astype(np.float32)
+    return np.ascontiguousarray(blades, dtype=np.float32)
 
 
-def tree_meshes(tile, size, latitude, land, buildings, roads, height, triangle):
-    if not land:
-        return
-    rng = np.random.default_rng((tile[0] + 1) * 65537 + tile[1])
-    candidates = rng.uniform(0, size, (980, 2))
-    cover = np.zeros(len(candidates), dtype=bool)
-    for polygon in land:
-        cover |= contains_xy(polygon, candidates[:, 0], candidates[:, 1])
-    candidates = candidates[cover]
-    if not len(candidates):
-        return
-    exclude = [p.buffer(2.) for p in buildings]
-    exclude.extend(LineString(path).buffer(width * .5 + 2.6) for path, width, *_ in roads)
-    if exclude:
-        blocked = STRtree(exclude).query(points(candidates), predicate="intersects")[0]
-        candidates = candidates[~np.isin(np.arange(len(candidates)), blocked)]
-    for x, z in candidates[:260]:
-        y = height(x, z)
-        chance = rng.random()
-        if latitude < 29. and chance < .44:
-            tree_type = "palm"
-        elif chance < .25:
-            tree_type = "pine"
-        else:
-            tree_type = "broadleaf"
-        h = rng.uniform(5, 12)
-        tint = (.08 + rng.uniform(0, .04), .28 + rng.uniform(0, .14), .08)
-        base = (x, y, z)
-        for nx, nz in ((1, 0), (0, 1)):
-            side = (nx * .13, 0, nz * .13)
-            a = (base[0] - side[0], base[1], base[2] - side[2])
-            b = (base[0] + side[0], base[1], base[2] + side[2])
-            c = (b[0], y + h * .78, b[2])
-            d = (a[0], y + h * .78, a[2])
-            triangle("trunks", (a, b, c, a, c, d), (.23, .15, .084))
-        if tree_type == "palm":
-            crown = np.array((x, y + h * .82, z))
-            for i in range(7):
-                a = math.tau * i / 7
-                direction = np.array((math.cos(a), 0, math.sin(a)))
-                cross = np.array((direction[2], 0, -direction[0])) * h * .08
-                middle = crown + direction * h * .16 + (0, h * .115, 0)
-                end = crown + direction * h * .32 + (0, -h * .04, 0)
-                triangle("foliage", (crown, middle - cross, end, crown, end, middle + cross), tint)
-            continue
-        count = 3 if tree_type == "pine" else 2
-        for j in range(count):
-            radius = h * (.24 - .043 * j)
-            cy = y + h * (.40 + j * .17)
-            apex = (x, cy + h * (.36 if tree_type == "pine" else .28), z)
-            for i in range(7):
-                a, b = (math.tau * k / 7 for k in (i, i + 1))
-                p = (x + math.cos(a) * radius, cy, z + math.sin(a) * radius)
-                q = (x + math.cos(b) * radius, cy, z + math.sin(b) * radius)
-                triangle("foliage", (p, apex, q), tint)
-                if tree_type == "broadleaf":
-                    triangle("foliage", (p, q, (x, cy - .13 * h, z)), tint)
+def _append_box(cx: float, cy: float, cz: float, w: float, h: float, d: float, col: tuple[float, float, float], pts: list, cols: list, idxs: list) -> None:
+    hx, hy, hz = w * 0.5, h * 0.5, d * 0.5
+    bi = len(pts)
+    corners = [
+        [cx - hx, cy - hy, cz - hz], [cx + hx, cy - hy, cz - hz], [cx + hx, cy + hy, cz - hz], [cx - hx, cy + hy, cz - hz],
+        [cx - hx, cy - hy, cz + hz], [cx + hx, cy - hy, cz + hz], [cx + hx, cy + hy, cz + hz], [cx - hx, cy + hy, cz + hz],
+    ]
+    pts.extend(corners)
+    cols.extend([list(col)] * 8)
+    faces = [(0, 1, 2, 3), (5, 4, 7, 6), (4, 0, 3, 7), (1, 5, 6, 2), (3, 2, 6, 7), (4, 5, 1, 0)]
+    for a, b, c, e in faces:
+        idxs.extend([bi + a, bi + b, bi + c, bi + a, bi + c, bi + e])
 
 
-def sign_meshes(tile, size, roads, height, triangle):
-    """Spawn non-solid roadside traffic signs and overhead highway gantries along mapped roads."""
-    if not roads:
-        return
-    rng = np.random.default_rng((tile[0] + 7) * 31337 + tile[1])
-    placed = 0
-    for path, width, speed, major, bridge, _ in roads:
-        if bridge or len(path) < 2 or placed >= 36:
-            continue
-        idx = len(path) // 2
-        a, b = path[idx - 1], path[idx]
-        dx, dz = b[0] - a[0], b[1] - a[1]
-        seg = math.hypot(dx, dz)
-        if seg < 2.0:
-            continue
-        nx, nz = dz / seg, -dx / seg
-        px, pz = a[0] + nx * (width * 0.5 + 1.1), a[1] + nz * (width * 0.5 + 1.1)
-        if not (2 < px < size - 2 and 2 < pz < size - 2):
-            continue
-        y = height(px, pz)
-        if speed > 22.0:
-            # Overhead highway gantry sign
-            lx, lz = a[0] - nx * (width * 0.5 + 1.2), a[1] - nz * (width * 0.5 + 1.2)
-            ly = height(lx, lz)
-            top_y = max(y, ly) + 5.8
-            for sx, sz, sy in ((px, pz, y), (lx, lz, ly)):
-                triangle("signs", ((sx - .12, sy, sz), (sx + .12, sy, sz), (sx + .12, top_y, sz),
-                                   (sx - .12, sy, sz), (sx + .12, top_y, sz), (sx - .12, top_y, sz)), (.52, .55, .58))
-            triangle("signs", ((px, top_y - 1.3, pz), (lx, top_y - 1.3, lz), (lx, top_y + .2, lz),
-                               (px, top_y - 1.3, pz), (lx, top_y + .2, lz), (px, top_y + .2, pz)), (.06, .42, .22))
-        else:
-            # Roadside speed-limit / stop / directional sign
-            triangle("signs", ((px - .05, y, pz), (px + .05, y, pz), (px + .05, y + 2.5, pz),
-                               (px - .05, y, pz), (px + .05, y + 2.5, pz), (px - .05, y + 2.5, pz)), (.60, .62, .65))
-            col = (.82, .12, .10) if rng.random() < 0.35 else (.94, .95, .96)
-            sx, sz = nx * .38, nz * .38
-            triangle("signs", ((px - sx, y + 2.1, pz - sz), (px + sx, y + 2.1, pz + sz), (px + sx, y + 2.85, pz + sz),
-                               (px - sx, y + 2.1, pz - sz), (px + sx, y + 2.85, pz + sz), (px - sx, y + 2.85, pz - sz)), col)
-        placed += 1
+def _append_tree_mesh(tx: float, ty: float, tz: float, height: float, species: int, pts: list, cols: list, idxs: list) -> None:
+    # Trunk
+    _append_box(tx, ty + height * 0.25, tz, 0.45, height * 0.5, 0.45, (0.36, 0.25, 0.16), pts, cols, idxs)
+    if species == 2:  # Palm crown fronds
+        crown_y = ty + height * 0.72
+        for ang in range(0, 360, 60):
+            rad = math.radians(ang)
+            fx, fz = tx + math.cos(rad) * 1.9, tz + math.sin(rad) * 1.9
+            _append_box(fx, crown_y, fz, 2.8, 0.35, 0.9, (0.16, 0.56, 0.18), pts, cols, idxs)
+    elif species == 1:  # Pine cone tiers
+        _append_box(tx, ty + height * 0.56, tz, height * 0.38, height * 0.32, height * 0.38, (0.09, 0.34, 0.14), pts, cols, idxs)
+        _append_box(tx, ty + height * 0.80, tz, height * 0.24, height * 0.28, height * 0.24, (0.12, 0.40, 0.16), pts, cols, idxs)
+    else:  # Oak / Maple broad canopy
+        _append_box(tx, ty + height * 0.70, tz, height * 0.48, height * 0.42, height * 0.48, (0.18, 0.52, 0.14), pts, cols, idxs)

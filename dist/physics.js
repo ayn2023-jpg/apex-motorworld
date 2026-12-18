@@ -67,7 +67,6 @@ export function createVehicle(car,course,traffic=null) {
     s.shift=Math.max(0,s.shift-dt);
     s.throttle=approach(s.throttle,input.throttle,10,dt);
     s.brake=approach(s.brake,input.brake,15,dt);
-
     const slope=open?(p.slopeX*Math.sin(s.yaw)+p.slopeZ*Math.cos(s.yaw)):p.slope*Math.cos(wrapAngle(s.yaw-p.heading));
     if(s.parked){
       s.v=s.lateral=s.rotation=s.burnout=0;
@@ -104,7 +103,6 @@ export function createVehicle(car,course,traffic=null) {
       if (coupled>car.redline*.93&&s.gear<car.gears.length) changeGear(1);
       if (s.gear>1&&(coupled<car.redline*.34||s.throttle>.8&&coupled<car.redline*.46)) changeGear(-1);
     }
-
     const loose=(car.gripLoose??.79)*(p.surface==='sand'?.86:1);
     const rainTyres=car.tune?.tyres==='wet';
     const aquaplaning=Math.max(0,speed-16)*wet**2*(rainTyres?.0013:.0041);
@@ -156,7 +154,6 @@ export function createVehicle(car,course,traffic=null) {
     const rolling=-Math.tanh(s.v*2)*car.mass*(offroad?.64:.14);
     let longAccel=(frontLong+rearLong+drag+rolling)/car.mass+incline;
     if(speed<.14&&drivePedal<.045&&(brakingPedal>.12||input.hand)&&Math.abs(incline)<mu*gravity*.66)longAccel=-s.v/dt;
-
     if (s.v>3.9) {
       const blend=clamp((speed-3.9)/3.75,0,1);
       const slipF=Math.atan2(s.lateral+frontAxle*s.rotation,speed)-s.steer;
@@ -198,7 +195,6 @@ export function createVehicle(car,course,traffic=null) {
     s.x+=(fx*s.v+fz*s.lateral)*dt;
     s.z+=(fz*s.v-fx*s.lateral)*dt;
     s.road=course.locate(s.x,s.z,from.y,s.yaw);
-
     if(open) {
       const collide=(x,z,yaw)=>course.contact(x,z,yaw,car,from)||traffic?.contact(x,z,yaw,car,from);
       const hit=sweepPose(s,from,collide);

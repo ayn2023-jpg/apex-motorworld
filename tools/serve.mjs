@@ -6,8 +6,8 @@ import {extname, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {handleRooms} from './rooms.mjs';
 
-const rootDir = fileURLToPath(new URL('../dist', import.meta.url)).replace(/[\\/]$/, '');
-const threeDir = fileURLToPath(new URL('../node_modules/three', import.meta.url)).replace(/[\\/]$/, '');
+const rootDir = fileURLToPath(new URL('../site', import.meta.url)).replace(/[\\/]$/, '');
+const assetsRootDir = fileURLToPath(new URL('../dist', import.meta.url)).replace(/[\\/]$/, '');
 const bakedDir = fileURLToPath(new URL('../vehicles/baked', import.meta.url)).replace(/[\\/]$/, '');
 const airportsFile = fileURLToPath(new URL('../world/native-airports.json', import.meta.url));
 const japanFile = fileURLToPath(new URL('./japan-regions.json', import.meta.url));
@@ -33,12 +33,16 @@ const mime = {
 };
 
 const host = process.env.APEX_HOST || '0.0.0.0';
-const port = Number(process.env.PORT ?? process.env.APEX_PORT ?? 3000);
+const port = Number(process.env.APEX_PORT ?? 3000);
 
 const tileCache = new Map();
 const MAX_CACHED_TILES = 160;
 const TERRARIUM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 const TILE_UA = process.env.GT_TILE_USER_AGENT || 'ApexMotorworld/1.6';
+const VECTOR_TILEJSON = 'https://tiles.openfreemap.org/planet';
+const VECTOR_FALLBACK_TILEJSON = 'https://tiles.versatiles.org/tiles/osm/tiles.json';
+const EMPTY_GZIP = Buffer.from('1f8b08000000000002ff03000000000000000000', 'hex');
+let vectorTemplatePromise = null;
 const ENTITLEMENT_SECRET = process.env.GT_ENTITLEMENT_SECRET || '';
 const DEV_UNLOCK_CODE = process.env.DEV_UNLOCK_CODE || '';
 const PRODUCT = 'gt11-pro-v1';
@@ -112,11 +116,19 @@ function verifyToken(auth, device) {
   }
 }
 
+function cacheTile(key, value) {
+  if (tileCache.size >= MAX_CACHED_TILES) {
+    tileCache.delete(tileCache.keys().next().value);
+  }
+  tileCache.set(key, value);
+  return value;
+}
+
 async function fetchElevationTile(z, x, y) {
   const key = `elev:${z}:${x}:${y}`;
   if (tileCache.has(key)) return tileCache.get(key);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const response = await fetch(`${TERRARIUM_URL}/${z}/${x}/${y}.png`, {
       headers: {'User-Agent': TILE_UA},
@@ -125,11 +137,68 @@ async function fetchElevationTile(z, x, y) {
     if (!response.ok) return null;
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length < 8 || buffer[0] !== 0x89 || buffer[1] !== 0x50) return null;
-    if (tileCache.size >= MAX_CACHED_TILES) {
-      tileCache.delete(tileCache.keys().next().value);
+    return cacheTile(key, buffer);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getVectorTemplate() {
+  if (!vectorTemplatePromise) {
+    vectorTemplatePromise = (async () => {
+      for (const sourceUrl of [VECTOR_TILEJSON, VECTOR_FALLBACK_TILEJSON]) {
+        try {
+          const response = await fetch(sourceUrl, {
+            headers: {'User-Agent': TILE_UA},
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!response.ok) continue;
+          const json = await response.json();
+          if (Array.isArray(json?.tiles) && typeof json.tiles[0] === 'string') {
+            const raw = json.tiles[0];
+            return raw.startsWith('http://') || raw.startsWith('https://')
+              ? raw
+              : new URL(raw, sourceUrl).href.replace(/%7B/gi, '{').replace(/%7D/gi, '}');
+          }
+        } catch {
+          // Try next vector source
+        }
+      }
+      vectorTemplatePromise = null;
+      return null;
+    })();
+  }
+  return vectorTemplatePromise;
+}
+
+async function fetchVectorTile(z, x, y) {
+  const key = `vec:${z}:${x}:${y}`;
+  if (tileCache.has(key)) return tileCache.get(key);
+  const template = await getVectorTemplate();
+  if (!template) return null;
+  const tileUrl = template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(tileUrl, {
+      headers: {'User-Agent': TILE_UA},
+      signal: controller.signal,
+    });
+    if (response.status === 204 || response.status === 404) {
+      return cacheTile(key, {buffer: EMPTY_GZIP, contentType: 'application/gzip'});
     }
-    tileCache.set(key, buffer);
-    return buffer;
+    if (!response.ok) return null;
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (!buffer.length) {
+      return cacheTile(key, {buffer: EMPTY_GZIP, contentType: 'application/gzip'});
+    }
+    const isGzip = buffer.length >= 2 && buffer[0] === 0x1f && buffer[1] === 0x8b;
+    return cacheTile(key, {
+      buffer,
+      contentType: isGzip ? 'application/gzip' : 'application/vnd.mapbox-vector-tile',
+    });
   } catch {
     return null;
   } finally {
@@ -150,7 +219,7 @@ createServer(async (req, res) => {
     if (path === '/api/status' && req.method === 'GET') {
       sendJson(res, 200, {
         world: true,
-        multiplayer: true,
+        multiplayer: false,
         rooms: true,
         checkout: Boolean(ENTITLEMENT_SECRET.length >= 32 && process.env.STRIPE_SECRET_KEY?.startsWith('sk_')),
         spatial: false,
@@ -172,27 +241,43 @@ createServer(async (req, res) => {
       return;
     }
 
-    const tileMatch = /^\/api\/tiles\/(elevation)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
+    const tileMatch = /^\/api\/tiles\/(elevation|vector)\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
     if (tileMatch && req.method === 'GET') {
+      const kind = tileMatch[1];
       const z = Number(tileMatch[2]);
       const x = Number(tileMatch[3]);
       const y = Number(tileMatch[4]);
       const limit = 2 ** z;
-      if (![8, 10, 14].includes(z) || x < 0 || x >= limit || y < 0 || y >= limit) {
+      const validZoom = kind === 'elevation' ? [8, 10, 14].includes(z) : z === 14;
+      if (!validZoom || x < 0 || x >= limit || y < 0 || y >= limit) {
         res.writeHead(404).end();
         return;
       }
-      const png = await fetchElevationTile(z, x, y);
-      if (!png) {
-        sendJson(res, 503, {error: 'Elevation tile unavailable'});
+      if (kind === 'elevation') {
+        const png = await fetchElevationTile(z, x, y);
+        if (!png) {
+          sendJson(res, 503, {error: 'Elevation tile unavailable'});
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Content-Length': png.length,
+          'Cache-Control': 'public, max-age=3600',
+        });
+        res.end(png);
+        return;
+      }
+      const vec = await fetchVectorTile(z, x, y);
+      if (!vec) {
+        sendJson(res, 503, {error: 'Vector tile unavailable'});
         return;
       }
       res.writeHead(200, {
-        'Content-Type': 'image/png',
-        'Content-Length': png.length,
+        'Content-Type': vec.contentType,
+        'Content-Length': vec.buffer.length,
         'Cache-Control': 'public, max-age=3600',
       });
-      res.end(png);
+      res.end(vec.buffer);
       return;
     }
 
@@ -234,14 +319,12 @@ createServer(async (req, res) => {
     }
 
     let asset = null;
-    if (path.startsWith('/vendor/three/')) {
-      asset = await findAsset(threeDir, path.slice('/vendor/three'.length));
-    } else if (path.startsWith('/vehicles/baked/')) {
+    if (path.startsWith('/vehicles/baked/')) {
       asset = await findAsset(bakedDir, path.slice('/vehicles/baked'.length));
     } else {
       const requested = path === '/' ? '/index.html' : path;
       const local = pack && requested.startsWith('/assets/') ? await findAsset(pack, requested) : null;
-      asset = local ?? await findAsset(rootDir, requested);
+      asset = local ?? await findAsset(rootDir, requested) ?? await findAsset(assetsRootDir, requested);
     }
 
     if (!asset) {

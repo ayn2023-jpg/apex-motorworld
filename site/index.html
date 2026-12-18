@@ -3,41 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Grand Touring 1:1 is an open-world driving and flight game for Windows.">
+  <meta name="description" content="GT 1:1 standalone native Windows driving and flight simulator built with Python, wgpu, glfw, and imgui-bundle.">
   <meta name="theme-color" content="#101817">
-  <link rel="icon" href="grand-touring.ico">
-  <link rel="preload" href="session.jpg" as="image">
+  <link rel="icon" href="gt101.ico">
   <link rel="stylesheet" href="style.css">
-  <title>Grand Touring 1:1</title>
+  <title>GT 1:1</title>
 </head>
 <body>
   <header class="nav">
-    <a class="brand" href="./" aria-label="Grand Touring 1:1 home"><img src="grand-touring.png" alt=""> GT&nbsp;1:1</a>
-    <nav aria-label="Main"><a href="#worlds">Worlds</a><a href="#installation">Install &amp; update</a><a href="https://github.com/ayn2023-jpg/apex-motorworld/blob/main/docs/GEMINI_HANDOFF.md">Developer notes</a></nav>
+    <a class="brand" href="./" aria-label="GT 1:1 home">GT&nbsp;1:1</a>
+    <a href="#worlds">Worlds</a>
   </header>
   <main>
     <section class="hero" aria-labelledby="title">
       <div class="hero-content">
-        <h1 id="title">Grand Touring 1:1</h1>
-        <p>Open-world driving and flight</p>
-        <a class="download" href="https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe">Install for Windows <span aria-hidden="true">&#8595;</span></a>
-        <span class="requirements">Windows x64 &middot; Per-user installer</span>
+        <h1 id="title">GT 1:1</h1>
+        <p>Standalone Native Windows Driving &amp; Flight Simulator (Vulkan / DirectX 12)</p>
+        <a class="download" href="https://github.com/ayn2023-jpg/apex-motorworld/releases/download/v1.0.0/GT.1-1.exe">Download GT 1-1.exe for Windows <span aria-hidden="true">↓</span></a>
+        <span class="requirements">Windows x64 · Python + wgpu + PyInstaller Standalone Executable · No Browser / No WebGL</span>
       </div>
-      <img class="session" src="session.jpg" alt="The game preparing world data, terrain, graphics, and the selected vehicle for Sapporo">
     </section>
-    <section class="worlds" id="worlds" aria-label="Playable worlds">
-      <article><h2>GT 1:1 World</h2><p>Drive through mapped cities or take off from a real runway. The included destinations are ready to play offline.</p></article>
-      <article><h2>Japan</h2><p>Explore Sapporo and six more regions with original survey terrain, 3D buildings, and left-hand roads.</p></article>
-    </section>
-    <section class="installation" id="installation" aria-labelledby="install-heading">
-      <h2 id="install-heading">Install &amp; update</h2>
-      <div class="install-grid">
-        <article><h3>Install the Windows app</h3><p>Run Setup once, then launch Grand Touring 1-1 from the Start menu. Your existing settings and maps stay in your user profile.</p></article>
-        <article><h3>Keep it current</h3><p>Use Updates to install a release immediately, or let the game download it in the menu and install it when you quit.</p></article>
-        <article><h3>Play your way</h3><p>Japan is available offline. World can stream beyond the bundled map areas. Join a regional lobby or use a room code from Online.</p></article>
-      </div>
+    <section class="worlds" id="worlds" aria-label="Included vehicles and worlds">
+      <article><h2>All 17 Cars &amp; 10 Aircraft Preserved</h2><p>Every original car, truck, bus, and airliner runs at 120 Hz over a vectorized BVH collision world with full metallic clearcoat reflections.</p></article>
+      <article><h2>Real-World US Airports &amp; Japan</h2><p>Start at KMSP, Cottage Grove, Miami, LAX, JFK, Honolulu, or any of the 7 bundled Japan regions with 50m SDF runway grading, 4-cascade FFT ocean, and GTA 6 lighting.</p></article>
     </section>
   </main>
-  <footer><span>Grand Touring 1:1</span><a href="https://github.com/ayn2023-jpg/apex-motorworld/releases/latest">Release notes and checksum</a></footer>
+  <footer><span>GT 1:1</span><a href="https://github.com/ayn2023-jpg/apex-motorworld/releases/tag/v1.0.0">Release v1.0.0 and SHA-256 checksum</a></footer>
 </body>
 </html>

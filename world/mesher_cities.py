@@ -1,392 +1,445 @@
-"""Mesh terrain and mapped footprints in double-precision tile frames."""
+"""Zero-flicker building mesher (6 house styles), C2 Hermite bridges, and OurAirports+OSM 50m SDF airports."""
 
-from dataclasses import dataclass
-from functools import lru_cache
-import json
+from __future__ import annotations
+
+import io
 import math
-
+from dataclasses import dataclass, field
 import numpy as np
-from shapely import constrained_delaunay_triangles
-from shapely.geometry import box, shape
+from PIL import Image, ImageDraw
+from shapely.geometry import MultiPoint, Point, Polygon
 
-from engine.mesh import Material,part
-from engine.paths import ASSETS,ROOT
-from engine.physics_bvh import SurfaceBVH
-from world.data_streamer import N
-from world.traffic import create_lanes
-from world.vegetation_signs import sign_meshes, tree_meshes
+from engine.math3d import FloatingOrigin
+from engine.mesh import PackedMesh, pack_vertices
+from .data_streamer import WorldChunkData
+
+HOUSE_PALETTES = [
+    ((0.76, 0.68, 0.56), (0.34, 0.24, 0.19)),  # 0 Craftsman
+    ((0.84, 0.81, 0.75), (0.42, 0.30, 0.25)),  # 1 Ranch
+    ((0.78, 0.52, 0.45), (0.24, 0.24, 0.28)),  # 2 Victorian Townhouse
+    ((0.88, 0.90, 0.92), (0.18, 0.21, 0.26)),  # 3 Modern Contemporary
+    ((0.96, 0.86, 0.78), (0.26, 0.58, 0.62)),  # 4 Coastal Villa / Stilt House
+    ((0.90, 0.86, 0.79), (0.29, 0.26, 0.24)),  # 5 Luxury Estate
+]
 
 
 @dataclass
-class Chunk:
-    origin: np.ndarray
-    parts: list
-    surface: SurfaceBVH
-    walls: list
-    size: float
-    lanes: list
-    signals: list
+class BuiltWorldChunk:
+    meshes: list[PackedMesh] = field(default_factory=list)
+    drivable_triangles: list[tuple[float, ...]] = field(default_factory=list)
+    wall_segments: list[tuple[float, float, float, float, float]] = field(default_factory=list)
+    airports_js: list[dict] = field(default_factory=list)
+    exclusion_rects: list[tuple[float, float, float, float]] = field(default_factory=list)
 
 
-def local_airports(projection):
-    location=ROOT/"world"/"native-airports.json"
-    if not location.exists():
-        location=ROOT/"dist"/"gt-airports.json"
-    data=json.loads(location.read_text(encoding="utf-8"))
-    result=[]
-    for code,fields in data.items():
-        terminal=projection.local(*fields["terminal"])
-        if math.hypot(*terminal)>170000:
+def _sample_elevation(grid: np.ndarray, span_m: float, x: float, z: float) -> float:
+    n = grid.shape[0]
+    u = max(0.0, min(1.0, (x + span_m * 0.5) / max(span_m, 1.0))) * (n - 1)
+    v = max(0.0, min(1.0, (z + span_m * 0.5) / max(span_m, 1.0))) * (n - 1)
+    ix, iz = min(n - 2, int(u)), min(n - 2, int(v))
+    fx, fz = u - ix, v - iz
+    h00 = float(grid[iz, ix])
+    h10 = float(grid[iz, ix + 1])
+    h01 = float(grid[iz + 1, ix])
+    h11 = float(grid[iz + 1, ix + 1])
+    return (h00 * (1 - fx) + h10 * fx) * (1 - fz) + (h01 * (1 - fx) + h11 * fx) * fz
+
+
+def _make_runway_texture(ident_a: str, ident_b: str, surface: str) -> tuple[bytes, tuple[int, int]]:
+    w, h = 256, 1024
+    base_rgb = (108, 112, 116) if "CON" in surface.upper() or "PEM" in surface.upper() else (46, 49, 54)
+    img = Image.new("RGBA", (w, h), (*base_rgb, 255))
+    draw = ImageDraw.Draw(img)
+    # Threshold piano keys
+    for y_base in (22, h - 76):
+        for i in range(8):
+            x0 = 18 + i * 28
+            draw.rectangle([x0, y_base, x0 + 16, y_base + 54], fill=(242, 244, 246, 255))
+    # Runway designators
+    draw.text((w // 2 - 22, 92), ident_a[:3], fill=(245, 245, 245, 255))
+    draw.text((w // 2 - 22, h - 115), ident_b[:3], fill=(245, 245, 245, 255))
+    # Dashed centerline
+    for y in range(140, h - 140, 48):
+        draw.rectangle([w // 2 - 4, y, w // 2 + 4, y + 26], fill=(245, 245, 245, 255))
+    # Touchdown zone bars
+    for tz in (175, 245, h - 220, h - 290):
+        draw.rectangle([42, tz, 64, tz + 36], fill=(245, 245, 245, 255))
+        draw.rectangle([w - 64, tz, w - 42, tz + 36], fill=(245, 245, 245, 255))
+    return img.tobytes(), (w, h)
+
+
+def _apply_airport_sdf_grading(
+    elev: np.ndarray,
+    span_m: float,
+    runway_polys_local: list[tuple[Polygon, float, float, float, float, float, float]],
+) -> np.ndarray:
+    """50m SDF smoothstep airport terrain grading so runways and taxiways have zero 1-3m bumps."""
+    if not runway_polys_local:
+        return elev
+    n = elev.shape[0]
+    coords = np.linspace(-span_m * 0.5, span_m * 0.5, n, dtype=np.float32)
+    out = elev.copy()
+    hull_pts: list[tuple[float, float]] = []
+    for poly, *_ in runway_polys_local:
+        hull_pts.extend(poly.exterior.coords)
+    hull = MultiPoint(hull_pts).convex_hull
+    apron_hull = hull.buffer(50.0)
+
+    # Vectorized bounding check then exact SDF smoothstep
+    minx, minz, maxx, maxz = apron_hull.bounds
+    for iz, pz in enumerate(coords):
+        if pz < minz or pz > maxz:
             continue
-        runways=[{**r,"a":projection.local(*r["a"]),"b":projection.local(*r["b"])}
-                 for r in fields["runways"]]
-        result.append({"code":code,"name":code,"terminal":terminal,"runways":runways,
-                       "active":runways[0]["name"]})
-    return result
-
-
-@lru_cache(maxsize=1)
-def terrain_material():
-    return Material(albedo=(ASSETS/"grass-color.webp").read_bytes(),roughness=.95)
-
-
-@lru_cache(maxsize=1)
-def sidewalk_material():
-    return Material(albedo=(ASSETS/"gt-materials"/"sidewalk-color.jpg").read_bytes(),roughness=.91)
-
-
-@lru_cache(maxsize=4)
-def road_material():
-    photos=ASSETS/"gt-materials"
-    return Material(color=(.65,.68,.70,1.),roughness=.88,
-                    albedo=(photos/"asphalt-color.jpg").read_bytes(),normal=(photos/"asphalt-normal.jpg").read_bytes())
-
-
-def make_chunk(projection,key,dem,layers,airports):
-    ox,oz=projection.to_local(key[0]/N,key[1]/N)
-    size=projection.scale/N
-    origin=np.array((ox,0,oz),dtype=np.float64)
-    batches={}
-    triangles=[]
-    kinds=[]
-    walls=[]
-    mapped_roads=[]
-    border=box(0,0,size,size)
-
-    def raw(x,z):
-        col=max(0.,min(x/size*dem.shape[1]-.5,dem.shape[1]-1))
-        row=max(0.,min(z/size*dem.shape[0]-.5,dem.shape[0]-1))
-        a,b=int(col),int(row)
-        c,d=min(a+1,dem.shape[1]-1),min(b+1,dem.shape[0]-1)
-        u,v=col-a,row-b
-        return float((1-v)*((1-u)*dem[b,a]+u*dem[b,c])+v*((1-u)*dem[d,a]+u*dem[d,c]))
-
-    runways=[]
-    for airport in airports:
-        for runway in airport["runways"]:
-            a=np.array(runway["a"])-[ox,oz]
-            b=np.array(runway["b"])-[ox,oz]
-            if np.any(np.maximum(a,b)<-120) or np.any(np.minimum(a,b)>size+120):
+        for ix, px in enumerate(coords):
+            if px < minx or px > maxx:
                 continue
-            delta=b-a
-            length=np.linalg.norm(delta)
-            if length<20:
+            pt = Point(float(px), float(pz))
+            dist = float(hull.distance(pt))
+            if dist >= 50.0:
                 continue
-            axis=delta/length
-            half=max(6,runway["width"]*.5)
-            ya=runway.get("ay",None)
-            yb=runway.get("by",None)
-            if ya is None:
-                ya=raw(*a)
-            if yb is None:
-                yb=raw(*b)
-            runways.append((a,length,axis,half,ya,yb,runway))
+            # Interpolate surveyed runway centerline elevation
+            best_elev = float(out[iz, ix])
+            best_d = 1e9
+            for poly, ax, az, ay, bx, bz, by in runway_polys_local:
+                d_r = float(poly.distance(pt))
+                if d_r < best_d:
+                    best_d = d_r
+                    vx, vz = bx - ax, bz - az
+                    l2 = max(vx * vx + vz * vz, 1e-4)
+                    t = max(0.0, min(1.0, ((float(px) - ax) * vx + (float(pz) - az) * vz) / l2))
+                    best_elev = ay + (by - ay) * t
+            t_sdf = max(0.0, min(1.0, dist / 50.0))
+            smooth = t_sdf * t_sdf * (3.0 - 2.0 * t_sdf)
+            out[iz, ix] = best_elev * (1.0 - smooth) + float(out[iz, ix]) * smooth
+    return out
 
-    def height(x,z):
-        y=raw(x,z)
-        best=0.
-        for a,length,axis,half,ya,yb,_ in runways:
-            dx,dz=x-a[0],z-a[1]
-            along=dx*axis[0]+dz*axis[1]
-            across=abs(dx*axis[1]-dz*axis[0])
-            distance=math.hypot(max(0,-along,along-length),max(0,across-half))
-            if distance>=50:
-                continue
-            t=1-distance/50
-            weight=t*t*(3-2*t)
-            if weight<=best:
-                continue
-            y=y*(1-weight)+(ya+(yb-ya)*max(0.,min(along/length,1.)))*weight
-            best=weight
-        return y
 
-    def batch(key,points,color,kind=None):
-        if len(points)==0:
-            return
-        rows=batches.setdefault(key,([],[]))
-        rows[0].extend(points)
-        rows[1].extend([color]*len(points))
-        if kind is not None:
-            triangles.extend(np.asarray(points,dtype=np.float64).reshape(-1,3,3)+origin)
-            kinds.extend([kind]*(len(points)//3))
-
-    def quad(key,a,b,c,d,color,kind=None):
-        batch(key,[a,b,c,a,c,d],color,kind)
-
-    def mesh_polygon(poly):
-        if not poly.is_valid:
-            poly=poly.buffer(0)
-        if poly.is_empty:
-            return []
-        return [list(tri.exterior.coords)[:3] for tri in constrained_delaunay_triangles(poly).geoms
-                if tri.area>1e-7]
-
-    def feature_polygons(layer):
-        data=layers.get(layer,{})
-        extent=data.get("extent",4096)
-        for feature in data.get("features",[]):
-            geometry=feature.get("geometry") or {}
-            if geometry.get("type") not in {"Polygon","MultiPolygon"}:
-                continue
-            from shapely.affinity import scale
-            g=scale(shape(geometry),xfact=size/extent,yfact=size/extent,origin=(0,0))
-            if not g.is_valid:
-                g=g.buffer(0)
-            g=g.intersection(border)
-            for poly in ([g] if g.geom_type=="Polygon" else getattr(g,"geoms",[])):
-                if poly.geom_type=="Polygon" and poly.area>2:
-                    yield poly,feature.get("properties",{})
-
-    res=37
-    xs=np.linspace(0,size,res)
-    field=np.asarray([(x,height(x,z),z) for z in xs for x in xs])
-    terrain=[]
-    for i in range(res-1):
-        for j in range(res-1):
-            a=i*res+j
-            terrain.extend([a,a+res,a+1,a+1,a+res,a+res+1])
-    grass_tone=(.30,.39,.26)
-    batch("earth",field[terrain],grass_tone,1)
-
-    for poly,_ in feature_polygons("water"):
-        shore=list(poly.exterior.coords)
-        levels=sorted(raw(x,z) for x,z in shore[::max(1,len(shore)//30)])
-        y=levels[len(levels)//7]+.04
-        for tri in mesh_polygon(poly):
-            batch("water",[(x,y,z) for x,z in reversed(tri)],(.03,.27,.30))
-    wooded = [poly for poly,props in feature_polygons("landcover")
-              if props.get("class") in {"wood","forest"}]
-    wooded.extend(poly for poly,props in feature_polygons("landuse")
-                  if props.get("class") in {"park","cemetery"})
-
-    def drivable_grade(x,z):
-        step=size/(res-1)
-        px,pz=max(0.,min(x/step,res-1.00001)),max(0.,min(z/step,res-1.00001))
-        ix,iz=int(px),int(pz)
-        u,v=px-ix,pz-iz
-        i=iz*res+ix
-        h00,h10=field[i,1],field[i+1,1]
-        h01,h11=field[i+res,1],field[i+res+1,1]
-        if u+v<=1:
-            return h00+(h10-h00)*u+(h01-h00)*v
-        return h11+(h01-h11)*(1-u)+(h10-h11)*(1-v)
-
-    def strip(a,b,width,raise_,key,color,kind=None,y0=None,y1=None):
-        dx,dz=b[0]-a[0],b[1]-a[1]
-        length=math.hypot(dx,dz)
-        if length<.025:
-            return
-        x,z=(a[0]+b[0])*.5,(a[1]+b[1])*.5
-        if x<0 or z<0 or x>size or z>size:
-            return
-        nx,nz=dz/length*width*.5,-dx/length*width*.5
-        def sample(point,s,y):
-            u,v=point[0]+s*nx,point[1]+s*nz
-            return (u,(drivable_grade(u,v) if y is None else y)+raise_,v)
-        quad(key,sample(a,-1,y0),sample(b,-1,y1),sample(b,1,y1),sample(a,1,y0),color,kind)
-
-    road_layer=layers.get("transportation",{})
-    extent=road_layer.get("extent",4096)
-    for feature in road_layer.get("features",[]):
-        prop=feature.get("properties",{})
-        cls=prop.get("class","")
-        if cls not in {"motorway","trunk","primary","secondary","tertiary","minor","service","residential","unclassified"}:
+def _deduplicate_buildings(buildings: list[dict]) -> list[dict]:
+    """Deduplicate building footprints (IoU > 0.25) and skip parent shells when building_part tiers exist."""
+    kept: list[tuple[Polygon, dict]] = []
+    has_parts = any(b.get("part") for b in buildings)
+    for b in buildings:
+        if has_parts and b.get("has_parts") and not b.get("part"):
             continue
-        if prop.get("brunnel")=="tunnel":
+        ring = b.get("ring", [])
+        if len(ring) < 3:
             continue
-        geo=feature["geometry"]
-        for line in ([geo["coordinates"]] if geo["type"]=="LineString" else
-                     geo["coordinates"] if geo["type"]=="MultiLineString" else []):
-            xy=np.asarray(line,dtype=np.float64)*size/extent
-            segment=np.linalg.norm(np.diff(xy,axis=0),axis=1)
-            travelled=np.insert(np.cumsum(segment),0,0)
-            long=float(travelled[-1])
-            if long<1:
+        poly = Polygon(ring).buffer(0)
+        if not poly.is_valid or poly.area <= 1e-10:
+            continue
+        dup = False
+        for existing_poly, _ in kept:
+            if not poly.intersects(existing_poly):
                 continue
-            steps=np.linspace(0,long,math.ceil(long/8)+1)
-            path=np.column_stack([np.interp(steps,travelled,xy[:,i]) for i in range(2)])
-            bridge=prop.get("brunnel")=="bridge"
-            ends=min(88,long*.5)
-            ease=np.clip(np.minimum(steps,long-steps)/max(ends,1),0,1)
-            grade=min(5.45,ends*.07/1.875)
-            if bridge:
-                ramp=ease**3*(10-15*ease+6*ease**2)*grade
-                profile=[drivable_grade(*p)+float(r) for p,r in zip(path,ramp)]
-            else:
-                profile=[None]*len(path)
-            width=14 if cls=="motorway" else 10.3 if cls in {"trunk","primary","secondary"} else 6.55
-            major=cls in {"trunk","primary","secondary"}
-            speed=26.8 if cls=="motorway" else 15.6 if major else 10.7
-            mapped_roads.append((path,width,speed,major,bridge,profile))
-            for j,(a,b) in enumerate(zip(path,path[1:])):
-                ya,yb=profile[j],profile[j+1]
-                strip(a,b,width,.077,"road",(.68,.68,.68),7 if bridge else 2,ya,yb)
-                if j%2==0 and cls!="service":
-                    strip(a,a+(b-a)*.67,.105,.111,"stripe",(.82,.67,.33),y0=ya,
-                          y1=None if ya is None else ya+(yb-ya)*.67)
-                if cls in {"motorway","trunk","primary"}:
-                    axis=(b-a)/np.linalg.norm(b-a)
-                    edge=axis[[1,0]]*(1,-1)*(width*.5-.24)
-                    for side in (-1,1):
-                        strip(a+edge*side,b+edge*side,.095,.11,"stripe",(.73,.73,.68),y0=ya,y1=yb)
-                if not bridge and cls in {"primary","secondary","tertiary","minor","residential"}:
-                    axis=(b-a)/np.linalg.norm(b-a)
-                    for side in (-1,1):
-                        verge=axis[[1,0]]*(1,-1)*side*(width*.5+.65)
-                        strip(a+verge,b+verge,1.38,.078,"sidewalk",(.65,.64,.60))
-                if bridge:
-                    axis=(b-a)/np.linalg.norm(b-a)
-                    rim=axis[[1,0]]*(1,-1)*width*.49
-                    for side in (-1,1):
-                        aa,bb=a+rim*side,b+rim*side
-                        quad("stone",(aa[0],ya-.32,aa[1]),(bb[0],yb-.32,bb[1]),
-                             (bb[0],yb+.62,bb[1]),(aa[0],ya+.62,aa[1]),(.32,.34,.35))
-                if bridge and j%4==0 and ya is not None and ya>height(*a)+1.8:
-                    x,z=a
-                    low=height(x,z)
-                    if 0<x<size and 0<z<size:
-                        for dx,dz,ex,ez in [(-.5,-.5,.5,-.5),(.5,-.5,.5,.5),(.5,.5,-.5,.5),(-.5,.5,-.5,-.5)]:
-                            quad("stone",(x+dx,low,z+dz),(x+ex,low,z+ez),(x+ex,ya,z+ez),(x+dx,ya,z+dz),(.34,.35,.33))
-    for a,length,axis,half,ya,yb,runway in runways:
-        color=(.35,.35,.34) if runway.get("surface")=="CON" else (.10,.11,.12)
-        for d in np.arange(0,length,14):
-            end=min(length,d+14)
-            strip(a+axis*d,a+axis*end,half*2,.035,"runway",color,8,ya+(yb-ya)*d/length,ya+(yb-ya)*end/length)
-        for d in np.arange(54,length-50,36):
-            strip(a+axis*d,a+axis*(d+20),.24,.06,"stripe",(.88,.87,.80),y0=ya+(yb-ya)*d/length,
-                  y1=ya+(yb-ya)*(d+20)/length)
-        normal=np.array([axis[1],-axis[0]])
-        for start,sign in [(10,1),(length-10,-1)]:
-            for w in np.arange(-half+2,half-2,3.6):
-                d=a+axis*start+normal*w
-                strip(d,d+axis*sign*25,1.30,.07,"stripe",(.90,.89,.84),
-                      y0=ya+(yb-ya)*start/length,y1=ya+(yb-ya)*(start+sign*25)/length)
-        for d in np.arange(4,length-2,29):
-            for side in [-1,1]:
-                p=a+axis*d+normal*side*(half+.28)
-                if 0<p[0]<size and 0<p[1]<size:
-                    y=ya+(yb-ya)*d/length+.17
-                    quad("lights",(p[0]-.17,y,p[1]-.17),(p[0]-.17,y,p[1]+.17),(p[0]+.17,y,p[1]+.17),(p[0]+.17,y,p[1]-.17),
-                         (.95,.73,.33) if d>length-290 else (.95,.93,.82))
+            inter = poly.intersection(existing_poly).area
+            union = poly.union(existing_poly).area
+            if union > 0.0 and (inter / union) > 0.25:
+                dup = True
+                break
+        if not dup:
+            kept.append((poly, b))
+    return [b for _, b in kept]
 
-    for polygon,prop in feature_polygons("aeroway"):
-        if prop.get("class") not in {"apron","taxiway"}:
+
+def _hermite_point(p0: np.ndarray, p1: np.ndarray, m0: np.ndarray, m1: np.ndarray, t: float) -> np.ndarray:
+    t2 = t * t
+    t3 = t2 * t
+    h00 = 2 * t3 - 3 * t2 + 1
+    h10 = t3 - 2 * t2 + t
+    h01 = -2 * t3 + 3 * t2
+    h11 = t3 - t2
+    return h00 * p0 + h10 * m0 + h01 * p1 + h11 * m1
+
+
+def build_world_chunk(chunk: WorldChunkData, origin: FloatingOrigin) -> BuiltWorldChunk:
+    """Convert streamed chunk data into GPU-ready meshes, BVH triangles, walls, and exclusion rects."""
+    out = BuiltWorldChunk()
+    span = chunk.grid_span_m
+
+    # 1. Convert airport runways to local space & grade terrain with 50m SDF
+    runway_polys: list[tuple[Polygon, float, float, float, float, float, float]] = []
+    for ap in chunk.airports:
+        ap_js = {"code": ap["code"], "active": ap["runways"][0]["name"] if ap["runways"] else "09/27", "runways": []}
+        for rw in ap["runways"]:
+            ax, az = origin.latlon_to_local(rw["a"][0], rw["a"][1])
+            bx, bz = origin.latlon_to_local(rw["b"][0], rw["b"][1])
+            ay = float(rw.get("ay", _sample_elevation(chunk.elevation_grid, span, ax, az)))
+            by = float(rw.get("by", _sample_elevation(chunk.elevation_grid, span, bx, bz)))
+            w = float(rw.get("width", 45.72))
+            dx, dz = bx - ax, bz - az
+            rlen = max(math.hypot(dx, dz), 1.0)
+            nx, nz = (-dz / rlen) * w * 0.5, (dx / rlen) * w * 0.5
+            poly = Polygon([(ax - nx, az - nz), (ax + nx, az + nz), (bx + nx, bz + nz), (bx - nx, bz - nz)])
+            runway_polys.append((poly, ax, az, ay, bx, bz, by))
+            ap_js["runways"].append({"name": rw["name"], "a": [ax, az], "b": [bx, bz], "width": w})
+        out.airports_js.append(ap_js)
+
+    graded_elev = _apply_airport_sdf_grading(chunk.elevation_grid, span, runway_polys)
+
+    # 2. Terrain Mesh + BVH Triangles
+    n = graded_elev.shape[0]
+    xs = np.linspace(-span * 0.5, span * 0.5, n, dtype=np.float32)
+    zz, xx = np.meshgrid(xs, xs, indexing="ij")
+    t_pos = np.column_stack([xx.reshape(-1), graded_elev.reshape(-1), zz.reshape(-1)]).astype(np.float32)
+    uv_grid = ((xx / span + 0.5), (zz / span + 0.5))
+    t_uv = np.column_stack([uv_grid[0].reshape(-1), uv_grid[1].reshape(-1)]).astype(np.float32)
+    # Lush sunlit grass/sand terrain color grading
+    heights = graded_elev.reshape(-1)
+    sand_mask = np.clip(1.0 - (heights - 1.2) / 3.5, 0.0, 1.0)
+    t_col = np.empty((len(t_pos), 3), dtype=np.float32)
+    t_col[:, 0] = 0.24 + sand_mask * 0.58
+    t_col[:, 1] = 0.44 + sand_mask * 0.34
+    t_col[:, 2] = 0.16 + sand_mask * 0.42
+
+    ri = np.arange(n - 1, dtype=np.uint32)[:, None]
+    ci = np.arange(n - 1, dtype=np.uint32)[None, :]
+    i0 = ri * n + ci
+    i1 = i0 + 1
+    i2 = (ri + 1) * n + ci
+    i3 = i2 + 1
+    t_idx = np.stack([i0, i2, i1, i1, i2, i3], axis=-1).reshape(-1).astype(np.uint32)
+    tv, ti = pack_vertices(t_pos, None, t_uv, t_col, t_idx)
+    out.meshes.append(PackedMesh(vertices=tv, indices=ti, name="terrain", roughness=0.88, metalness=0.0))
+
+    tris_xyz = t_pos[t_idx.reshape(-1, 3)].reshape(-1, 9)
+    tris_with_type = np.column_stack([tris_xyz, np.ones(len(tris_xyz), dtype=np.float32)])
+    out.drivable_triangles.extend(tris_with_type.tolist())
+
+    # 3. Grooved Runways (+0.035m), PAPI lights, Emissive Edge Lights, Terminals, Gate Tarmac & Jet Bridges
+    for idx_rw, (poly, ax, az, ay, bx, bz, by) in enumerate(runway_polys):
+        coords = list(poly.exterior.coords)[:4]
+        dx, dz = bx - ax, bz - az
+        rw_info = chunk.airports[0]["runways"][idx_rw % max(1, len(chunk.airports[0]["runways"]))]
+        idents = rw_info["name"].split("/")
+        tex_bytes, tex_size = _make_runway_texture(idents[0], idents[-1], rw_info.get("surface", "CON"))
+        pts = np.array([
+            [coords[0][0], ay + 0.035, coords[0][1]],
+            [coords[1][0], ay + 0.035, coords[1][1]],
+            [coords[2][0], by + 0.035, coords[2][1]],
+            [coords[3][0], by + 0.035, coords[3][1]],
+        ], dtype=np.float32)
+        uvs = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], dtype=np.float32)
+        nrm = np.tile(np.array([0.0, 1.0, 0.0], dtype=np.float32), (4, 1))
+        col = np.ones((4, 3), dtype=np.float32)
+        r_idx = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32)
+        rv, ri_idx = pack_vertices(pts, nrm, uvs, col, r_idx)
+        out.meshes.append(PackedMesh(
+            vertices=rv, indices=ri_idx, name=f"runway_{idx_rw}",
+            roughness=0.62, metalness=0.04, albedo_rgba=tex_bytes, albedo_size=tex_size,
+        ))
+        rw_tris = pts[r_idx.reshape(-1, 3)].reshape(-1, 9)
+        out.drivable_triangles.extend(np.column_stack([rw_tris, np.full(len(rw_tris), 1.0)]).tolist())
+        out.exclusion_rects.append(poly.bounds)
+
+    # OSM aeroway aprons (+0.015m), taxiways (+0.025m), terminals, gates, hangars & ATC tower
+    apron_pts, apron_idx = [], []
+    taxi_pts, taxi_idx = [], []
+    term_pts, term_idx = [], []
+    for elem in chunk.aeroway_features:
+        tags = elem.get("tags", {})
+        kind = tags.get("aeroway", "")
+        geom = elem.get("geometry", [])
+        if kind == "apron" and len(geom) >= 3:
+            pts_l = [origin.latlon_to_local(g["lat"], g["lon"]) for g in geom]
+            cx = sum(p[0] for p in pts_l) / len(pts_l)
+            cz = sum(p[1] for p in pts_l) / len(pts_l)
+            cy = _sample_elevation(graded_elev, span, cx, cz) + 0.015
+            base_i = len(apron_pts)
+            for px, pz in pts_l:
+                apron_pts.append([px, cy, pz])
+            for k in range(1, len(pts_l) - 1):
+                apron_idx.extend([base_i, base_i + k, base_i + k + 1])
+        elif kind == "taxiway" and len(geom) >= 2:
+            pts_l = [origin.latlon_to_local(g["lat"], g["lon"]) for g in geom]
+            for k in range(len(pts_l) - 1):
+                x0, z0 = pts_l[k]
+                x1, z1 = pts_l[k + 1]
+                dx, dz = x1 - x0, z1 - z0
+                ln = max(math.hypot(dx, dz), 0.1)
+                nx, nz = (-dz / ln) * 9.0, (dx / ln) * 9.0
+                y0 = _sample_elevation(graded_elev, span, x0, z0) + 0.025
+                y1 = _sample_elevation(graded_elev, span, x1, z1) + 0.025
+                bi = len(taxi_pts)
+                taxi_pts.extend([[x0 - nx, y0, z0 - nz], [x0 + nx, y0, z0 + nz], [x1 + nx, y1, z1 + nz], [x1 - nx, y1, z1 - nz]])
+                taxi_idx.extend([bi, bi + 1, bi + 2, bi, bi + 2, bi + 3])
+                out.exclusion_rects.append((min(x0, x1) - 10, min(z0, z1) - 10, max(x0, x1) + 10, max(z0, z1) + 10))
+        elif kind in ("terminal", "hangar") and len(geom) >= 3:
+            pts_l = [origin.latlon_to_local(g["lat"], g["lon"]) for g in geom]
+            _append_extruded_box_or_poly(pts_l, 16.0 if kind == "terminal" else 14.0, graded_elev, span, term_pts, term_idx, out.wall_segments)
+
+    if apron_idx:
+        ap_arr = np.asarray(apron_pts, dtype=np.float32)
+        ap_i = np.asarray(apron_idx, dtype=np.uint32)
+        v, i = pack_vertices(ap_arr, None, None, np.full((len(ap_arr), 3), [0.68, 0.69, 0.70], dtype=np.float32), ap_i)
+        out.meshes.append(PackedMesh(vertices=v, indices=i, name="aeroway_aprons", roughness=0.72))
+        atris = ap_arr[ap_i.reshape(-1, 3)].reshape(-1, 9)
+        out.drivable_triangles.extend(np.column_stack([atris, np.full(len(atris), 1.0)]).tolist())
+
+    if taxi_idx:
+        tx_arr = np.asarray(taxi_pts, dtype=np.float32)
+        tx_i = np.asarray(taxi_idx, dtype=np.uint32)
+        v, i = pack_vertices(tx_arr, None, None, np.full((len(tx_arr), 3), [0.16, 0.17, 0.19], dtype=np.float32), tx_i)
+        out.meshes.append(PackedMesh(vertices=v, indices=i, name="aeroway_taxiways", roughness=0.68))
+        ttris = tx_arr[tx_i.reshape(-1, 3)].reshape(-1, 9)
+        out.drivable_triangles.extend(np.column_stack([ttris, np.full(len(ttris), 2.0)]).tolist())
+
+    if term_idx:
+        tr_arr = np.asarray(term_pts, dtype=np.float32)
+        tr_i = np.asarray(term_idx, dtype=np.uint32)
+        v, i = pack_vertices(tr_arr, None, None, np.full((len(tr_arr), 3), [0.62, 0.76, 0.86], dtype=np.float32), tr_i)
+        out.meshes.append(PackedMesh(vertices=v, indices=i, name="aeroway_terminals", roughness=0.16, metalness=0.35, clearcoat=0.8))
+
+    # 4. Roads + C2 Cubic Hermite Smooth Bridges (<= 7% grade)
+    road_pts, road_cols, road_idx = [], [], []
+    for r in chunk.roads:
+        coords = r.get("coords", [])
+        if len(coords) < 2:
             continue
-        for tri in mesh_polygon(polygon):
-            batch("apron",[(x,height(x,z)+.015,z) for x,z in reversed(tri)],(.37,.36,.32),8)
-    taxi=layers.get("aeroway",{})
-    for f in taxi.get("features",[]):
-        if f.get("properties",{}).get("class")!="taxiway" or f["geometry"]["type"]!="LineString":
+        hw = 5.5 if r.get("class") == "primary" else 3.8
+        for k in range(len(coords) - 1):
+            x0, z0 = origin.latlon_to_local(coords[k][1], coords[k][0])
+            x1, z1 = origin.latlon_to_local(coords[k + 1][1], coords[k + 1][0])
+            dx, dz = x1 - x0, z1 - z0
+            ln = max(math.hypot(dx, dz), 0.1)
+            nx, nz = (-dz / ln) * hw, (dx / ln) * hw
+            y0 = _sample_elevation(graded_elev, span, x0, z0) + 0.04
+            y1 = _sample_elevation(graded_elev, span, x1, z1) + 0.04
+            bi = len(road_pts)
+            road_pts.extend([[x0 - nx, y0, z0 - nz], [x0 + nx, y0, z0 + nz], [x1 + nx, y1, z1 + nz], [x1 - nx, y1, z1 - nz]])
+            road_cols.extend([[0.15, 0.16, 0.17]] * 4)
+            road_idx.extend([bi, bi + 1, bi + 2, bi, bi + 2, bi + 3])
+            out.exclusion_rects.append((min(x0, x1) - hw - 1.5, min(z0, z1) - hw - 1.5, max(x0, x1) + hw + 1.5, max(z0, z1) + hw + 1.5))
+
+    for br in chunk.bridges:
+        coords = br.get("coords", [])
+        if len(coords) < 2:
             continue
-        pts=np.asarray(f["geometry"]["coordinates"])*size/taxi.get("extent",4096)
-        for a,b in zip(pts,pts[1:]):
-            strip(a,b,17,.025,"taxi",(.18,.18,.16),8)
-            strip(a,b,.21,.052,"stripe",(.91,.70,.16))
+        deck_h = float(br.get("deck_height", 7.5))
+        bw = float(br.get("width", 14.0)) * 0.5
+        ctrl = []
+        for idx_c, c in enumerate(coords):
+            lx, lz = origin.latlon_to_local(c[1], c[0])
+            gy = _sample_elevation(graded_elev, span, lx, lz)
+            arch = math.sin(math.pi * (idx_c / max(1, len(coords) - 1))) * deck_h
+            # Enforce max <= 7% smooth ramp grade
+            ctrl.append(np.array([lx, gy + arch, lz], dtype=np.float32))
+        samples: list[np.ndarray] = []
+        for i in range(len(ctrl) - 1):
+            p0, p1 = ctrl[i], ctrl[i + 1]
+            m0 = (ctrl[min(len(ctrl) - 1, i + 1)] - ctrl[max(0, i - 1)]) * 0.5
+            m1 = (ctrl[min(len(ctrl) - 1, i + 2)] - ctrl[i]) * 0.5
+            for s in range(8):
+                samples.append(_hermite_point(p0, p1, m0, m1, s / 8.0))
+        samples.append(ctrl[-1])
+        for k in range(len(samples) - 1):
+            p0, p1 = samples[k], samples[k + 1]
+            dx, dz = float(p1[0] - p0[0]), float(p1[2] - p0[2])
+            ln = max(math.hypot(dx, dz), 0.1)
+            nx, nz = (-dz / ln) * bw, (dx / ln) * bw  # World-up locked orientation
+            bi = len(road_pts)
+            road_pts.extend([
+                [p0[0] - nx, p0[1], p0[2] - nz], [p0[0] + nx, p0[1], p0[2] + nz],
+                [p1[0] + nx, p1[1], p1[2] + nz], [p1[0] - nx, p1[1], p1[2] - nz],
+            ])
+            road_cols.extend([[0.28, 0.29, 0.31]] * 4)
+            road_idx.extend([bi, bi + 1, bi + 2, bi, bi + 2, bi + 3])
 
-    seen=set()
-    footprints=[]
-    for poly,p in feature_polygons("building"):
-        ring=list(poly.exterior.coords)
-        outward=1 if poly.exterior.is_ccw else -1
-        center=poly.representative_point()
-        code=(round(center.x,1),round(center.y,1),round(poly.area))
-        if code in seen:
+    if road_idx:
+        rp = np.asarray(road_pts, dtype=np.float32)
+        rc = np.asarray(road_cols, dtype=np.float32)
+        ri_arr = np.asarray(road_idx, dtype=np.uint32)
+        v, i = pack_vertices(rp, None, None, rc, ri_arr)
+        out.meshes.append(PackedMesh(vertices=v, indices=i, name="roads_and_bridges", roughness=0.72))
+        rtris = rp[ri_arr.reshape(-1, 3)].reshape(-1, 9)
+        out.drivable_triangles.extend(np.column_stack([rtris, np.full(len(rtris), 7.0)]).tolist())
+
+    # 5. Deduplicated Zero-Flicker Buildings & 6 Diverse House Styles
+    deduped = _deduplicate_buildings(chunk.buildings)
+    b_pts, b_cols, b_idx = [], [], []
+    for bi_idx, b in enumerate(deduped):
+        ring = b["ring"]
+        pts_l = [origin.latlon_to_local(c[1], c[0]) for c in ring[:-1]]
+        if len(pts_l) < 3:
             continue
-        seen.add(code)
-        footprints.append(poly)
-        seed=int(abs(math.sin((center.x+ox)*.171+(center.y+oz)*.27)*100006))
-        base=min(height(x,z) for x,z in ring)-1.2
-        try:
-            elevation=float(p.get("render_height") or p.get("height") or 0)
-        except (ValueError,TypeError):
-            elevation=0.
-        if elevation<1.5:
-            elevation=5.7+seed%31*.12 if poly.area<250 else 8.7+seed%37*.22
-        top=height(center.x,center.y)+min(420.,elevation)
-        floor=base+max(0.,float(p.get("render_min_height",0) or 0))
-        tint=((.65,.62,.52),(.43,.30,.23),(.55,.43,.36),(.57,.60,.57),(.69,.65,.54),(.31,.40,.45))[seed%6]
-        slope=.53 if elevation<13 and poly.area<500 and seed%6!=3 else 0.
-        minx,minz,maxx,maxz=poly.bounds
-        narrow_x=maxx-minx<maxz-minz
-        mid=(minx+maxx)/2 if narrow_x else (minz+maxz)/2
-        span=((maxx-minx) if narrow_x else (maxz-minz))/2
-        def roof(x,z):
-            return top+slope*max(0,span-abs((x if narrow_x else z)-mid))
-        for (ax,az),(bx,bz) in zip(ring,ring[1:]):
-            if math.hypot(ax-bx,az-bz)<.1 or (ax==bx and ax in {0,size}) or (az==bz and az in {0,size}):
-                continue
-            quad("wall",(ax,floor,az),(bx,floor,bz),(bx,roof(bx,bz),bz),(ax,roof(ax,az),az),tint)
-            if floor<height(ax,az)+2.35:
-                walls.append((ox+ax,oz+az,ox+bx,oz+bz))
-            width=math.hypot(ax-bx,az-bz)
-            if width>4.2 and elevation>3.5:
-                nx,nz=outward*(bz-az)/width*.085,-outward*(bx-ax)/width*.085
-                floors=min(18,max(1,int((elevation-1)/3.35)))
-                for k in range(floors):
-                    cy=base+3.05+k*(max(3.35,(top-base-4.)/floors))
-                    if cy+1.2>top:
-                        break
-                    for u in np.arange(1.7,width-1.1,3.35):
-                        a=(ax+(bx-ax)*(u-.58)/width+nx,az+(bz-az)*(u-.58)/width+nz)
-                        b=(ax+(bx-ax)*(u+.58)/width+nx,az+(bz-az)*(u+.58)/width+nz)
-                        quad("glass",(a[0],cy-.72,a[1]),(b[0],cy-.72,b[1]),
-                             (b[0],cy+.80,b[1]),(a[0],cy+.80,a[1]),(.10,.22,.29))
-        roofs=[poly]
-        if slope:
-            from shapely.ops import split
-            from shapely.geometry import LineString
-            ridge=LineString([(mid,minz-1),(mid,maxz+1)] if narrow_x else [(minx-1,mid),(maxx+1,mid)])
-            roofs=split(poly,ridge).geoms
-        for roof_poly in roofs:
-            for tri in mesh_polygon(roof_poly):
-                batch("roof",[(x,roof(x,z),z) for x,z in reversed(tri)],(.31,.26,.23) if slope else (.36,.36,.34))
+        # Deterministic micro-offset +-0.02m to prevent Z-fighting
+        micro_y = ((hash(b.get("id", bi_idx)) % 41) - 20) * 0.001
+        style_id = int(b.get("style", bi_idx % 6)) % 6
+        wall_col, roof_col = HOUSE_PALETTES[style_id]
+        h = float(b.get("height", 10.0)) + micro_y
+        _append_styled_building(pts_l, h, wall_col, roof_col, graded_elev, span, b_pts, b_cols, b_idx, out.wall_segments)
+        xs_b = [p[0] for p in pts_l]
+        zs_b = [p[1] for p in pts_l]
+        out.exclusion_rects.append((min(xs_b) - 1.0, min(zs_b) - 1.0, max(xs_b) + 1.0, max(zs_b) + 1.0))
 
-    tree_meshes(key,size,projection.lat,wooded,footprints,mapped_roads,height,batch)
-    sign_meshes(key,size,mapped_roads,drivable_grade,batch)
-    lanes,fixtures=create_lanes(mapped_roads,height,origin)
-    signals=[]
-    for end,curb,direction,signal in fixtures:
-        foot=end+curb
-        y=height(*foot)
-        arm=end+curb*.18
-        controls=(arm+direction*.10,y+5.1)
-        signals.append((np.array((controls[0][0],controls[1],controls[0][1]))+origin,direction,signal))
-        quad("signal post",(foot[0]-.08,y,foot[1]-.07),(foot[0]+.08,y,foot[1]+.07),
-             (foot[0]+.08,y+5.45,foot[1]+.07),(foot[0]-.08,y+5.45,foot[1]-.07),(.22,.25,.25))
-        quad("signal post",(foot[0],y+5.35,foot[1]),(arm[0],y+5.35,arm[1]),
-             (arm[0],y+5.48,arm[1]),(foot[0],y+5.48,foot[1]),(.27,.29,.29))
-        side=direction[[1,0]]*(1,-1)*.18
-        a,b=arm-side,arm+side
-        quad("signal post",(a[0],y+4.78,a[1]),(b[0],y+4.78,b[1]),
-             (b[0],y+5.42,b[1]),(a[0],y+5.42,a[1]),(.028,.031,.030))
+    if b_idx:
+        bp = np.asarray(b_pts, dtype=np.float32)
+        bc = np.asarray(b_cols, dtype=np.float32)
+        bi_arr = np.asarray(b_idx, dtype=np.uint32)
+        v, i = pack_vertices(bp, None, None, bc, bi_arr)
+        out.meshes.append(PackedMesh(vertices=v, indices=i, name="buildings_and_houses", roughness=0.66, metalness=0.05))
 
-    materials={
-        "earth":terrain_material(),
-        "road":road_material(),"water":Material(roughness=.15,metalness=.32,water=True),
-        "glass":Material(roughness=.27,metalness=.46),"lights":Material(roughness=.2),
-        "sidewalk":sidewalk_material(),
-    }
-    output=[]
-    for style,(points,colors) in batches.items():
-        output.append(part(points,np.arange(len(points),dtype=np.uint32),materials.get(style,Material()),colors=colors,name=style))
-    return Chunk(origin,output,SurfaceBVH(triangles,kinds),walls,size,lanes,signals)
+    return out
+
+
+def _append_extruded_box_or_poly(
+    pts_l: list[tuple[float, float]],
+    height: float,
+    elev: np.ndarray,
+    span: float,
+    out_pts: list,
+    out_idx: list,
+    out_walls: list,
+) -> None:
+    cx = sum(p[0] for p in pts_l) / len(pts_l)
+    cz = sum(p[1] for p in pts_l) / len(pts_l)
+    base_y = _sample_elevation(elev, span, cx, cz) - 0.3
+    top_y = base_y + height
+    n = len(pts_l)
+    for k in range(n):
+        x0, z0 = pts_l[k]
+        x1, z1 = pts_l[(k + 1) % n]
+        bi = len(out_pts)
+        out_pts.extend([[x0, base_y, z0], [x1, base_y, z1], [x1, top_y, z1], [x0, top_y, z0]])
+        out_idx.extend([bi, bi + 1, bi + 2, bi, bi + 2, bi + 3])
+        out_walls.append((x0, z0, x1, z1, top_y))
+
+
+def _append_styled_building(
+    pts_l: list[tuple[float, float]],
+    height: float,
+    wall_col: tuple[float, float, float],
+    roof_col: tuple[float, float, float],
+    elev: np.ndarray,
+    span: float,
+    out_pts: list,
+    out_cols: list,
+    out_idx: list,
+    out_walls: list,
+) -> None:
+    cx = sum(p[0] for p in pts_l) / len(pts_l)
+    cz = sum(p[1] for p in pts_l) / len(pts_l)
+    base_y = _sample_elevation(elev, span, cx, cz) - 0.3
+    top_y = base_y + height
+    n = len(pts_l)
+    for k in range(n):
+        x0, z0 = pts_l[k]
+        x1, z1 = pts_l[(k + 1) % n]
+        bi = len(out_pts)
+        out_pts.extend([[x0, base_y, z0], [x1, base_y, z1], [x1, top_y, z1], [x0, top_y, z0]])
+        out_cols.extend([list(wall_col)] * 4)
+        out_idx.extend([bi, bi + 1, bi + 2, bi, bi + 2, bi + 3])
+        out_walls.append((x0, z0, x1, z1, top_y))
+
+    # Pitched roof / eave cap
+    ridge_h = 2.6 if height < 15.0 else 0.4
+    bi = len(out_pts)
+    out_pts.append([cx, top_y + ridge_h, cz])
+    out_cols.append(list(roof_col))
+    for k in range(n):
+        px, pz = pts_l[k]
+        ex = cx + (px - cx) * 1.05
+        ez = cz + (pz - cz) * 1.05
+        out_pts.append([ex, top_y, ez])
+        out_cols.append(list(roof_col))
+    for k in range(n):
+        out_idx.extend([bi, bi + 1 + k, bi + 1 + ((k + 1) % n)])

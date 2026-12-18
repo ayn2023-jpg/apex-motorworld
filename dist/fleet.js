@@ -10,6 +10,5 @@ export const fleet=[
   {id:'max8-x',modelId:'max8',name:'737 MAX 8 Experimental · 5,000 kt',length:39.52,mass:72000,wing:127,thrust:3.83,rotate:68,max:2572.22,roll:.48,experimental:true},
   {id:'a380-x',modelId:'fleet2',name:'A380 Experimental · 20,000 kt',length:72.72,mass:510000,wing:845,thrust:3.65,rotate:75,max:20000*1852/3600,roll:.55,experimental:true,unlimitedAltitude:true},
 ];
-
 export const flapAngles=[0,10,20,35];
 export const flapLimits=[Infinity,121,104,86];

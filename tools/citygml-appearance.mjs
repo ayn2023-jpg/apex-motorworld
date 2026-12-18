@@ -1,6 +1,35 @@
 import {existsSync} from 'node:fs';
 import {dirname,resolve,sep} from 'node:path';
-import {ShapeUtils,Vector2} from '../dist/vendor/three.module.js';
+
+function triangulate2D(contour) {
+  const n = contour.length;
+  if (n < 3) return [];
+  const idx = Array.from({length: n}, (_, i) => i);
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const a = contour[i], b = contour[(i + 1) % n];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  if (area < 0) idx.reverse();
+  const tris = [];
+  let guard = n * n;
+  while (idx.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let i = 0; i < idx.length; i++) {
+      const a = contour[idx[(i + idx.length - 1) % idx.length]];
+      const b = contour[idx[i]];
+      const c = contour[idx[(i + 1) % idx.length]];
+      if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 0) continue;
+      tris.push([idx[(i + idx.length - 1) % idx.length], idx[i], idx[(i + 1) % idx.length]]);
+      idx.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break;
+  }
+  if (idx.length === 3) tris.push([idx[0], idx[1], idx[2]]);
+  return tris;
+}
 
 const nums=text=>text.trim().split(/\s+/).map(Number);
 const attr=(tag,name)=>tag.match(new RegExp('(?:^|\\s)'+name+'=["\']([^"\']+)["\']'))?.[1];
@@ -61,8 +90,8 @@ export function detailedBuilding(geo,textures,toLocal){
       if(Math.hypot(...normal)<.005)continue;
       const drop=normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
       const [u,v]=[0,1,2].filter(i=>i!==drop);
-      const projected=outlines.map(ring=>ring.map(point=>new Vector2(point[u],point[v])));
-      const triangles=ShapeUtils.triangulateShape(projected[0],projected.slice(1));
+      const projected=outlines[0].map(point=>[point[u],point[v]]);
+      const triangles=triangulate2D(projected);
       const textured=!!image&&uvs.every(pair=>pair?.every(Number.isFinite));
       const xyz=[],uv=[];
       for(const triangle of triangles)for(const i of triangle){

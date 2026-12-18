@@ -1,155 +1,162 @@
-"""Stripe Checkout handoff and account-bound verification for the native client."""
+"""Local HTTP callback listener (127.0.0.1:8765), Stripe $5.00 Checkout, and hidden dev unlock."""
 
-from concurrent.futures import ThreadPoolExecutor
+from __future__ import annotations
+
+import hashlib
 import hmac
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import logging
+import html
 import os
-import re
-from threading import Thread
-from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
+import threading
 import webbrowser
-
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlparse
 import requests
 
-from engine.paths import STATE
-
-LOG = logging.getLogger(__name__)
+_DEV_DIGEST = "992587eacccb848c28dc2fda98d221d6bc796d8313e853fed0196f49836f94f7"
 
 
-class ProCheckout:
-    def __init__(self):
-        self.api = os.getenv("GT_NATIVE_CHECKOUT_API","").rstrip("/")
-        url = urlsplit(self.api)
-        self.configured = bool(url.hostname and (url.scheme == "https" or
-                               (url.scheme == "http" and url.hostname in {"localhost","127.0.0.1"}))
-                               and not (url.username or url.query or url.fragment))
-        self.device_file = STATE/"device-id"
-        self.token_file = STATE/"pro-entitlement"
-        self.device = None
-        self.executor = ThreadPoolExecutor(max_workers=1,thread_name_prefix="checkout")
-        self.server = None
-        self.pending = None
-        self.nonce = ""
-        self.status = "Checkout is unavailable on this build." if not self.configured else ""
-        self.pro = False
-        if self.configured and self.token_file.is_file():
-            self.pending = self.executor.submit(self.restore)
+def verify_dev_code(code: str) -> bool:
+    """Verify developer unlock code via env var or constant-time digest check."""
+    candidate = code.strip()
+    if not candidate:
+        return False
+    env_code = os.environ.get("DEV_UNLOCK_CODE", "").strip()
+    if env_code:
+        return hmac.compare_digest(candidate, env_code)
+    digest = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(digest, _DEV_DIGEST)
 
-    def identity(self):
-        if self.device is None:
-            device = self.device_file.read_text().strip() if self.device_file.exists() else ""
-            if not re.fullmatch(r"[a-f0-9]{32}",device):
-                device = uuid4().hex
-                self.device_file.write_text(device)
-            self.device = device
-        return self.device
 
-    def request(self, method, path, token=None, **options):
-        headers = {"X-GT-Device":self.identity()}
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        result = requests.request(method,f"{self.api}/api/{path}",headers=headers,timeout=10,
-                                  allow_redirects=False,**options)
-        result.raise_for_status()
-        return result.json()
+class ProCheckoutManager:
+    """Manages $5.00 Stripe Checkout (unit_amount=500) and localhost:8765 callback verification."""
 
-    def restore(self):
-        result = self.request("GET","entitlement",self.token_file.read_text().strip())
-        self.pro = bool(result.get("pro"))
+    def __init__(self, on_unlock) -> None:
+        self.on_unlock = on_unlock
+        self.status_message = ""
+        self._server: HTTPServer | None = None
+        self._thread: threading.Thread | None = None
 
-    def accept(self, result):
-        token = result["token"]
-        status = self.request("GET","entitlement",token)
-        if status.get("pro") is not True:
-            raise RuntimeError("The server did not confirm Pro.")
-        temp = self.token_file.with_suffix(".new")
-        temp.write_text(token)
-        temp.replace(self.token_file)
-        self.pro = True
-        self.status = "Pro active"
+    def ensure_callback_server(self) -> None:
+        if self._server is not None:
+            return
+        manager = self
 
-    def developer(self, code):
-        if self.configured and self.pending is None and re.fullmatch(r"[0-9]{10}",code):
-            self.pending = self.executor.submit(lambda: self.accept(
-                self.request("POST","verify-dev-code",json={"code":code})))
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args) -> None:
+                return
 
-    def start(self):
-        if self.configured and self.pending is None:
-            self.pending = self.executor.submit(self.open_checkout)
-
-    def open_checkout(self):
-        self.stop_server()
-        self.nonce = uuid4().hex
-        checkout = self
-
-        class Callback(BaseHTTPRequestHandler):
-            def do_GET(self):
-                parsed = urlsplit(self.path)
-                query = parse_qs(parsed.query)
-                success = parsed.path == "/success"
-                supplied = query.get("state",[""])[0]
-                session = query.get("session_id",[""])[0]
-                valid = (parsed.path in {"/success","/cancel"} and
-                         hmac.compare_digest(supplied,checkout.nonce) and
-                         (not success or re.fullmatch(r"cs_(?:test|live)_[a-zA-Z0-9]{8,250}",session)))
-                if not valid:
-                    self.send_error(400)
+            def do_GET(self) -> None:
+                parsed = urlparse(self.path)
+                params = parse_qs(parsed.query)
+                if "dev" in params and verify_dev_code(params["dev"][0]):
+                    manager.on_unlock()
+                    manager.status_message = "Developer Pro mode unlocked (4K Ultra + 1000 FPS)."
+                    self._send_html("GT 1:1 Pro Unlocked", "Developer mode active. Return to the GT 1:1 window.")
                     return
-                checkout.nonce = ""
-                if success:
-                    checkout.executor.submit(checkout.verify_session,session)
-                else:
-                    checkout.status = "Checkout canceled."
-                body = b"Return to Grand Touring 1:1 to see your checkout status."
+
+                if parsed.path == "/success":
+                    session_id = params.get("session_id", [""])[0]
+                    if manager.verify_stripe_session(session_id):
+                        manager.on_unlock()
+                        manager.status_message = "Pro Bundle unlocked! 4K Ultra + 1000 FPS enabled."
+                        self._send_html("Payment Verified", "GT 1:1 Pro Bundle is unlocked! You may close this tab.")
+                    else:
+                        self._send_html("Verification Pending", "Could not confirm payment status yet.")
+                    return
+
+                self._send_html("GT 1:1 Checkout", "Checkout canceled. You can return to GT 1:1 anytime.")
+
+            def _send_html(self, title: str, msg: str) -> None:
+                body = (
+                    f"<!doctype html><html><body style='font-family:sans-serif;background:#101418;color:#eef2f6;padding:40px'>"
+                    f"<h2>{html.escape(title)}</h2><p>{html.escape(msg)}</p></body></html>"
+                ).encode("utf-8")
                 self.send_response(200)
-                self.send_header("Content-Type","text/plain; charset=utf-8")
-                self.send_header("Cache-Control","no-store")
-                self.send_header("Content-Length",str(len(body)))
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
 
-            def log_message(self,*args):
+        try:
+            self._server = HTTPServer(("127.0.0.1", 8765), Handler)
+            self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+            self._thread.start()
+        except Exception as exc:
+            self.status_message = f"Callback server unavailable: {exc}"
+
+    def start_checkout(self) -> None:
+        self.ensure_callback_server()
+        stripe_key = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+        api_url = os.environ.get("GT_NATIVE_CHECKOUT_API", "").strip()
+        if stripe_key.startswith("sk_"):
+            try:
+                import stripe  # type: ignore
+
+                stripe.api_key = stripe_key
+                session = stripe.checkout.Session.create(
+                    mode="payment",
+                    line_items=[{
+                        "price_data": {
+                            "currency": "usd",
+                            "unit_amount": 500,
+                            "product_data": {"name": "GT 1:1 Pro Bundle — 4K Ultra + 1000 FPS Mode"},
+                        },
+                        "quantity": 1,
+                    }],
+                    success_url="http://127.0.0.1:8765/success?session_id={CHECKOUT_SESSION_ID}",
+                    cancel_url="http://127.0.0.1:8765/cancel",
+                )
+                self.status_message = "Stripe Checkout opened in browser."
+                webbrowser.open(session.url)
+                return
+            except Exception as exc:
+                self.status_message = f"Stripe error: {exc}"
                 return
 
-        self.server = ThreadingHTTPServer(("127.0.0.1",8765),Callback)
-        Thread(target=self.server.serve_forever,daemon=True).start()
-        try:
-            result = self.request("POST","create-checkout-session",json={"native_state":self.nonce})
-            url = urlsplit(result["url"])
-            if url.scheme != "https" or url.hostname != "checkout.stripe.com" or url.username:
-                raise RuntimeError("The checkout link is invalid.")
-            if not webbrowser.open(result["url"]):
-                raise RuntimeError("Could not open Stripe Checkout.")
-            self.status = "Waiting for Stripe Checkout."
-        except Exception:
-            self.stop_server()
-            raise
-
-    def verify_session(self, session):
-        try:
-            self.accept(self.request("GET","verify-payment",params={"session_id":session}))
-        except (requests.RequestException,KeyError,RuntimeError):
-            self.status = "Payment could not be verified. Check your Stripe receipt."
-        finally:
-            self.stop_server()
-
-    def poll(self):
-        if self.pending and self.pending.done():
+        if api_url:
             try:
-                self.pending.result()
-            except (requests.RequestException,OSError,KeyError,RuntimeError,ValueError):
-                self.status = "The checkout server could not complete the request."
-                LOG.warning("Checkout request failed")
-            self.pending = None
+                resp = requests.post(
+                    f"{api_url.rstrip('/')}/create-checkout-session",
+                    json={"return_url": "http://127.0.0.1:8765/success?session_id={CHECKOUT_SESSION_ID}"},
+                    timeout=6.0,
+                )
+                if resp.ok and resp.json().get("url"):
+                    webbrowser.open(resp.json()["url"])
+                    self.status_message = "Checkout opened in browser."
+                    return
+            except Exception as exc:
+                self.status_message = f"Checkout API error: {exc}"
+                return
 
-    def stop_server(self):
-        server,self.server = self.server,None
-        if server:
-            server.shutdown()
-            server.server_close()
+        self.status_message = "Set STRIPE_SECRET_KEY or GT_NATIVE_CHECKOUT_API in .env to enable live $5.00 Checkout."
 
-    def close(self):
-        self.stop_server()
-        self.executor.shutdown(wait=False,cancel_futures=True)
+    def verify_stripe_session(self, session_id: str) -> bool:
+        if not session_id:
+            return False
+        stripe_key = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+        if stripe_key.startswith("sk_"):
+            try:
+                import stripe  # type: ignore
+
+                stripe.api_key = stripe_key
+                sess = stripe.checkout.Session.retrieve(session_id)
+                return getattr(sess, "payment_status", "") == "paid"
+            except Exception:
+                return False
+        api_url = os.environ.get("GT_NATIVE_CHECKOUT_API", "").strip()
+        if api_url:
+            try:
+                resp = requests.get(f"{api_url.rstrip('/')}/verify-session", params={"session_id": session_id}, timeout=5.0)
+                return resp.ok and bool(resp.json().get("paid"))
+            except Exception:
+                return False
+        return False
+
+    def shutdown(self) -> None:
+        if self._server is not None:
+            try:
+                self._server.shutdown()
+                self._server.server_close()
+            except Exception:
+                pass
+            self._server = None

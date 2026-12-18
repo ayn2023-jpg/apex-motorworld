@@ -26,6 +26,7 @@ const specs = [
   ['city-bus','Zedone City Bus','commercial-bus','Transit diesel RWD',305,12600,100,1500,2750,7.49,.48,.43,'#16647c','commercial'],
   ['semi','DAF XF 2013','commercial-semi','Heavy diesel RWD',550,24100,146,2790,2600,8.40,.49,.34,'#39657b','commercial'],
 ];
+
 export const cars=specs.map(([id,name,model,type,hp,mass,top,torque,redline,wheelbase,radius,front,shade,profile,description])=>({
   id,name,model,type,hp,mass,top,torque,redline,wheelbase,radius,front,shade,profile,
   description:description||`${type} · Animated road wheels, steering and digital instruments.`,
@@ -44,7 +45,6 @@ export const japanRegions=[
   ...[['mutsu','Mutsu'],['ajigasawa','Ajigasawa'],['morioka','Morioka'],['miyako','Miyako'],['muroran','Muroran'],['sarabetsu','Sarabetsu']].map(([id,name])=>({...sapporo,id,name})),
 ];
 export const japan={id:'japan',name:'Japan',kind:'Open world',tag:'Seven cities and towns',weather:'clear'};
-
 export const cityDistricts=[
   'Financial District','SoHo & Village','Lower East Side','Chelsea','Midtown','East Midtown',
   'Upper West Side','Upper East Side','Morningside Heights','Central Harlem','East Harlem',
@@ -59,21 +59,17 @@ export const cityDistricts=[
   'Bayside & Douglaston','Jamaica & St. Albans','Cambria Heights & Laurelton','Rockaway',
   'St. George & North Shore','New Dorp & Mid-Island','Tottenville & South Shore',
 ];
-
 export const qualityLevels = {
   balanced:{ ratio:1, shadow:1024, terrain:128, scenery:.59, clouds:4, rain:270 },
   high:{ ratio:1.4, shadow:2048, terrain:170, scenery:1, clouds:5, rain:490 },
   ultra:{ ratio:2, shadow:3072, terrain:228, scenery:1.42, clouds:6, rain:800 },
 };
-
 export const viewDistances={compact:.72,standard:1,extended:1.45,panorama:1.9};
-
 export const cameraNames = ['Chase', 'Cockpit', 'Hood'];
 export const clamp = (v,min,max) => Math.max(min,Math.min(v,max));
 export const mix = (a,b,t) => a+(b-a)*t;
 export const mod = (v,n) => ((v%n)+n)%n;
 export const wrapAngle = v => mod(v+Math.PI,Math.PI*2)-Math.PI;
-
 export function random(seed) {
   let state=seed>>>0;
   return () => {
@@ -81,7 +77,6 @@ export function random(seed) {
     return state/4294967296;
   };
 }
-
 export function formatTime(seconds) {
   if (!Number.isFinite(seconds)) return '—';
   const ms=Math.max(0,Math.floor(seconds*1000));

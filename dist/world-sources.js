@@ -58,7 +58,8 @@ function pump(){
     Promise.resolve().then(async()=>{
       const hit=job.disk&&await read(job.url);if(hit)return hit;
       const signal=AbortSignal.any([job.signal,AbortSignal.timeout(12000)]);
-      const res=await fetch(job.url,{mode:'cors',credentials:'omit',signal});
+      const sameOrigin=new URL(job.url,location.href).origin===location.origin;
+      const res=await fetch(job.url,sameOrigin?{credentials:'same-origin',signal}:{mode:'cors',credentials:'omit',signal});
       if(!res.ok)throw Error('Map source returned '+res.status);
       const blob=await res.blob();if(!blob.size||blob.type.includes('text/html'))throw Error('Tile has no map data');
       const policy=res.headers.get('cache-control')||'';

@@ -7,7 +7,6 @@ export const marinas=[
   {id:'east-river-marina',name:'East River Boat Garage',x:994,z:3500,heading:-3,marina:true},
   {id:'jamaica-bay-marina',name:'Jamaica Bay Boat Garage',x:14916,z:16414,heading:Math.PI,marina:true},
 ];
-
 export const boats=[
   {id:'runabout',name:'Harbor Runabout',length:6.1,width:2.24,mass:1240,power:119000,top:19.6,draft:.39,response:1.22,color:'#23536d'},
   {id:'patrol',name:'Utility RIB',length:7.4,width:2.62,mass:1750,power:186000,top:23.5,draft:.44,response:1.38,color:'#a54b2a'},
@@ -16,7 +15,6 @@ export const boats=[
   {id:'superyacht',name:'Superyacht',model:'superyacht',length:95,width:20.85,mass:3450000,power:9800000,top:12.2,draft:4.2,response:.12,color:'#dae1e4',bridgeHeight:12.6,bridgeForward:.19},
   {id:'missouri',name:'Missouri',model:'missouri',length:265,width:33,mass:47500000,power:158000000,top:16.1,draft:6.25,response:.065,color:'#74818a',bridgeHeight:23.5,bridgeForward:.19},
 ];
-
 export async function replaceBoatModel(spec,color){
   const raw=await loadFleetModel(spec.model);
   const {root}=normalizeFleetModel(raw,spec.length,-Math.PI/2,0);
@@ -27,12 +25,10 @@ export async function replaceBoatModel(spec,color){
   });
   return root;
 }
-
 export function waterWave(x,z,t,wet=0){
   const sway=x*.36+z*.26-t*1.55+Math.sin(-x*.102+z*.119+t*.42)*.56;
   return (.15*Math.sin(sway)+.029*Math.sin(sway*2+.45)+.079*Math.sin(-x*.32+z*.68+t*2.25)+.033*Math.sin(x*.86-z*.45-t*2.7))*(1+wet*.65);
 }
-
 export function hullClear(spec,depth,x,z,yaw,margin=0,lead=0){
   const fx=Math.sin(yaw),fz=Math.cos(yaw),halfLength=spec.length*.45,halfWidth=spec.width*.44;
   function wet(a,b){return depth(x+a*fx+b*fz,z+a*fz-b*fx)>spec.draft+margin;}
@@ -40,7 +36,6 @@ export function hullClear(spec,depth,x,z,yaw,margin=0,lead=0){
     wet(0,halfWidth)&&wet(0,-halfWidth)&&wet(halfLength*.74,halfWidth*.74)&&wet(halfLength*.74,-halfWidth*.74)&&
     wet(-halfLength*.74,halfWidth*.74)&&wet(-halfLength*.74,-halfWidth*.74);
 }
-
 export function boatBerth(spec,marina,data){
   const depth=data.boatDepth??data.waterDepth;
   const distances=spec.length<35?[0,9,18,33,55,90,130]:[108,140,180,230,295,375,520];
@@ -53,7 +48,6 @@ export function boatBerth(spec,marina,data){
   }
   return null;
 }
-
 export function createBoat(spec,marina,data,level){
   const berth=boatBerth(spec,marina,data);
   if(!berth)throw new Error('No clear water for that hull near the marinas');
@@ -107,12 +101,10 @@ export function createBoat(spec,marina,data,level){
   function anchor(){if(Math.abs(s.v)>1.05)return false;s.parked=!s.parked;return true;}
   return {state:s,spec,marina:berth.marina,berth,update,anchor};
 }
-
 function part(group,material,size,x,y,z){
   const m=new THREE.Mesh(new THREE.BoxGeometry(...size),material);m.position.set(x,y,z);group.add(m);return m;
 }
 const paint=(color,roughness=.56)=>new THREE.MeshStandardMaterial({color,roughness,metalness:.12,side:THREE.DoubleSide});
-
 export function boatVisual(spec,color){
   if(spec.length>=15)return shipVisual(spec.model?{...spec,id:spec.length>=65?'destroyer':'cruiser'}:spec,color);
   const group=new THREE.Group();
@@ -152,8 +144,6 @@ export function boatVisual(spec,color){
   part(group,deck,[w*.235,.20,l*.09],0,.91,-l*.51);
   return group;
 }
-
-
 function shipVisual(spec,tint){
   const group=new THREE.Group(),warship=spec.id==='destroyer',l=spec.length,w=spec.width;
   const topsides=paint(tint||spec.color,.33),bottom=paint(warship?0x423737:0x17262e,.64);
@@ -204,7 +194,6 @@ function shipVisual(spec,tint){
     .lineTo(-transom.beam*.48,-spec.draft*.72).lineTo(0,-spec.draft*.95).lineTo(transom.beam*.48,-spec.draft*.72)
     .lineTo(transom.beam*.91,.06).lineTo(transom.beam,transom.sheer).closePath();
   const stern=new THREE.Mesh(new THREE.ShapeGeometry(back),topsides);stern.position.z=transom.z;group.add(stern);
-
   function loft(y,depth,width,front,back,material,edge=.11){
     const p=new THREE.Shape().moveTo(-width*.42,back).lineTo(width*.42,back)
       .quadraticCurveTo(width*.5,back,width*.5,back+edge)
@@ -288,7 +277,6 @@ function shipVisual(spec,tint){
   }
   return group;
 }
-
 export function makeMarinas(scene,data,level){
   const wood=paint(0x7a624d,.91),metal=paint(0x3d4b51,.81),rubber=paint(0x202429,.83);
   const floats=[];
@@ -306,4 +294,3 @@ export function makeMarinas(scene,data,level){
   }
   return (time,wet)=>{for(const g of floats)g.position.y=level+waterWave(g.position.x,g.position.z,time,wet)*.48;};
 }
-

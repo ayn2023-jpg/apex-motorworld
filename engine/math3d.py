@@ -1,98 +1,141 @@
-"""Right-handed, +Z vehicle transforms, CSM orthographic matrices, and frustum culling."""
+"""3D math utilities, Floating Origin ENU projection, and CSM matrix helpers."""
+
+from __future__ import annotations
 
 import math
-
+from dataclasses import dataclass
 import numpy as np
 
-
-def unit(v):
-    return v / max(1e-9, np.linalg.norm(v))
+EARTH_RADIUS_M = 6378137.0
 
 
-def translation(p):
-    m = np.eye(4, dtype=np.float32)
-    m[:3, 3] = p
+@dataclass
+class FloatingOrigin:
+    """Double-precision lat/lon anchor that re-centers local float32 space beyond 500m."""
+
+    origin_lat: float = 44.8820
+    origin_lon: float = -93.2218
+    world_offset_x: float = 0.0
+    world_offset_z: float = 0.0
+    rebase_threshold_m: float = 500.0
+
+    def latlon_to_local(self, lat: float, lon: float) -> tuple[float, float]:
+        """Convert WGS84 lat/lon to local meters (+X east, -Z north / +Z south-screen)."""
+        dlat = math.radians(lat - self.origin_lat)
+        dlon = math.radians(lon - self.origin_lon)
+        cos_lat = math.cos(math.radians(self.origin_lat))
+        east = dlon * EARTH_RADIUS_M * cos_lat
+        north = dlat * EARTH_RADIUS_M
+        return float(east - self.world_offset_x), float(-north - self.world_offset_z)
+
+    def local_to_latlon(self, x: float, z: float) -> tuple[float, float]:
+        """Convert local meters back to WGS84 (lat, lon) in float64 precision."""
+        east = float(x) + self.world_offset_x
+        north = -(float(z) + self.world_offset_z)
+        cos_lat = max(0.05, math.cos(math.radians(self.origin_lat)))
+        lat = self.origin_lat + math.degrees(north / EARTH_RADIUS_M)
+        lon = self.origin_lon + math.degrees(east / (EARTH_RADIUS_M * cos_lat))
+        return lat, lon
+
+    def maybe_rebase(self, player_x: float, player_z: float) -> tuple[float, float] | None:
+        """Shift origin if local coordinates exceed 500m; return (dx, dz) delta applied."""
+        if math.hypot(player_x, player_z) <= self.rebase_threshold_m:
+            return None
+        new_lat, new_lon = self.local_to_latlon(player_x, player_z)
+        self.origin_lat = new_lat
+        self.origin_lon = new_lon
+        self.world_offset_x = 0.0
+        self.world_offset_z = 0.0
+        return (-player_x, -player_z)
+
+    def teleport(self, lat: float, lon: float) -> None:
+        self.origin_lat = float(lat)
+        self.origin_lon = float(lon)
+        self.world_offset_x = 0.0
+        self.world_offset_z = 0.0
+
+
+def normalize(v: np.ndarray) -> np.ndarray:
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-8 else np.array([0.0, 1.0, 0.0], dtype=np.float32)
+
+
+def perspective_matrix(fov_deg: float, aspect: float, near: float = 0.5, far: float = 30000.0) -> np.ndarray:
+    """Right-handed perspective projection with wgpu [0, 1] depth range (near=0.5, far=30000.0)."""
+    f = 1.0 / math.tan(math.radians(fov_deg) * 0.5)
+    a = max(aspect, 0.1)
+    m = np.zeros((4, 4), dtype=np.float32)
+    m[0, 0] = f / a
+    m[1, 1] = f
+    m[2, 2] = far / (near - far)
+    m[2, 3] = (far * near) / (near - far)
+    m[3, 2] = -1.0
     return m
 
 
-def scale(s):
-    return np.diag((*np.broadcast_to(s, (3,)), 1)).astype(np.float32)
+def look_at_matrix(eye: np.ndarray, target: np.ndarray, up: np.ndarray | None = None) -> np.ndarray:
+    """Right-handed camera view matrix."""
+    if up is None:
+        up = np.array([0.0, 1.0, 0.0], dtype=np.float32)
+    f = normalize(target - eye)
+    s = normalize(np.cross(f, up))
+    u = np.cross(s, f)
+    m = np.eye(4, dtype=np.float32)
+    m[0, :3] = s
+    m[1, :3] = u
+    m[2, :3] = -f
+    m[0, 3] = -float(np.dot(s, eye))
+    m[1, 3] = -float(np.dot(u, eye))
+    m[2, 3] = float(np.dot(f, eye))
+    return m
 
 
-def rotation(yaw=0.0, pitch=0.0, roll=0.0):
-    a, b = math.cos(yaw), math.sin(yaw)
-    c, d = math.cos(pitch), math.sin(pitch)
-    e, f = math.cos(roll), math.sin(roll)
-    return np.array([[a * e + b * d * f, -a * f + b * d * e, b * c, 0],
-                     [c * f, c * e, -d, 0],
-                     [-b * e + a * d * f, b * f + a * d * e, a * c, 0],
-                     [0, 0, 0, 1]], dtype=np.float32)
+def ortho_matrix(left: float, right: float, bottom: float, top: float, near: float, far: float) -> np.ndarray:
+    m = np.eye(4, dtype=np.float32)
+    m[0, 0] = 2.0 / (right - left)
+    m[1, 1] = 2.0 / (top - bottom)
+    m[2, 2] = 1.0 / (near - far)
+    m[0, 3] = -(right + left) / (right - left)
+    m[1, 3] = -(top + bottom) / (top - bottom)
+    m[2, 3] = near / (near - far)
+    return m
 
 
-def quaternion(q):
-    x, y, z, w = q
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 0],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 0],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), 0],
-        [0, 0, 0, 1],
-    ], dtype=np.float32)
+def model_trs(pos: tuple[float, float, float], yaw: float = 0.0, pitch: float = 0.0, roll: float = 0.0, scale: float | tuple[float, float, float] = 1.0) -> np.ndarray:
+    """Construct Y-up model matrix (Y=yaw, X=pitch, Z=roll) in column-major friendly float32."""
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cr, sr = math.cos(roll), math.sin(roll)
+    ry = np.array([[cy, 0, sy, 0], [0, 1, 0, 0], [-sy, 0, cy, 0], [0, 0, 0, 1]], dtype=np.float32)
+    rx = np.array([[1, 0, 0, 0], [0, cp, -sp, 0], [0, sp, cp, 0], [0, 0, 0, 1]], dtype=np.float32)
+    rz = np.array([[cr, -sr, 0, 0], [sr, cr, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], dtype=np.float32)
+    if isinstance(scale, (int, float)):
+        sx = sy_s = sz = float(scale)
+    else:
+        sx, sy_s, sz = float(scale[0]), float(scale[1]), float(scale[2])
+    s = np.diag([sx, sy_s, sz, 1.0]).astype(np.float32)
+    mat = ry @ rx @ rz @ s
+    mat[0, 3], mat[1, 3], mat[2, 3] = float(pos[0]), float(pos[1]), float(pos[2])
+    return mat
 
 
-def perspective(fovy, aspect, near=0.5, far=30000.):
-    s = 1 / math.tan(math.radians(fovy) / 2)
-    return np.array([[s / aspect, 0, 0, 0], [0, s, 0, 0],
-                     [0, 0, far / (near - far), near * far / (near - far)],
-                     [0, 0, -1, 0]], dtype=np.float32)
+def slerp_angles(current: tuple[float, float], target: tuple[float, float], dt: float, tau: float = 0.12) -> tuple[float, float]:
+    """Smoothly interpolate pitch & roll toward terrain normal over 0.12s without snapping."""
+    alpha = 1.0 - math.exp(-dt / max(tau * 0.35, 1e-4))
+    return (
+        current[0] + (target[0] - current[0]) * alpha,
+        current[1] + (target[1] - current[1]) * alpha,
+    )
 
 
-def orthographic(left, right, bottom, top, near, far):
-    return np.array([
-        [2.0 / (right - left), 0, 0, -(right + left) / (right - left)],
-        [0, 2.0 / (top - bottom), 0, -(top + bottom) / (top - bottom)],
-        [0, 0, 1.0 / (near - far), near / (near - far)],
-        [0, 0, 0, 1],
-    ], dtype=np.float32)
-
-
-def look_at(eye, target):
-    eye, target = np.asarray(eye, dtype=np.float64), np.asarray(target, dtype=np.float64)
-    back = unit(eye - target)
-    up_ref = np.array((0., 0., 1.)) if abs(back[1]) > 0.999 else np.array((0., 1., 0.))
-    right = unit(np.cross(up_ref, back))
-    up = np.cross(back, right)
-    view = np.eye(4, dtype=np.float32)
-    view[:3, :3] = right, up, back
-    view[:3, 3] = -view[:3, :3] @ eye
-    return view
-
-
-def csm_matrix(center, sun_dir, radius):
-    center = np.asarray(center, dtype=np.float64)
-    sun = unit(np.asarray(sun_dir, dtype=np.float64))
-    texel = (2.0 * radius) / 2048.0
-    snapped = np.floor(center / texel) * texel
-    eye = snapped + sun * (radius * 2.5 + 150.0)
-    view = look_at(eye, snapped)
-    proj = orthographic(-radius, radius, -radius, radius, 1.0, radius * 5.0 + 350.0)
-    return proj @ view
-
-
-def frustum_planes(vp):
-    """Extract 6 normalized clip planes from view-projection matrix."""
-    planes = np.array([
-        vp[3] + vp[0],
-        vp[3] - vp[0],
-        vp[3] + vp[1],
-        vp[3] - vp[1],
-        vp[2],
-        vp[3] - vp[2],
-    ], dtype=np.float32)
-    norms = np.linalg.norm(planes[:, :3], axis=1, keepdims=True)
-    return planes / np.maximum(norms, 1e-8)
-
-
-def sphere_visible(planes, center, radius):
-    """Fast O(1) sphere-vs-frustum check."""
-    dists = planes[:, :3] @ center + planes[:, 3]
-    return bool(np.all(dists >= -radius))
+def build_csm_matrices(eye: np.ndarray, sun_dir: np.ndarray, radii: tuple[float, float, float] = (45.0, 220.0, 1100.0)) -> list[np.ndarray]:
+    """Build 3 texel-snapped orthographic directional light matrices around camera."""
+    ldir = normalize(sun_dir)
+    up = np.array([0.0, 0.0, 1.0], dtype=np.float32) if abs(ldir[1]) > 0.96 else np.array([0.0, 1.0, 0.0], dtype=np.float32)
+    mats = []
+    for r in radii:
+        light_pos = eye + ldir * (r * 1.5)
+        view = look_at_matrix(light_pos, eye, up)
+        proj = ortho_matrix(-r, r, -r, r, 0.5, r * 3.5)
+        mats.append((proj @ view).T.copy())
+    return mats

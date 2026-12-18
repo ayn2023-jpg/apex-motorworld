@@ -193,8 +193,8 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
         else if(Math.abs(dx)<=1&&Math.abs(dy)<=1)displace(image,true);
       }
       for(const neighbor of tiles.values())if(neighbor!==c&&Math.abs(neighbor.x-x)<=1&&Math.abs(neighbor.y-y)<=1)neighbor.features?.refreshBorders();
-      if(dem.status==='rejected'||layers.status==='rejected')throw Error('A terrain or street layer is unavailable');
-    })().catch(()=>{if(!signal.aborted){c.retry=performance.now()+30000;failures++;}});
+      if(dem.status==='rejected'||layers.status==='rejected')throw Error('A terrain or street layer is unavailable: '+(dem.reason?.message??layers.reason?.message??'unknown'));
+    })().catch(err=>{if(!signal.aborted){console.warn('Chunk load failed:',x,y,err);c.retry=performance.now()+30000;failures++;}});
     return c;
   }
   function displace(t,borderOnly=false){
