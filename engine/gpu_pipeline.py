@@ -46,13 +46,17 @@ class Pipeline:
     def __init__(self, canvas):
         self.canvas = canvas
         self.adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance", canvas=canvas)
-        self.device = self.adapter.request_device_sync(label="GT 1:1")
+        self.device = self.adapter.request_device_sync(label="GT 101")
         self.queue = self.device.queue
         self.context = canvas.get_context("wgpu")
         self.target_format = self.context.get_preferred_format(self.adapter)
         self.context.configure(device=self.device, format=self.target_format)
         self.size = (0, 0)
-        self.hdr = self.depth = self.velocity = None
+        self.hdr = self.depth = None
+        self.render_scale = 1.
+        self.antialias = True
+        self.grade_settings = self.buffer(16)
+        self.grade_sampler = self.device.create_sampler(mag_filter="linear",min_filter="linear")
         self.textures = {}
         self.scene = self.buffer(SCENE_SIZE)
         gpu = self.device
@@ -94,7 +98,7 @@ class Pipeline:
                       "targets": [{"format": self.target_format}]},
         )
         self.sampler = gpu.create_sampler(address_mode_u="repeat", address_mode_v="repeat",
-                                          mag_filter="linear", min_filter="linear", mipmap_filter="linear")
+                                          mag_filter="linear", min_filter="linear", mipmap_filter="linear", max_anisotropy=8)
         self.white = self.image(None, True, (255, 255, 255, 255))
         self.flat_normal = self.image(None, False, (128, 128, 255, 255))
 
@@ -176,22 +180,26 @@ class Pipeline:
         if self.hdr is not None:
             self.hdr.destroy()
             self.depth.destroy()
-            self.velocity.destroy()
         self.size = size
         extent = (*size, 1)
         render = wgpu.TextureUsage.RENDER_ATTACHMENT
         sample = wgpu.TextureUsage.TEXTURE_BINDING
         self.hdr = self.device.create_texture(size=extent, format=HDR_FORMAT, usage=render | sample)
         self.depth = self.device.create_texture(size=extent, format=DEPTH_FORMAT, usage=render)
-        self.velocity = self.device.create_texture(size=extent, format="rg16float", usage=render | sample)
-        self.grade_bind = self.device.create_bind_group(layout=self.grade.get_bind_group_layout(0),
-                                                       entries=[{"binding": 0, "resource": self.hdr.create_view()}])
+        self.grade_bind = self.device.create_bind_group(layout=self.grade.get_bind_group_layout(0), entries=[
+            {"binding": 0, "resource": self.hdr.create_view()},
+            {"binding": 1, "resource": self.grade_sampler},
+            {"binding": 2, "resource": {"buffer":self.grade_settings}},
+        ])
 
     def draw(self, view_projection, eye, sun, weather, objects):
         width, height = self.canvas.get_physical_size()
         if min(width,height) <= 0:
             return
-        self.resize((width,height))
+        limit = self.device.limits["max-texture-dimension-2d"]
+        factor = min(self.render_scale,limit/max(width,height))
+        self.resize((max(1,round(width*factor)),max(1,round(height*factor))))
+        self.queue.write_buffer(self.grade_settings,0,np.array((self.antialias,0,0,0),dtype=np.float32))
         inverse = np.linalg.inv(view_projection)
         world = np.concatenate((view_projection.T.ravel(), inverse.T.ravel(), (*eye,1), sun, weather))
         self.queue.write_buffer(self.scene, 0, world.astype(np.float32))

@@ -69,8 +69,8 @@ def make_chunk(projection,key,dem,layers,airports):
     border=box(0,0,size,size)
 
     def raw(x,z):
-        col=np.clip(x/size*dem.shape[1]-.5,0,dem.shape[1]-1)
-        row=np.clip(z/size*dem.shape[0]-.5,0,dem.shape[0]-1)
+        col=max(0.,min(x/size*dem.shape[1]-.5,dem.shape[1]-1))
+        row=max(0.,min(z/size*dem.shape[0]-.5,dem.shape[0]-1))
         a,b=int(col),int(row)
         c,d=min(a+1,dem.shape[1]-1),min(b+1,dem.shape[0]-1)
         u,v=col-a,row-b
@@ -111,7 +111,7 @@ def make_chunk(projection,key,dem,layers,airports):
             weight=t*t*(3-2*t)
             if weight<=best:
                 continue
-            y=raw(x,z)*(1-weight)+(ya+(yb-ya)*np.clip(along/length,0,1))*weight
+            y=y*(1-weight)+(ya+(yb-ya)*max(0.,min(along/length,1.)))*weight
             best=weight
         return y
 
@@ -174,6 +174,18 @@ def make_chunk(projection,key,dem,layers,airports):
     wooded.extend(poly for poly,props in feature_polygons("landuse")
                   if props.get("class") in {"park","cemetery"})
 
+    def drivable_grade(x,z):
+        step=size/(res-1)
+        px,pz=max(0.,min(x/step,res-1.00001)),max(0.,min(z/step,res-1.00001))
+        ix,iz=int(px),int(pz)
+        u,v=px-ix,pz-iz
+        i=iz*res+ix
+        h00,h10=field[i,1],field[i+1,1]
+        h01,h11=field[i+res,1],field[i+res+1,1]
+        if u+v<=1:
+            return h00+(h10-h00)*u+(h01-h00)*v
+        return h11+(h01-h11)*(1-u)+(h10-h11)*(1-v)
+
     def strip(a,b,width,raise_,key,color,kind=None,y0=None,y1=None):
         dx,dz=b[0]-a[0],b[1]-a[1]
         length=math.hypot(dx,dz)
@@ -185,7 +197,7 @@ def make_chunk(projection,key,dem,layers,airports):
         nx,nz=dz/length*width*.5,-dx/length*width*.5
         def sample(point,s,y):
             u,v=point[0]+s*nx,point[1]+s*nz
-            return (u,(height(u,v) if y is None else y)+raise_,v)
+            return (u,(drivable_grade(u,v) if y is None else y)+raise_,v)
         quad(key,sample(a,-1,y0),sample(b,-1,y1),sample(b,1,y1),sample(a,1,y0),color,kind)
 
     road_layer=layers.get("transportation",{})
@@ -214,7 +226,7 @@ def make_chunk(projection,key,dem,layers,airports):
             grade=min(5.45,ends*.07/1.875)
             if bridge:
                 ramp=ease**3*(10-15*ease+6*ease**2)*grade
-                profile=[height(*p)+float(r) for p,r in zip(path,ramp)]
+                profile=[drivable_grade(*p)+float(r) for p,r in zip(path,ramp)]
             else:
                 profile=[None]*len(path)
             width=14 if cls=="motorway" else 10.3 if cls in {"trunk","primary","secondary"} else 6.55
@@ -223,10 +235,15 @@ def make_chunk(projection,key,dem,layers,airports):
             mapped_roads.append((path,width,speed,major,bridge,profile))
             for j,(a,b) in enumerate(zip(path,path[1:])):
                 ya,yb=profile[j],profile[j+1]
-                strip(a,b,width,.02,"road",(.68,.68,.68),7 if bridge else 2,ya,yb)
+                strip(a,b,width,.077,"road",(.68,.68,.68),7 if bridge else 2,ya,yb)
                 if j%2==0 and cls!="service":
-                    strip(a,a+(b-a)*.67,.105,.047,"stripe",(.82,.67,.33),y0=ya,
+                    strip(a,a+(b-a)*.67,.105,.111,"stripe",(.82,.67,.33),y0=ya,
                           y1=None if ya is None else ya+(yb-ya)*.67)
+                if cls in {"motorway","trunk","primary"}:
+                    axis=(b-a)/np.linalg.norm(b-a)
+                    edge=axis[[1,0]]*(1,-1)*(width*.5-.24)
+                    for side in (-1,1):
+                        strip(a+edge*side,b+edge*side,.095,.11,"stripe",(.73,.73,.68),y0=ya,y1=yb)
                 if bridge:
                     axis=(b-a)/np.linalg.norm(b-a)
                     rim=axis[[1,0]]*(1,-1)*width*.49
@@ -313,7 +330,7 @@ def make_chunk(projection,key,dem,layers,airports):
             width=math.hypot(ax-bx,az-bz)
             if width>4.2 and elevation>3.5:
                 nx,nz=(bz-az)/width*.045,-(bx-ax)/width*.045
-                for k in range(min(20,max(1,int((elevation-1)/3.35)))):
+                for k in range(min(13,max(1,int((elevation-1)/3.35)))):
                     cy=top-1.45-k*3.35
                     if cy<base+1.2:
                         break

@@ -1,4 +1,4 @@
-"""GT1:1 local game host, tile API, Checkout, and WebSocket rooms."""
+"""GT 101 local game host, tile API, Checkout, and WebSocket rooms."""
 
 import argparse
 import asyncio
@@ -21,7 +21,6 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError
 import stripe
 import uvicorn
@@ -98,7 +97,7 @@ async def lifespan(_app):
     ROOMS.clear()
 
 
-app = FastAPI(title="GT1:1 World", lifespan=lifespan)
+app = FastAPI(title="GT 101 World", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=sorted(ORIGINS), allow_methods=["GET", "POST"],
                    allow_headers=["Authorization", "Content-Type", "X-GT-Device"],
                    expose_headers=["Content-Type"])
@@ -149,7 +148,7 @@ def start_checkout(request: Request, x_gt_device: str = Header(default=""), body
             "cancel_url": cancel_url,
             "client_reference_id": device, "metadata": {"product": PRODUCT},
             "line_items": [{"quantity": 1, "price_data": {
-                "currency": "usd", "unit_amount": COST, "product_data": {"name": "GT1:1 Pro"},
+                "currency": "usd", "unit_amount": COST, "product_data": {"name": "GT 101 Pro"},
             }}],
         })
     except stripe.StripeError as error:
@@ -289,7 +288,10 @@ async def multiplayer(socket: WebSocket, room_id: str):
             ROOMS.pop(room_id, None)
 
 
-app.mount("/", StaticFiles(directory=DIST, html=True), name="game")
+@app.get("/")
+def game_home():
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse("https://ayn2023-jpg.github.io/apex-motorworld/")
 
 
 if __name__ == "__main__":

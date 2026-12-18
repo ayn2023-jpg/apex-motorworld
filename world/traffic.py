@@ -17,14 +17,16 @@ class Lane:
     speed: float
     signal: tuple | None = None
 
-    def at(self, along):
+    def sample(self,along):
         side = min(len(self.points)-2, max(0, np.searchsorted(self.distance,along,side="right")-1))
         a,b = self.points[side:side+2]
         amount = np.clip((along-self.distance[side])/(self.distance[side+1]-self.distance[side]),0.,1.)
-        point = a+(b-a)*amount
-        yaw = math.atan2(b[0]-a[0],b[2]-a[2])
-        pitch = -math.atan2(b[1]-a[1],math.hypot(b[0]-a[0],b[2]-a[2]))
-        return point,yaw,pitch
+        return a+(b-a)*amount
+
+    def at(self,along):
+        point=self.sample(along)
+        dx,dy,dz=self.sample(along+2.5)-self.sample(along-2.5)
+        return point,math.atan2(dx,dz),-math.atan2(dy,math.hypot(dx,dz))
 
 
 def signal_phase(signal, moment):
@@ -33,7 +35,7 @@ def signal_phase(signal, moment):
     return "green" if t < 11.5 else "yellow" if t < 14.0 else "red"
 
 
-def create_lanes(roads, height, origin):
+def create_lanes(roads, height, origin, left=False):
     intersections = {}
     for path,width,speed,major,bridge,profile in roads:
         if bridge:
@@ -53,8 +55,8 @@ def create_lanes(roads, height, origin):
             direction = segments / distance[:,None]
             corner = np.vstack((direction[0], direction[:-1]+direction[1:], direction[-1]))
             corner /= np.maximum(np.linalg.norm(corner,axis=1)[:,None], 1e-6)
-            right = corner[:,[1,0]] * (1,-1)
-            center = line+right*width*.24
+            right = corner[:,[1,0]] * (-1,1)
+            center = line+right*width*(-.24 if left else .24)
             ground = [height(*q) if y is None else y for q,y in zip(center,elevations)]
             points = np.column_stack((center[:,0],np.asarray(ground)+.055,center[:,1]))
             key = tuple(np.rint(line[-1]/2.5).astype(int))
@@ -96,13 +98,13 @@ class Traffic:
         self.cars = []
         self.cooldown = 0.
 
-    def update(self, dt, moment, position, lanes):
+    def update(self, dt, moment, position, lanes, limit=9):
         self.cooldown -= dt
         if self.cooldown <= 0:
             self.cooldown = 1.15
             self.cars = [c for c in self.cars if c.along < c.lane.distance[-1] - 1.
                          and np.linalg.norm(c.lane.at(c.along)[0]-position) < 190.]
-            if len(self.cars) < 9:
+            if len(self.cars) < limit:
                 occupied = {id(c.lane) for c in self.cars}
                 candidates = [(lane,float(lane.distance[-1] * .18)) for lane in lanes
                               if 40 < lane.distance[-1] and id(lane) not in occupied]

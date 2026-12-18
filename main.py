@@ -1,4 +1,4 @@
-"""GT 1:1 native Windows entry point."""
+"""GT 101 native Windows entry point."""
 
 import argparse
 import json
@@ -14,7 +14,9 @@ import numpy as np
 from rendercanvas.glfw import RenderCanvas, loop
 from wgpu.utils.imgui import ImguiRenderer
 
+from engine.frontend import Frontend
 from engine.gpu_pipeline import Pipeline
+from engine.preferences import Preferences, PRESETS
 from engine.math3d import look_at, perspective, rotation, translation
 from engine.mesh import Material, part
 from engine.paths import STATE
@@ -24,10 +26,11 @@ from vehicles.audio import VehicleAudio
 from vehicles.models import load_model
 from vehicles.physics_runtime import Simulation
 from world.data_streamer import DataStreamer, FloatingOrigin, LOCATIONS, Projection
+from world.japan import JapanStreamer, REGIONS
 from world.mesher_cities import local_airports
 from world.traffic import RED, YELLOW, GREEN, Traffic, signal_phase
 
-LOG = logging.getLogger("GT 1:1")
+LOG = logging.getLogger("GT 101")
 FIXED_STEP = 1 / 120
 CAR_CAMERAS = ("Chase", "Cockpit", "Hood", "Bumper", "Far chase")
 FLIGHT_CAMERAS = ("Chase", "Cockpit", "Wing", "Survey")
@@ -39,20 +42,25 @@ class Game:
         self.pipeline = Pipeline(canvas)
         LOG.info("GPU %s", self.pipeline.adapter.info)
         self.gui = ImguiRenderer(self.pipeline.device, canvas, self.pipeline.target_format)
-        self.gui.set_gui(self.draw_ui)
         self.sim = Simulation()
         self.lobby = Lobby(self.sim.catalog)
         self.checkout = ProCheckout()
+        self.preferences = Preferences.load()
+        self.frame_rate = 60.
+        self.fullscreen = False
+        self.menu_open = not args.smoke_test and not args.drive_now
+        self.session_started = not self.menu_open
+        self.japan_index = None
+        self.world_index = args.location
+        self.apply_preferences()
         self.audio = VehicleAudio()
+        self.audio.volume = self.preferences.volume
         if not args.smoke_test:
             self.audio.start()
         self.remote_models = {}
         self.remote_tags = []
         self.room_code = ""
         self.room_error = ""
-        self.dev_prompt = False
-        self.dev_code = ""
-        self.high_fps = False
         self.kind = args.vehicle
         self.model_index = 0
         self.camera = 0
@@ -83,14 +91,55 @@ class Game:
         self.camera_eye = None
         self.camera_target = None
         self.stream = None
-        self.change_location(args.location)
+        if args.japan is None:
+            self.change_location(args.location)
+        else:
+            self.change_japan(next(i for i,r in enumerate(REGIONS) if r["id"]==args.japan))
+        self.frontend = Frontend(self)
+        self.gui.set_gui(self.frontend.draw)
         self.canvas.add_event_handler(self.pointer, "pointer_down", "pointer_up", "pointer_move")
 
     def change_location(self, index):
         _, lat, lon, airport = LOCATIONS[index]
         self.load_location(index, lat, lon, airport)
 
-    def load_location(self, index, lat, lon, airport_code):
+    @property
+    def location_name(self):
+        if self.japan_index is not None:
+            return REGIONS[self.japan_index]["name"]+" / Japan"
+        return LOCATIONS[self.location][0] if self.location < len(LOCATIONS) else "Custom coordinates"
+
+    def apply_preferences(self):
+        scale,aa,radius,traffic_limit,_ = PRESETS[self.preferences.preset]
+        self.pipeline.render_scale = scale
+        self.pipeline.antialias = aa
+        self.view_radius = radius
+        self.traffic_limit = traffic_limit
+        if getattr(self,"stream",None) is not None:
+            self.stream.radius = radius + int(self.japan_index is not None)
+        self.canvas.set_update_mode("continuous",max_fps=self.preferences.frame_limit)
+
+    def save_preferences(self):
+        try:
+            self.preferences.save()
+        except OSError:
+            LOG.warning("Display settings could not be saved")
+
+    def toggle_fullscreen(self):
+        window = self.canvas._window
+        if self.fullscreen:
+            x,y,w,h = self.windowed_bounds
+            glfw.set_window_monitor(window,None,x,y,w,h,glfw.DONT_CARE)
+        else:
+            monitor = glfw.get_primary_monitor()
+            if monitor is None:
+                return
+            mode = glfw.get_video_mode(monitor)
+            self.windowed_bounds = (*glfw.get_window_pos(window),*glfw.get_window_size(window))
+            glfw.set_window_monitor(window,monitor,0,0,*mode.size,mode.refresh_rate)
+        self.fullscreen = not self.fullscreen
+
+    def reset_scene(self):
         if self.stream:
             self.stream.close()
         for _, drawables in self.terrain.values():
@@ -98,18 +147,49 @@ class Game:
                 self.pipeline.release(drawable)
         self.terrain.clear()
         self.traffic = Traffic()
+        for models in self.traffic_models.values():
+            for drawable in models:
+                self.pipeline.release(drawable)
+        self.traffic_models.clear()
+        for drawable in self.signal_models.values():
+            self.pipeline.release(drawable)
+        self.signal_models.clear()
+        self.session_started = False
+        self.ready = False
+        self.camera_eye = self.camera_target = None
+        self.accumulator = 0.
+        self.origin = FloatingOrigin()
+        self.last_ground = None
+
+    def load_location(self, index, lat, lon, airport_code):
+        self.reset_scene()
+        self.japan_index = None
+        if index < len(LOCATIONS):
+            self.world_index = index
         self.location = index
         self.latitude, self.longitude = lat, lon
         self.projection = Projection(lat, lon)
         self.airports = local_airports(self.projection)
         self.airport_code = airport_code
-        self.stream = DataStreamer(self.projection, self.airports)
-        self.origin = FloatingOrigin()
-        self.ready = False
-        self.camera_eye = self.camera_target = None
-        self.accumulator = 0.
+        self.stream = DataStreamer(self.projection,self.airports,radius=self.view_radius)
         self.spawn = (0., 0., 0.)
         self.airport = next((a for a in self.airports if a["code"] == self.airport_code), None)
+        self.set_spawn()
+
+    def change_japan(self,index):
+        self.reset_scene()
+        self.japan_index = index
+        region = REGIONS[index]
+        self.projection = Projection(*region["center"])
+        self.airports = []
+        self.airport = None
+        if self.kind != "car":
+            self.kind = "car"
+            self.model_index = 0
+            self.camera = 0
+        self.stream = JapanStreamer(self.projection,region["id"])
+        self.stream.radius = self.view_radius+1
+        self.spawn = self.stream.spawn
         self.set_spawn()
 
     def set_spawn(self):
@@ -127,7 +207,7 @@ class Game:
             else:
                 self.kind = "car"
                 self.model_index = 0
-        self.spawn_tile = self.projection.tile(self.spawn[0], self.spawn[1])
+        self.spawn_tile = self.stream.tile_at(self.spawn[0],self.spawn[1])
 
     def choose_vehicle(self, kind, index):
         if self.kind != kind:
@@ -155,17 +235,18 @@ class Game:
 
     def surfaces(self, x, z, radius=22):
         triangles, walls = self.stream.patch(x, z, radius)
-        fallback = 0.
+        fallback = self.last_ground if self.last_ground is not None else 0.
         for chunk in self.stream.loaded.values():
             hit = chunk.surface.raycast(x,z)
             if hit is not None:
                 fallback = hit[0]
+                self.last_ground = fallback
                 break
         return {"triangles": triangles, "walls": walls, "stand": self.spawn, "airports": self.airports,
                 "fallback": fallback}
 
     def initialize_player(self):
-        if self.kind == "car":
+        if self.kind == "car" and self.japan_index is None:
             self.land_spawn()
         spec = self.sim.catalog[self.kind][self.model_index]
         parts, self.dimensions = load_model(self.kind, spec.get("modelId", spec.get("model", spec["id"])),
@@ -200,14 +281,15 @@ class Game:
         tapped = pressed - self.key_history
         self.key_history = pressed
         if glfw.KEY_ESCAPE in tapped:
-            self.canvas.close()
+            if self.session_started or not self.menu_open:
+                self.menu_open = not self.menu_open
+                self.camera_eye = self.camera_target = None
+            else:
+                self.frontend.tab = "World"
             return {},{}
-        if (glfw.KEY_D in tapped and glfw.get_key(self.canvas._window,glfw.KEY_LEFT_CONTROL)==glfw.PRESS
-                and glfw.get_key(self.canvas._window,glfw.KEY_LEFT_SHIFT)==glfw.PRESS and self.checkout.configured):
-            self.dev_prompt = not self.dev_prompt
         if glfw.KEY_TAB in tapped:
             self.hide_ui = not self.hide_ui
-        if imgui.get_io().want_text_input:
+        if self.menu_open or imgui.get_io().want_text_input:
             return {},{}
         def down(*keys):
             return int(not pressed.isdisjoint(keys))
@@ -237,14 +319,36 @@ class Game:
         height = s["y"] if self.kind == "plane" else s["road"]["y"]
         return np.array((s["x"],height,s["z"]))
 
-    def view(self, position, dt):
+    def render_state(self):
+        state = self.sim.state
+        position = self.position()
+        if not self.ready or self.menu_open or not state.get("renderPrevious"):
+            return position,state
+        before = state["renderPrevious"]
+        alpha = min(1.,max(0.,self.accumulator/FIXED_STEP))
+        position = np.array((before["x"],before["y"],before["z"]))*(1-alpha)+position*alpha
+        yaw = state["yaw"]-before["yaw"]
+        roll = state.get("bank",state.get("roll",0.))
+        return position,{**state,
+                         "yaw":before["yaw"]+math.atan2(math.sin(yaw),math.cos(yaw))*alpha,
+                         "pitch":before["pitch"]+(state["pitch"]-before["pitch"])*alpha,
+                         "bank":before["roll"]+(roll-before["roll"])*alpha}
+
+    def view(self, position, state, dt):
         if not self.ready:
             return position + (65., 320., -470.), position, None
-        s = self.sim.state
+        s = state
         plane = self.kind == "plane"
         yaw = s["yaw"]
         pose = rotation(yaw, -s.get("pitch",0.), s.get("bank",s.get("roll",0.)))
         width, height, length = self.dimensions
+        if self.menu_open and not self.session_started:
+            angle = yaw + 1.05 + .17*math.sin((perf_counter()-self.start_time)*.22)
+            distance = max(7.4,length*.95)
+            eye = position + (math.sin(angle)*distance,max(2.,height*.84),math.cos(angle)*distance)
+            forward = np.array((math.cos(angle),0.,-math.sin(angle)))
+            target = position + (0.,height*.43,0.) + forward * length * .41
+            return eye,target,pose
         if plane:
             distance = max(13.,length * .77)
             offsets = [(0.,height*.51,-distance), (0.,height*.45,length*.40),
@@ -276,75 +380,8 @@ class Game:
             self.camera_target += (target-self.camera_target)*alpha
         return self.camera_eye, self.camera_target, pose
 
-    def draw_ui(self):
-        if self.hide_ui:
-            return
-        overlay = imgui.get_background_draw_list()
-        for x,y,tag in self.remote_tags:
-            overlay.add_text(imgui.ImVec2(x,y),0xFFF3F5F5,tag)
-        imgui.set_next_window_pos(imgui.ImVec2(14,14),imgui.Cond_.first_use_ever)
-        imgui.set_next_window_size(imgui.ImVec2(378,0),imgui.Cond_.first_use_ever)
-        expanded, _ = imgui.begin("GT 1:1 | World", flags=imgui.WindowFlags_.always_auto_resize)
-        if expanded:
-            info = self.pipeline.adapter.info
-            imgui.text(f"{info['backend_type']} / {info['device']}")
-            state = self.sim.state if self.ready else {}
-            if state:
-                speed = abs(state.get("indicated",state["v"])) * (1.943844 if self.kind == "plane" else 2.236936)
-                lat, lon = self.projection.gps(state["x"],state["z"])
-                units = "kt" if self.kind == "plane" else "mph"
-                imgui.text(f"{speed:3.0f} {units}    {lat:.5f}, {lon:.5f}")
-                if self.kind == "plane":
-                    gear = "down" if state["gearDown"] else "up"
-                    imgui.text(f"{state['y']*3.28084:,.0f} ft MSL   Gear {gear}   Flaps {state['flapNotch']}")
-                else:
-                    imgui.text(f"Gear {state['gear']}    {state['rpm']:,.0f} rpm")
-            elif self.spawn_tile in self.stream.errors:
-                imgui.text_wrapped("Terrain unavailable. Select a bundled location or retry.")
-                if imgui.button("Retry"):
-                    self.stream.errors.clear()
-            else:
-                imgui.text("Loading terrain and vehicle")
-            imgui.separator()
-            labels = [place[0] for place in LOCATIONS] + ["Custom coordinates"]
-            changed, location = imgui.combo("Location",self.location,labels)
-            if changed and location < len(LOCATIONS):
-                self.change_location(location)
-            elif changed:
-                self.location = location
-            if self.location == len(LOCATIONS):
-                _,self.latitude = imgui.input_double("Latitude",self.latitude,format="%.6f")
-                _,self.longitude = imgui.input_double("Longitude",self.longitude,format="%.6f")
-                if imgui.button("Go") and -85 < self.latitude < 85 and -180 <= self.longitude <= 180:
-                    self.load_location(self.location,self.latitude,self.longitude,None)
-            changed, kind = imgui.combo("Mode", int(self.kind == "plane"), ("Drive","Fly"))
-            if changed:
-                self.choose_vehicle(("car","plane")[kind],0)
-            changed, model = imgui.combo("Vehicle",self.model_index,[v["name"] for v in self.sim.catalog[self.kind]])
-            if changed:
-                self.choose_vehicle(self.kind,model)
-            changed, camera = imgui.combo("Camera",self.camera,self.camera_modes)
-            if changed:
-                self.camera = camera
-                self.camera_eye = self.camera_target = None
-            if self.kind == "car":
-                _,self.apply_paint = imgui.checkbox("Custom paint",self.apply_paint)
-                if self.apply_paint:
-                    _,self.paint = imgui.color_edit3("Paint",self.paint)
-            _,self.sun_angle = imgui.slider_float("Sun elevation",self.sun_angle,.02,1.55)
-            _,self.weather = imgui.slider_float("Overcast",self.weather,0.,1.)
-            if self.kind == "car":
-                imgui.text_wrapped("W/S throttle and brake  |  A/D steer  |  Space handbrake")
-            else:
-                imgui.text_wrapped("W/S throttle  |  Arrows pitch/bank  |  A/D rudder  |  G gear  |  F/V flaps")
-            imgui.text("R reset  |  C camera  |  Tab HUD")
-            _,self.audio.volume = imgui.slider_float("Vehicle audio",self.audio.volume,0.,1.)
-            self.multiplayer_ui()
-            self.checkout_ui()
-        imgui.end()
-
     def multiplayer_ui(self):
-        if not imgui.collapsing_header("Multiplayer lobbies"):
+        if not imgui.collapsing_header("Multiplayer lobbies",imgui.TreeNodeFlags_.default_open):
             return
         if self.lobby.room:
             connected = self.lobby.client.is_connected()
@@ -372,28 +409,6 @@ class Game:
             self.room_error = ""
         except (ValueError,OSError) as error:
             self.room_error = str(error)
-
-    def checkout_ui(self):
-        self.checkout.poll()
-        if self.dev_prompt:
-            _,self.dev_code = imgui.input_text("Developer code",self.dev_code,imgui.InputTextFlags_.password)
-            if imgui.button("Verify code"):
-                self.checkout.developer(self.dev_code)
-                self.dev_code = ""
-                self.dev_prompt = False
-        if not imgui.collapsing_header("Display"):
-            return
-        if self.checkout.pro:
-            if imgui.button("4K output"):
-                self.canvas.set_logical_size(3840,2160)
-            changed,self.high_fps = imgui.checkbox("High refresh mode",self.high_fps)
-            if changed:
-                self.canvas.set_update_mode("continuous",max_fps=1000 if self.high_fps else 60)
-        elif self.checkout.configured and self.checkout.pending is None:
-            if imgui.button("Unlock Pro display / $5"):
-                self.checkout.start()
-        if self.checkout.status:
-            imgui.text_wrapped(self.checkout.status)
 
     def multiplayer_objects(self,objects,position,offset,vp,dt):
         self.remote_tags = []
@@ -439,7 +454,7 @@ class Game:
 
     def traffic_objects(self, objects, position, offset, dt, moment):
         lanes = [lane for chunk in self.stream.loaded.values() for lane in chunk.lanes]
-        self.traffic.update(dt,moment,position,lanes)
+        self.traffic.update(dt,moment,position,lanes,limit=self.traffic_limit)
         active = {id(car) for car in self.traffic.cars}
         for key in tuple(self.traffic_models):
             if key not in active:
@@ -476,7 +491,9 @@ class Game:
 
     def draw(self):
         now = perf_counter()
-        dt = min(now-self.last_time,.10)
+        delta = max(.001,now-self.last_time)
+        dt = min(delta,.10)
+        self.frame_rate += (1/delta-self.frame_rate)*min(1.,dt*3)
         self.last_time = now
         width,height = self.canvas.get_physical_size()
         if width < 1 or height < 1:
@@ -490,11 +507,13 @@ class Game:
                 _,drawables = self.terrain.pop(key)
                 for drawable in drawables:
                     self.pipeline.release(drawable)
-        for key,chunk in self.stream.poll():
+        for key,chunk in self.stream.poll(limit=2):
             self.terrain[key] = (chunk.origin,[self.pipeline.upload(p) for p in chunk.parts])
         if not self.ready and self.spawn_tile in self.terrain:
             self.initialize_player()
-        if self.ready:
+        if self.ready and not self.menu_open:
+            if not inputs:
+                inputs = {"throttle":0,"brake":0,"steer":0,"hand":False,"roll":0,"pitch":0,"rudder":0}
             if self.smoke:
                 inputs = {"throttle":1,"brake":0,"steer":0,"hand":False,
                           "roll":0,"pitch":0,"rudder":0}
@@ -523,17 +542,20 @@ class Game:
             if self.lobby.room:
                 lat,lon = self.projection.gps(position[0],position[2])
                 self.lobby.send(self.kind,self.spec["id"],lat,lon,position[1],state["yaw"],state["v"])
+        elif self.menu_open:
+            self.audio.params = (0.,0.,0.,0.,0.,0.)
         offset = self.origin.update(position)
-        eye,target,pose = self.view(position,dt)
+        position,render_state = self.render_state()
+        eye,target,pose = self.view(position,render_state,dt)
         view = look_at(eye-offset,target-offset)
         vp = perspective(63.,width/height) @ view
         objects = []
         for origin,drawables in self.terrain.values():
             transform = translation(origin-offset)
             objects.extend((d,transform,None) for d in drawables)
-        if self.ready and self.kind == "car" and not self.smoke:
+        if self.ready and self.kind == "car" and not self.smoke and not self.menu_open:
             self.traffic_objects(objects,position,offset,dt,now-self.start_time)
-        if self.ready and (self.camera != 1 and (self.kind == "plane" or self.camera != 3)):
+        if self.ready and (self.menu_open or (self.camera != 1 and (self.kind == "plane" or self.camera != 3))):
             root = translation(position-offset) @ pose
             paint = (*self.paint,1.) if self.apply_paint else None
             for d in self.vehicle:
@@ -555,13 +577,15 @@ class Game:
                 raise RuntimeError(f"Failed to move the original {self.kind} in the native window")
             result = {"frames": self.frames, "physics_steps": self.steps_checked,
                       "speed_mps": self.sim.state["v"], "vehicle": self.spec["id"],
-                      "location": LOCATIONS[self.location][0], "gpu": dict(self.pipeline.adapter.info)}
+                      "location": self.location_name, "gpu": dict(self.pipeline.adapter.info)}
             (STATE / f"smoke-{self.kind}.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
             self.canvas.close()
         elif self.smoke and now - self.start_time > 55:
             raise RuntimeError(f"Smoke test timed out waiting for terrain: {self.stream.errors}")
 
     def close(self):
+        if not self.smoke:
+            self.save_preferences()
         self.checkout.close()
         self.lobby.leave()
         self.audio.close()
@@ -570,16 +594,18 @@ class Game:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="GT 1:1 native desktop")
+    parser = argparse.ArgumentParser(description="GT 101 native desktop")
     parser.add_argument("--smoke-test", action="store_true")
     parser.add_argument("--vehicle", choices=("car","plane"), default="car")
-    parser.add_argument("--location", type=int, choices=range(len(LOCATIONS)), default=0)
+    parser.add_argument("--location",type=int,choices=range(len(LOCATIONS)),default=0)
+    parser.add_argument("--japan",choices=[r["id"] for r in REGIONS])
+    parser.add_argument("--drive-now",action="store_true")
     args = parser.parse_args()
     STATE.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=STATE/"gt.log",level=logging.INFO,encoding="utf-8",
                         format="%(asctime)s %(levelname)s %(message)s")
     os.environ.setdefault("WGPU_LOG_LEVEL","warn")
-    canvas = RenderCanvas(title="GT 1:1", size=(1280,720), update_mode="continuous", max_fps=60, vsync=False)
+    canvas = RenderCanvas(title="GT 101", size=(1280,720), update_mode="continuous", max_fps=60, vsync=False)
     game = Game(canvas,args)
     error = None
 
@@ -604,8 +630,8 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        LOG.exception("GT 1:1 stopped")
+        LOG.exception("GT 101 stopped")
         if not getattr(sys,"stderr",None) and "--smoke-test" not in sys.argv:
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None,f"{exc}\n\nLog file: {STATE / 'gt.log'}","GT 1:1",0x10)
+            ctypes.windll.user32.MessageBoxW(None,f"{exc}\n\nLog file: {STATE / 'gt.log'}","GT 101",0x10)
         raise SystemExit(1) from exc

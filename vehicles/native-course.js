@@ -86,10 +86,15 @@ function nativeStep(surfaces,input,count,wet,commands) {
     if(commands.park)vehicle.togglePark();
     if(commands.shift)vehicle.changeGear(commands.shift);
   }
+  let before=null;
   for(let i=0;i<count;i++){
+    if(i===count-1){
+      const s=vehicle.state;
+      before={x:s.x,y:s.y??s.road.y,z:s.z,yaw:s.yaw,pitch:s.pitch,roll:s.bank??s.roll};
+    }
     lastY=vehicle.state.road?.y;
     if(kind==='plane')vehicle.update(1/120,input);
     else vehicle.update(1/120,input,wet,Boolean(commands.manual),true);
   }
-  return vehicle.state;
+  return {...vehicle.state,renderPrevious:before};
 }

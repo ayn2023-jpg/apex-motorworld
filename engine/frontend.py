@@ -1,0 +1,277 @@
+"""GT 101 front end, pause screen, and driving instruments."""
+
+from __future__ import annotations
+
+from imgui_bundle import imgui as ui
+
+from engine.paths import ASSETS
+from engine.preferences import PRESETS
+from world.data_streamer import LOCATIONS
+from world.japan import REGIONS
+
+TABS = ("World", "Garage", "Graphics", "Online")
+INK = (0.031,0.046,0.055,1.0)
+TEXT = (0.92,0.95,0.94,1.0)
+MUTED = (0.55,0.65,0.66,1.0)
+LIME = (0.79,0.98,0.31,1.0)
+CLEAR = (0.,0.,0.,0.)
+WINDOW_FLAGS = (ui.WindowFlags_.no_title_bar | ui.WindowFlags_.no_move | ui.WindowFlags_.no_resize |
+                ui.WindowFlags_.no_saved_settings | ui.WindowFlags_.no_background)
+
+
+def rgba(value):
+    return ui.get_color_u32(ui.ImVec4(*value))
+
+
+def point(x,y):
+    return ui.ImVec2(x,y)
+
+
+class Frontend:
+    def __init__(self,game):
+        self.game = game
+        self.tab = "World"
+        io = ui.get_io()
+        io.set_ini_filename(None)
+        io.config_flags |= ui.ConfigFlags_.nav_enable_keyboard
+        self.display = io.fonts.add_font_from_file_ttf(str(ASSETS/"barlow-condensed-800.ttf"),30.)
+        self.body = io.fonts.add_font_from_file_ttf(str(ASSETS/"barlow-600.ttf"),19.)
+        style = ui.get_style()
+        style.window_padding = point(0,0)
+        style.frame_padding = point(12,8)
+        style.item_spacing = point(10,10)
+        style.frame_rounding = 4
+        style.popup_rounding = 6
+        style.grab_rounding = 3
+        style.scrollbar_size = 10
+        for token,value in {
+            "text":TEXT, "text_disabled":MUTED, "border":(.17,.24,.26,.85),
+            "window_bg":INK, "popup_bg":INK,
+            "button":(.10,.16,.18,1.), "button_hovered":(.16,.25,.27,1.),
+            "button_active":(.23,.34,.33,1.), "frame_bg":(.075,.11,.125,1.),
+            "frame_bg_hovered":(.14,.22,.23,1.), "header":(.10,.16,.18,1.),
+            "header_hovered":(.16,.25,.27,1.), "check_mark":LIME, "slider_grab":LIME,
+            "nav_cursor":LIME,
+        }.items():
+            style.set_color_(getattr(ui.Col_,token),ui.ImVec4(*value))
+
+    def text(self,draw,x,y,words,size=19,color=TEXT,display=False):
+        draw.add_text(self.display if display else self.body,size,point(x,y),rgba(color),words)
+
+    def button(self,label,x,y,width,height=44,selected=False):
+        ui.set_cursor_screen_pos(point(x,y))
+        if selected:
+            for token,value in ((ui.Col_.button,LIME),(ui.Col_.button_hovered,(.89,1.,.53,1.)),
+                                (ui.Col_.button_active,(.65,.86,.26,1.)),(ui.Col_.text,INK)):
+                ui.push_style_color(token,ui.ImVec4(*value))
+        hit = ui.button(label,point(width,height))
+        if selected:
+            ui.pop_style_color(4)
+        return hit
+
+    def draw(self):
+        g = self.game
+        size = ui.get_io().display_size
+        w,h = size.x,size.y
+        pad = max(20.,min(46.,w*.042))
+        draw = ui.get_background_draw_list()
+        for x,y,tag in g.remote_tags:
+            self.text(draw,x,y,tag,16)
+        if not g.menu_open:
+            if not g.hide_ui:
+                self.hud(draw,w,h,pad)
+            return
+
+        dark = rgba((.023,.035,.042,.96))
+        clear = rgba(CLEAR)
+        draw.add_rect_filled_multi_color(point(0,0),point(w,h),dark,clear,clear,dark)
+        draw.add_rect_filled_multi_color(point(0,0),point(w,130),dark,dark,clear,clear)
+        draw.add_rect_filled_multi_color(point(0,h-175),point(w,h),clear,clear,dark,dark)
+        draw.add_rect_filled(point(0,0),point(w,67),rgba((.024,.037,.044,.95)))
+        draw.add_line(point(0,67),point(w,67),rgba((.25,.33,.34,.55)))
+        self.text(draw,pad,12,"GT 101",35,LIME,True)
+        ui.set_next_window_pos(point(0,0))
+        ui.set_next_window_size(size)
+        ui.begin("##GT101-menu", flags=WINDOW_FLAGS | ui.WindowFlags_.no_scrollbar)
+        tab_width = min(112.,(w-pad*2-104)/len(TABS))
+        if w>450:
+            for i,tab in enumerate(TABS):
+                if self.button(tab,pad+116+i*tab_width,12,tab_width-6,42,tab==self.tab):
+                    self.tab = tab
+        else:
+            ui.set_cursor_screen_pos(point(pad+100,16))
+            ui.set_next_item_width(w-pad*2-100)
+            changed,index = ui.combo("##Page",TABS.index(self.tab),TABS)
+            if changed:
+                self.tab = TABS[index]
+        if w>=890 and self.button("Quit",w-pad-80,12,80,42):
+            g.canvas.close()
+        if self.tab == "World":
+            self.world_page(draw,w,h,pad)
+        else:
+            self.detail_page(draw,w,h,pad)
+        ui.end()
+
+    def world_page(self,draw,w,h,pad):
+        g = self.game
+        title = "JAPAN" if g.japan_index is not None else "GT 101 WORLD"
+        location = g.location_name
+        top = 94 if h < 590 else 122
+        title_size = min(116.,max(53.,w*.083),h*.157)
+        self.text(draw,pad,top,title,title_size,TEXT,True)
+        self.text(draw,pad+4,top+title_size+4,location,23,TEXT)
+        y = top+title_size+49
+        if self.button("GT 101 World",pad,y,148,44,g.japan_index is None) and g.japan_index is not None:
+            g.change_location(g.world_index)
+        if self.button("Japan",pad+158,y,116,44,g.japan_index is not None) and g.japan_index is None:
+            g.change_japan(0)
+        ui.set_cursor_screen_pos(point(pad,y+57))
+        choice_width = min(326.,w-pad*2)
+        ui.set_next_item_width(choice_width)
+        if g.japan_index is not None:
+            changed, index = ui.combo("##Region",g.japan_index,[r["name"] for r in REGIONS])
+            if changed:
+                g.change_japan(index)
+        else:
+            changed, index = ui.combo("##Region",g.location,[row[0] for row in LOCATIONS]+["Custom coordinates"])
+            if changed:
+                if index < len(LOCATIONS):
+                    g.change_location(index)
+                else:
+                    g.location = index
+            if g.location == len(LOCATIONS):
+                for label,field in (("Latitude","latitude"),("Longitude","longitude")):
+                    ui.set_next_item_width(choice_width*.62)
+                    _,value = ui.input_double(label,getattr(g,field),format="%.5f")
+                    setattr(g,field,value)
+                if ui.button("Travel") and -85<g.latitude<85 and -180<=g.longitude<=180:
+                    g.load_location(len(LOCATIONS),g.latitude,g.longitude,None)
+        bottom = h-83
+        label = "Resume" if g.session_started else ("Fly" if g.kind=="plane" else "Drive")
+        if not g.ready:
+            ui.begin_disabled()
+            self.button("Preparing terrain",pad,bottom,198,53)
+            ui.end_disabled()
+            if g.spawn_tile in g.stream.errors and self.button("Retry terrain",pad+209,bottom,148,53):
+                g.stream.errors.clear()
+        elif self.button(label,pad,bottom,198,53,True):
+            g.menu_open = False
+            g.session_started = True
+            g.camera_eye = g.camera_target = None
+        if w > 630:
+            g_label = g.sim.catalog[g.kind][g.model_index]["name"]
+            self.text(draw,w-pad-280,h-65,g_label[:34],22,TEXT,True)
+            self.text(draw,w-pad-280,h-37,"CURRENT VEHICLE",14,MUTED)
+
+    def detail_page(self,draw,w,h,pad):
+        g = self.game
+        width = min(485.,w-pad*2)
+        height = max(132.,h-255)
+        draw.add_rect_filled(point(pad,154),point(pad+width,h-81),rgba((.038,.058,.068,.96)),6.)
+        self.text(draw,pad,90,self.tab.upper(),52,TEXT,True)
+        ui.set_cursor_screen_pos(point(pad+17,169))
+        if ui.begin_child("##options",point(width-30,height)):
+            ui.push_item_width(min(255.,width*.55))
+            if self.tab == "Garage":
+                self.garage()
+            elif self.tab == "Graphics":
+                self.graphics()
+            else:
+                g.multiplayer_ui()
+                if g.checkout.configured:
+                    g.checkout.poll()
+                    ui.separator()
+                    if not g.checkout.pro and g.checkout.pending is None and ui.button("Open Stripe Checkout"):
+                        g.checkout.start()
+                    if g.checkout.status:
+                        ui.text_wrapped(g.checkout.status)
+            ui.pop_item_width()
+        ui.end_child()
+        if self.button("Back to World",pad,h-66,190,41):
+            self.tab = "World"
+
+    def garage(self):
+        g = self.game
+        if g.japan_index is not None:
+            ui.text_colored(ui.ImVec4(*MUTED),"Japan uses the original driving regions.")
+        else:
+            changed, kind = ui.combo("Mode",int(g.kind=="plane"),("Drive","Fly"))
+            if changed:
+                g.choose_vehicle(("car","plane")[kind],0)
+        changed, index = ui.combo("Vehicle",g.model_index,[v["name"] for v in g.sim.catalog[g.kind]])
+        if changed:
+            g.choose_vehicle(g.kind,index)
+        changed, camera = ui.combo("Camera",g.camera,g.camera_modes)
+        if changed:
+            g.camera = camera
+            g.camera_eye = g.camera_target = None
+        if g.kind=="car":
+            _,g.apply_paint = ui.checkbox("Custom paint",g.apply_paint)
+            if g.apply_paint:
+                _,g.paint = ui.color_edit3("Paint",g.paint)
+            ui.text_wrapped("W/S throttle and brake, A/D steer, Space handbrake, H park")
+        else:
+            ui.text_wrapped("W/S throttle, arrows pitch and bank, A/D rudder, G gear, F/V flaps")
+        ui.text_wrapped("Esc menu, C camera, R reset, Tab HUD")
+
+    def graphics(self):
+        g = self.game
+        config = g.preferences
+        names = tuple(PRESETS)
+        changed,index = ui.combo("Quality",names.index(config.preset),names)
+        if changed:
+            config.preset = names[index]
+            config.frame_limit = PRESETS[config.preset][-1]
+            g.apply_preferences()
+            g.save_preferences()
+        caps = (30,60,90,120,144,240)
+        changed,index = ui.combo("Frame-rate cap",caps.index(config.frame_limit),[f"{v} FPS" for v in caps])
+        if changed:
+            config.frame_limit = caps[index]
+            g.apply_preferences()
+            g.save_preferences()
+        if ui.button("Windowed" if g.fullscreen else "Fullscreen"):
+            g.toggle_fullscreen()
+        scale,aa,_,_,_ = PRESETS[config.preset]
+        info = g.pipeline.adapter.info
+        ui.text_wrapped(f"{round(scale*100)}% render scale  /  FXAA {'on' if aa else 'off'}")
+        ui.text_wrapped(f"{info['backend_type']} / {info['device']}")
+        ui.text(f"{g.frame_rate:.0f} FPS")
+        ui.separator()
+        changed,config.volume = ui.slider_float("Vehicle audio",config.volume,0.,1.)
+        save_volume = ui.is_item_deactivated_after_edit()
+        units,config.metric = ui.checkbox("Metric instruments",config.metric)
+        if changed:
+            g.audio.volume = config.volume
+        if save_volume or units:
+            g.save_preferences()
+        _,g.sun_angle = ui.slider_float("Sun elevation",g.sun_angle,.10,1.55)
+        _,g.weather = ui.slider_float("Overcast",g.weather,0.,1.)
+
+    def hud(self,draw,w,h,pad):
+        g = self.game
+        if not g.ready:
+            self.text(draw,pad,pad,"Preparing terrain",21)
+            return
+        state = g.sim.state
+        unit = "KT" if g.kind=="plane" else ("KM/H" if g.preferences.metric else "MPH")
+        factor = 1.9438 if g.kind=="plane" else (3.6 if g.preferences.metric else 2.23694)
+        speed = abs(state.get("indicated",state["v"]))*factor
+        left,top = w-pad-236,h-pad-107
+        draw.add_rect_filled(point(left,top),point(w-pad,h-pad),rgba((.024,.038,.045,.92)),5.)
+        draw.add_rect_filled(point(left,top),point(left+4,h-pad),rgba(LIME),2.)
+        self.text(draw,left+15,top+2,f"{speed:03.0f}",58,TEXT,True)
+        self.text(draw,left+111,top+28,unit,15,MUTED)
+        if g.kind=="plane":
+            detail = f"{state['y']*3.28084:,.0f} FT   /   FLAPS {state['flapNotch']}"
+            gauge = state["throttle"]
+        else:
+            gear = ("P" if state["parked"] else "R" if state["gear"]<0 else str(state["gear"]))
+            detail = f"GEAR {gear}   /   {state['rpm']:,.0f} RPM"
+            gauge = min(1.,state["rpm"]/g.spec["redline"])
+        self.text(draw,left+15,top+65,detail,15,MUTED)
+        draw.add_line(point(left+15,top+94),point(left+220,top+94),rgba((.21,.27,.28,1)),3.)
+        draw.add_line(point(left+15,top+94),point(left+15+205*gauge,top+94),rgba(LIME),3.)
+        self.text(draw,pad,pad,"GT 101",27,LIME,True)
+        self.text(draw,pad,pad+32,g.location_name,18)
+        self.text(draw,pad,h-pad-27,"ESC Menu    C Camera    R Reset",16,MUTED)

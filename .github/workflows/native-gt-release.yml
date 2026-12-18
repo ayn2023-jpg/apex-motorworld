@@ -1,9 +1,9 @@
-name: Build GT 1:1 for Windows
+name: Build GT 101 for Windows
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing GT 1:1 prerelease tag, or leave blank to build an artifact
+        description: Existing GT 101 prerelease tag, or leave blank to build an artifact
         required: false
         type: string
 permissions:
@@ -26,8 +26,8 @@ jobs:
         run: ./tools/build-native.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: GT-1-1-Windows-x64
-          path: dist/GT 1-1.exe*
+          name: GT-101-Windows-x64
+          path: dist/GT 101.exe*
           if-no-files-found: error
       - if: inputs.release_tag != ''
         shell: pwsh
@@ -35,7 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if ($env:RELEASE_TAG -notmatch '^gt1-1-v[0-9]+\.[0-9]+\.[0-9]+$') {
-              throw 'Expected a GT 1:1 native release tag.'
+          if ($env:RELEASE_TAG -notmatch '^gt101-v[0-9]+\.[0-9]+\.[0-9]+$') {
+              throw 'Expected a GT 101 native release tag.'
           }
-          gh release upload $env:RELEASE_TAG 'dist/GT 1-1.exe' 'dist/GT 1-1.exe.sha256'
+          gh release upload $env:RELEASE_TAG 'dist/GT 101.exe' 'dist/GT 101.exe.sha256'

@@ -1,15 +1,14 @@
 {
-  "name": "apex-motorworld",
-  "version": "1.6.0",
+  "name": "gt-101",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "main": "desktop/main.cjs",
-  "description": "Apex Motorworld driving, flight, and boating simulator",
+  "description": "GT 101 native driving and flight simulator",
   "author": "Narayan Yadav",
   "homepage": "https://ayn2023-jpg.github.io/apex-motorworld/",
   "bugs": "https://github.com/ayn2023-jpg/apex-motorworld/issues",
   "license": "Apache-2.0",
   "scripts": {
-    "start": "node tools/serve.mjs"
+    "start": "python main.py"
   }
 }

@@ -1,4 +1,4 @@
-name: Publish Apex Motorworld
+name: Publish GT 101
 on:
   push:
     branches: [main]
@@ -18,19 +18,17 @@ jobs:
       artifact: ${{ steps.artifact.outputs.name }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - run: node tools/stamp-build.mjs
-        env:
-          GT_BACKEND_URL: ${{ vars.GT_BACKEND_URL }}
+      - name: Stage GT 101 cover and type
+        run: |
+          cp dist/assets/hero.jpg site/cover.jpg
+          cp dist/assets/barlow-600.ttf dist/assets/barlow-condensed-800.ttf dist/assets/BARLOW-LICENSE.txt site/
       - uses: actions/configure-pages@v5
       - id: artifact
         run: echo "name=github-pages-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v4
         with:
           name: ${{ steps.artifact.outputs.name }}
-          path: dist
+          path: site
   deploy:
     needs: package
     runs-on: ubuntu-latest

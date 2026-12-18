@@ -17,12 +17,13 @@ world_tiles.CACHE=CITY_CACHE
 N=2**14
 EARTH=40_075_016.6856
 LOCATIONS=(
-    ("Minneapolis–St. Paul · KMSP",44.8820,-93.2218,"KMSP"),
+    ("New York City · Manhattan",40.7545,-73.9859,"KJFK"),
+    ("Minneapolisâ€“St. Paul Â· KMSP",44.8820,-93.2218,"KMSP"),
     ("Cottage Grove / Woodbury",44.8277,-92.9461,"KMSP"),
-    ("Miami International · KMIA",25.7959,-80.2870,"KMIA"),
+    ("Miami International Â· KMIA",25.7959,-80.2870,"KMIA"),
     ("Miami Beach",25.7907,-80.1301,"KMIA"),
-    ("Los Angeles · KLAX",33.9416,-118.4085,"KLAX"),
-    ("New York · KJFK",40.6413,-73.7781,"KJFK"),
+    ("Los Angeles Â· KLAX",33.9416,-118.4085,"KLAX"),
+    ("New York Â· KJFK",40.6413,-73.7781,"KJFK"),
 )
 
 
@@ -73,7 +74,7 @@ PACKS=ROOT/"dist"/"demo_tiles"
 
 
 def source_tile(kind,x,y):
-    for pack in ("minneapolis","miami","nyc"):
+    for pack in ("world","minneapolis","miami","nyc"):
         path=world_tiles.tile_path(PACKS/pack,kind,14,x,y)
         if path.is_file():
             return path
@@ -104,8 +105,11 @@ class DataStreamer:
         self.loaded={}
         self.errors={}
 
+    def tile_at(self,x,z):
+        return self.projection.tile(x,z)
+
     def update(self,x,z):
-        center=self.projection.tile(x,z)
+        center=self.tile_at(x,z)
         wanted={(center[0]+i,center[1]+j) for i in range(-self.radius,self.radius+1)
                 for j in range(-self.radius,self.radius+1)}
         removed=[]
@@ -126,7 +130,8 @@ class DataStreamer:
         dem,layers=tile_payload(*key)
         return make_chunk(self.projection,key,dem,layers,self.airports)
 
-    def poll(self):
+    def poll(self,limit=None):
+        delivered=0
         for key,job in tuple(self.jobs.items()):
             if job.done():
                 del self.jobs[key]
@@ -137,6 +142,9 @@ class DataStreamer:
                     continue
                 self.loaded[key]=chunk
                 yield key,chunk
+                delivered+=1
+                if limit is not None and delivered>=limit:
+                    break
 
     def patch(self,x,z,radius=18):
         triangles=[]
