@@ -23,7 +23,7 @@ Install Python 3.12 and Inno Setup 6 on Windows. Run `./tools/build-native.ps1 -
 
 Launch the installed or directory build with `--smoke-test --japan sapporo` and `--smoke-test --vehicle plane --location 1`. To render menu screenshots from source, instantiate the game on a rendercanvas offscreen canvas, select each tab, then allow several frames for ImGui layout. Use a real GLFW window on Windows to verify the title bar, maximize, minimize, resizing, fullscreen, taskbar icon, and keyboard focus. The offscreen test has no native chrome.
 
-The CI release checks install and uninstall with the isolated test installer before publishing from main. Keep the installer AppId stable across product upgrades. Use the game executable name, installer asset name, and update registry key already in the source. Never publish a code-only tag as though it contains an app update.
+The CI release checks install and uninstall with the isolated test installer before publishing from main. Keep the installer AppId stable across product upgrades. Use the game executable name, installer asset name, and update registry key already in the source. Never publish a code-only tag as though it contains an app update. Merge changes from Codex or Gemini into main to run the Windows release workflow. The workflow stamps the shipped version from VERSION plus its run number. Installed copies can only discover a published release with a verified Setup asset.
 
 ## Update behavior
 

@@ -59,7 +59,9 @@ class Updates:
         self.enabled = enabled and sys.platform == "win32" and getattr(sys, "frozen", False)
         self.cancelled = Event()
         self.next_check = 0.
-        self.attempted = None
+        self.retry_at = 0.
+        self.skipped_version = None
+        self.install_requested = False
         self.pending = None
         self.release = None
         self.status = "Check online for a new version."
@@ -77,7 +79,7 @@ class Updates:
             self.check()
 
     def check(self):
-        if self.enabled and self.pending is None:
+        if self.enabled and self.pending is None and self.staged is None:
             self.status = "Checking for updates"
             self.next_check = monotonic()+1800.
             self.pending = service_workers.submit(self.discover)
@@ -87,9 +89,11 @@ class Updates:
         self.poll()
         if not self.enabled or self.pending or self.staged:
             return
-        if automatic_downloads and in_menu and self.release and self.attempted != self.release.version:
+        now = monotonic()
+        if (automatic_downloads and in_menu and self.release
+                and self.skipped_version != self.release.version and now >= self.retry_at):
             self.download()
-        elif automatic_checks and monotonic()>=self.next_check:
+        elif automatic_checks and now >= self.next_check:
             self.check()
 
     def discover(self):
@@ -110,17 +114,26 @@ class Updates:
                 self.staged = result
                 self.status = "Update verified. Close the game and install when ready."
         except InterruptedError:
+            self.install_requested = False
+            self.skipped_version = self.release.version
             self.status = "Download canceled. You can try again."
         except (OSError, ValueError, requests.RequestException):
+            self.install_requested = False
+            if self.operation == "download":
+                self.retry_at = monotonic() + 300.
+            else:
+                self.next_check = monotonic() + 300.
             self.status = ("Could not check for updates. Try again online." if self.operation == "check"
                            else "Download failed. Your current build is intact.")
         finally:
             self.pending = None
 
-    def download(self):
+    def download(self, *, restart_when_ready=False):
         if self.release and self.pending is None and self.staged is None:
             self.cancelled.clear()
-            self.attempted = self.release.version
+            self.install_requested = restart_when_ready
+            self.skipped_version = None
+            self.retry_at = 0.
             self.operation = "download"
             self.received = 0
             self.status = "Downloading update"
@@ -157,15 +170,16 @@ class Updates:
         settings = dict(pid=os.getpid(), current=str(self.installed), staged=str(self.staged),
                         sha=self.release.digest, state=str(STATE), version=self.release.version, relaunch=relaunch)
         encoded = base64.b64encode(json.dumps(settings).encode()).decode()
-        source = (ROOT/"engine"/"restart-update.ps1").read_text(encoding="utf-8-sig")
-        command = base64.b64encode(source.replace("__UPDATE_DATA__", encoded).encode("utf-16-le")).decode()
-        shell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        self.install_requested = False
         try:
+            source = (ROOT/"engine"/"restart-update.ps1").read_text(encoding="utf-8-sig")
+            command = base64.b64encode(source.replace("__UPDATE_DATA__", encoded).encode("utf-16-le")).decode()
+            shell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
             subprocess.Popen([str(shell),"-NoProfile","-NonInteractive","-EncodedCommand",command],
                              creationflags=subprocess.CREATE_NO_WINDOW,
                              env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT":"1"})
-        except OSError:
-            self.status = "Could not restart. Try again."
+        except (OSError, KeyError):
+            self.status = "Could not start Windows Setup. Try again."
             return False
         self.staged = None
         return True

@@ -1,4 +1,4 @@
-"""GT 101 front end, pause screen, and driving instruments."""
+"""Grand Touring 1:1 launcher, pause screen, and instruments."""
 
 from __future__ import annotations
 
@@ -83,6 +83,10 @@ class Frontend:
         g = self.game
         g.updates.tick(automatic_checks=g.preferences.check_updates,
                        automatic_downloads=g.preferences.auto_install,in_menu=g.menu_open)
+        if g.menu_open and g.updates.install_requested and g.updates.staged:
+            if g.updates.restart():
+                g.canvas.close()
+                return
         size = ui.get_io().display_size
         w,h = size.x,size.y
         pad = max(20.,min(46.,w*.042))
@@ -117,7 +121,7 @@ class Frontend:
         ui.set_next_window_pos(point(0,0))
         ui.set_next_window_size(size)
         ui.begin("##GT101-menu", flags=WINDOW_FLAGS | ui.WindowFlags_.no_scrollbar)
-        tab_width = min(112.,(w-pad*2-104)/len(TABS))
+        tab_width = min(112.,(w-pad*2-130-(90 if w>=890 else 0))/len(TABS))
         if w>450:
             for i,tab in enumerate(TABS):
                 if self.button(tab,pad+116+i*tab_width,12+self.title_inset,tab_width-6,42,tab==self.tab):
@@ -128,6 +132,8 @@ class Frontend:
             changed,index = ui.combo("##Page",TABS.index(self.tab),TABS)
             if changed:
                 self.tab = TABS[index]
+        if w>=1060 and g.updates.release and self.tab != "Updates":
+            draw.add_circle_filled(point(pad+116+5*tab_width-13,21+self.title_inset),3.5,rgba(LIME))
         if w>=890 and self.button("Quit",w-pad-80,12+self.title_inset,80,42):
             g.canvas.close()
         if self.tab == "World":
@@ -220,14 +226,15 @@ class Frontend:
         if w>=870 and h>=560 and g.ready and not g.waiting_terrain:
             x=w-pad-350
             top=h*.33
-            draw.add_rect_filled(point(x,top),point(x+350,top+167),rgba((.039,.077,.107,.96)),10.)
-            draw.add_rect(point(x,top),point(x+350,top+167),rgba((.23,.38,.44,.9)),10.)
-            title = "FLIGHT SESSION" if g.kind=="plane" else "FREE DRIVE"
-            self.text(draw,x+24,top+15,title,28,TEXT,True)
-            self.text(draw,x+25,top+57,g.location_name,19,TEXT)
-            label=g.sim.catalog[g.kind][g.model_index]["name"]
-            self.text(draw,x+25,top+85,label[:38],17,MUTED)
-            if self.button("Open Garage",x+24,top+116,132,33):
+            draw.add_rect_filled(point(x,top),point(x+350,top+188),rgba((.032,.058,.083,.97)),10.)
+            draw.add_rect(point(x,top),point(x+350,top+188),rgba((.23,.38,.44,.9)),10.)
+            draw.add_line(point(x+22,top+60),point(x+328,top+60),rgba((.25,.38,.43,.62)))
+            title = "Flight session" if g.kind=="plane" else "Free drive"
+            self.text(draw,x+22,top+14,title,30,TEXT,True)
+            self.text(draw,x+22,top+73,g.location_name,20,TEXT)
+            vehicle=g.sim.catalog[g.kind][g.model_index]["name"]
+            self.text(draw,x+22,top+101,vehicle[:38],17,MUTED)
+            if self.button("Open Garage",x+22,top+134,146,36):
                 self.tab = "Garage"
 
     def detail_page(self,draw,w,h,pad,fade):
@@ -328,8 +335,9 @@ class Frontend:
     def update_page(self):
         g = self.game
         updater = g.updates
-        ui.text_colored(ui.ImVec4(*LIME),"WINDOWS RELEASE")
-        ui.text(f"Installed version   {VERSION}")
+        ui.text_colored(ui.ImVec4(*LIME),f"Installed  v{VERSION}")
+        if updater.release:
+            ui.text(f"Available  v{updater.release.version}")
         ui.separator()
         ui.text_wrapped(updater.status if updater.enabled else "In-app updates are available in the Windows release.")
         if not updater.enabled:
@@ -341,18 +349,25 @@ class Frontend:
             received = updater.received
             length = updater.release.length
             ui.progress_bar(min(1.,received/length),point(-1,24),f"{received/1048576:.0f} / {length/1048576:.0f} MB")
+            if updater.install_requested:
+                ui.text_wrapped("The game will restart after verification while the menu is open.")
             if ui.button("Cancel download"):
                 updater.cancel()
         elif updater.pending is None:
-            if updater.release and ui.button(f"Download {updater.release.version}"):
-                updater.download()
-            if ui.button("Check for updates"):
-                updater.check()
+            if updater.release:
+                if ui.button("Update and restart"):
+                    updater.download(restart_when_ready=True)
+                ui.same_line()
+                if ui.button("Download only"):
+                    updater.download()
+            else:
+                if ui.button("Check for updates"):
+                    updater.check()
         ui.separator()
         changed,g.preferences.auto_install = ui.checkbox("Download and install on exit",g.preferences.auto_install)
         if changed:
             g.save_preferences()
-        ui.text_wrapped("Downloads run in the menu. Setup waits until you quit, so a driving session can finish.")
+        ui.text_wrapped("Automatic updates download in the menu and install when you quit.")
 
     def garage(self):
         g = self.game

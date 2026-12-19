@@ -1,6 +1,6 @@
 #define ProductName "Grand Touring 1:1"
 #ifndef AppVersion
-#define AppVersion "1.3.0"
+#define AppVersion "1.4.0"
 #endif
 #ifndef BuildRoot
 #define BuildRoot "..\build\installed\Grand.Touring"
