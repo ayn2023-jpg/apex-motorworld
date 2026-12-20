@@ -10,7 +10,16 @@ try {
         if ([DateTime]::UtcNow -ge $deadline) { throw 'The game is still closing.' }
         Start-Sleep -Milliseconds 250
     }
-    if ((Get-FileHash -LiteralPath $config.staged -Algorithm SHA256).Hash -ne $config.sha) {
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    $inputFile = $null
+    try {
+        $inputFile = [IO.File]::OpenRead($config.staged)
+        $digest = [BitConverter]::ToString($hasher.ComputeHash($inputFile)).Replace('-', '')
+    } finally {
+        if ($inputFile) { $inputFile.Dispose() }
+        $hasher.Dispose()
+    }
+    if ($digest -ne $config.sha) {
         throw 'The staged installer failed checksum verification.'
     }
     $setupArgs = @('/SP-','/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/NORESTARTAPPLICATIONS',
