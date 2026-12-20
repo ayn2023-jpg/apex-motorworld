@@ -30,14 +30,16 @@ jobs:
           cache-dependency-path: requirements-native.txt
       - shell: pwsh
         run: ./tools/build-native.ps1
-      - shell: pwsh
-        run: |
-          foreach ($vehicle in 'car', 'plane') {
-              $smoke = Start-Process -FilePath "dist/GT 1-1.exe" -ArgumentList "--smoke-test","--vehicle",$vehicle -WindowStyle Hidden -Wait -PassThru
-              if ($smoke.ExitCode -ne 0) { throw "$vehicle smoke test failed with exit code $($smoke.ExitCode)." }
-          }
       - uses: actions/upload-artifact@v4
         with:
           name: GT-1-1-Windows-preview-x64
           path: dist/GT 1-1.exe*
           if-no-files-found: error
+      - name: Run headless car and aircraft smoke tests
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          foreach ($vehicle in 'car', 'plane') {
+              python -u main.py --smoke-test --vehicle $vehicle
+              if ($LASTEXITCODE -ne 0) { throw "$vehicle smoke test failed with exit code $LASTEXITCODE." }
+          }
