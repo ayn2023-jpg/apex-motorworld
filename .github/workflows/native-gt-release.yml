@@ -32,10 +32,10 @@ jobs:
         run: ./tools/build-native.ps1
       - shell: pwsh
         run: |
-          Start-Process -FilePath "dist/GT 1-1.exe" -ArgumentList "--smoke-test","--vehicle","car" -Wait
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Start-Process -FilePath "dist/GT 1-1.exe" -ArgumentList "--smoke-test","--vehicle","plane" -Wait
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($vehicle in 'car', 'plane') {
+              $smoke = Start-Process -FilePath "dist/GT 1-1.exe" -ArgumentList "--smoke-test","--vehicle",$vehicle -WindowStyle Hidden -Wait -PassThru
+              if ($smoke.ExitCode -ne 0) { throw "$vehicle smoke test failed with exit code $($smoke.ExitCode)." }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: GT-1-1-Windows-preview-x64

@@ -10,4 +10,4 @@ stripe>=11.1.0
 python-dotenv>=1.0.1
 paho-mqtt>=2.1.0
 pyinstaller>=6.11.0
-py-mini-racer>=0.12.4
+mini-racer==0.14.1
