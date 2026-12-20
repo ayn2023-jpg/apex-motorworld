@@ -351,11 +351,13 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       if(graphDirty&&t-graphTime>2){roads();graphTime=t;}
       rain=wet;dark=options.daylight==='night'?1:options.daylight==='cycle'?(1-Math.cos(t*.006))*.5:0;
       ambient.intensity=1.27-dark*.98;sun.intensity=(3.15-dark*2.86)*(1-.46*wet);
-      const sunset=options.daylight==='golden'?1:options.daylight==='cycle'?Math.pow(Math.sin(t*.006),2)*.85:0;
+      const palette=options.lightingStyle;
+      const sunset=options.daylight==='golden'?(palette==='blue'?.33:1):
+        options.daylight==='cycle'?Math.pow(Math.sin(t*.006),2)*.85:palette==='warm'?.28:0;
       const angle=options.daylight==='cycle'?t*.006:0;
       sunDirection.set(-.62*Math.cos(angle)+.4*Math.sin(angle),.66-sunset*.54,.43).normalize();
       sun.target.position.copy(p);sun.position.copy(p).addScaledVector(sunDirection,850);
-      sun.color.setRGB(1,.91-.24*sunset,.79-.39*sunset);
+      sun.color.setRGB(1,.97-.24*sunset,(palette==='blue'?.93:.85)-.39*sunset);
       scene.environmentIntensity=(.9-.77*dark)*(1-.27*wet);
       sky.update(camera,t,dark,wet,fog,sunset,sunDirection,options.ultraFx==='on',source?data.toGPS(p.x,p.z):null);
       scene.background.setRGB(.39-dark*.36,.56-dark*.51,.68-dark*.60);scene.fog.color.copy(scene.background);

@@ -271,11 +271,15 @@
 .game-launcher .garage-layout { min-width: 0; grid-template-columns: minmax(0, 1.4fr) minmax(215px, 1fr); border-radius: 7px; overflow: clip; }
 .game-launcher .garage-layout #showroom { top: 0; min-height: 330px; }
 .game-launcher .garage-info { min-width: 0; }
-.game-launcher .desktop-settings { grid-template-columns: minmax(0, 780px); gap: 12px; }
-.desktop-settings-categories { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; }
-.desktop-settings-categories [aria-pressed="true"] { background: #33271f; border-color: var(--desktop-accent); }
-.game-launcher .desktop-settings .setting-panel label { gap: 12px; }
+.game-launcher .desktop-settings { grid-template-columns: minmax(0, 940px); gap: 12px; }
+.desktop-settings-categories { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+.desktop-settings-categories [aria-pressed="true"] { background: #172f3a; border-color: var(--desktop-accent); color: #e5fbff; }
+.game-launcher .desktop-settings .setting-panel { background: linear-gradient(140deg,#17212b,#10151b 75%); }
+.game-launcher .desktop-settings .setting-panel label { gap: 12px; min-height: 49px; }
 .game-launcher .desktop-settings .setting-panel select { flex-shrink: 0; max-width: 48%; }
+.desktop-settings-categories button:focus-visible,.desktop-update-shortcut:focus-visible { outline: 2px solid var(--desktop-accent); outline-offset: 3px; }
+.desktop-update-shortcut { border-color: #426777; }
+#desktop-updates progress { color: var(--desktop-accent); accent-color: var(--desktop-accent); width: 100%; margin: 0 0 12px; }
 .game-launcher .setting-panel { min-width: 0; background: var(--desktop-panel); border-color: var(--desktop-line); border-radius: 7px; }
 .desktop-audio details { margin: 9px 0; }
 

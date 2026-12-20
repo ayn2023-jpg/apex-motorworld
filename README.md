@@ -7,6 +7,18 @@ GT 1:1 is an open-world driving and flight app. Under **Drive**, choose **World*
 - **Garage** includes the van, Bentley Mulliner, Lotus 77, Mercedes-Benz EQS, Mercedes-AMG GT, Ford Mustang, Nissan Titan, Tesla Model X, and Toyota Supra.
 - **Settings → Windows updates** checks the installed version against GitHub and can install and restart when a newer release is available.
 
+### What changed in 1.7
+
+- **Updates** is available in the launcher sidebar. The game also checks periodically while the menu is open.
+- Settings expose lighting palette, dynamic shadows, vegetation density, chase-camera distance, and steering response. Clear Blue gives streamed scenes a brighter blue daytime sky.
+- The axle frame follows road heading independently of body pitch and roll. Tire height changes are damped. Streamed roads use mapped lane counts and widths when available, with surface-specific grip for gravel and cobbles.
+- Regional lobbies are separated into US East, US Midwest, and US West. **Find regional lobby** joins a public room on a configured room server. Private room codes remain available.
+- The World uses a [CC0 tree model by Quaternius](https://poly.pizza/m/t9KbsfYdXz) for nearby trees, and lighter instanced geometry for distant trees.
+
+### Hosting multiplayer
+
+Regional lobby selection is implemented by the room service in `tools/serve.mjs`. Deploy it behind HTTPS, set `APEX_ROOM_ORIGIN=apex://game`, and enter the endpoint in **Settings → Multiplayer**. A distinct service instance in each region is needed for geographically separate hosting. A single endpoint can also serve all three queues. The public map works independently of this service.
+
 ### What changed in 1.6
 
 - Drive and World now lead directly to the open map. The separate demo and server-launch cards are gone.

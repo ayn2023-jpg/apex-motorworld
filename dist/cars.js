@@ -350,7 +350,7 @@ function loadCommercialVisual(car,cockpit){
       indicator.emissiveIntensity=state.signalOn&&(state.signal===2||state.signal===-side)?3.1*power:0;
     }
     damage.apply(state);
-    wheelRig.update(camera,state,options.groundHeight);
+    wheelRig.update(camera,state,options.groundHeight,dt);
     for(const {spin} of wheels)spin.rotation.x+=state.v/car.radius*dt;
     if(!cabin.visible)return;
     wheel.rotation.z=smoothSteeringWheel(wheel.rotation.z,-8.2*state.steer,dt);
@@ -516,7 +516,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
       if(cockpit){if(cabinTrim)cabinTrim.trim.visible=camera===1;detailedWheel.visible=camera===1||!donor;}
       for(const [m,opacity] of glass) m.opacity=camera===1?Math.min(opacity,.23):opacity;
     }
-    wheelRig.update(camera,state,options.groundHeight);
+    wheelRig.update(camera,state,options.groundHeight,dt);
     for(const {spin,front,clearance} of wheels) {
       const driven=car.type.endsWith('AWD')||front===car.type.endsWith('FWD');
       spin.rotation.x+=(state.v+(driven?(state.burnout||0)*21:0))/Math.max(.15,clearance||car.radius)*dt;

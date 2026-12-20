@@ -60,7 +60,7 @@ export function createVehicle(car,course,traffic=null) {
       dryTime=depth===0&&s.hit<=0&&p.surface!=='water'?dryTime+dt:0;
       if(dryTime>.72&&speed<29){safePose={x:s.x,z:s.z,heading:s.yaw};dryTime=0;}
     }
-    const offroad=open?p.surface==='park'||p.surface==='sand':Math.abs(p.offset)>course.spec.width;
+    const offroad=open?['park','sand','gravel'].includes(p.surface):Math.abs(p.offset)>course.spec.width;
     s.surface=open?p.surface:offroad?'gravel':'road';
     s.hit=Math.max(0,s.hit-dt);
     if(s.impact)s.impact.age+=dt;
@@ -108,7 +108,7 @@ export function createVehicle(car,course,traffic=null) {
     const loose=(car.gripLoose??.79)*(p.surface==='sand'?.86:1);
     const rainTyres=car.tune?.tyres==='wet';
     const aquaplaning=Math.max(0,speed-16)*wet**2*(rainTyres?.0013:.0041);
-    const surfaceGrip=offroad?(open?loose:.66):p.surface==='sidewalk'?.84:1;
+    const surfaceGrip=offroad?(open?loose:.66):p.surface==='sidewalk'?.84:p.surface==='cobbles'?mix(.91,.75,wet):1;
     const mu=car.grip*surfaceGrip*mix(1,car.gripSnow??.46,snow)*(1-wet*(car.gripWet??.19))*clamp(1-aquaplaning,.64,1)*mix(1,.26,clamp(depth*.62,0,1));
     const downforce=speed*speed*(car.profile==='super'?.83:car.profile==='touring'?.5:.36);
     const weight=car.mass*gravity+downforce;

@@ -226,7 +226,12 @@ export function buildVectorTile(tile,layers,materials){
         const mode=direction===-1||p.oneway==='-1'?2:direction===1||p.oneway==='yes'||ramp?1:0;
         const level=Number(p.layer)||(p.brunnel==='bridge'?1:0);
         const bridge=!air&&level>0;
-        const w=foot?1.65:air?(kind==='runway'?46:18):ramp?(lanes>=2?7.4:4.6):highway?15:/primary|secondary/.test(kind)?11:6.8;
+        const widthTag=Number(String(p.width??'').replace(/\s*m$/,''));
+        const laneWidth=highway?3.55:/primary|secondary/.test(kind)?3.25:3.05;
+        const measured=widthTag>=2.5&&widthTag<=45?widthTag:
+          Number.isInteger(lanes)&&lanes>=1&&lanes<=10?lanes*laneWidth+(highway?1.5:.55):null;
+        const w=foot?1.65:air?(kind==='runway'?46:18):measured??
+          (ramp?4.6:highway?(mode?12.3:15):/primary|secondary/.test(kind)?9.4:mode?4.1:6.8);
         // Keep render and navigation on the same centreline, including tight links and clipped tile seams.
         const curve=new T.CatmullRomCurve3(way,false,'centripetal'),length=curve.getLength();
         if(length<1)continue;
@@ -255,7 +260,10 @@ export function buildVectorTile(tile,layers,materials){
           const signed=Number.parseFloat(speedTag)*(speedTag.includes('mph')?.44704:1/3.6);
           const speed=signed>=3&&signed<=42?signed:[14,10,13,15,28][priority];
           const restricted=p.access==='no'||p.access==='private'||/^(driveway|parking_aisle)$/.test(p.service);
-          roads.push({points,profile,drivePoints:restricted?null:way,width:w,mode,speed,priority,level});
+          const taggedSurface=String(p.surface??'').toLowerCase();
+          const surface=/gravel|dirt|ground|unpaved|compacted/.test(taggedSurface)?'gravel':
+            /cobblestone|sett|paving_stones/.test(taggedSurface)?'cobbles':'road';
+          roads.push({points,profile,drivePoints:restricted?null:way,width:w,mode,speed,priority,level,surface});
           for(const side of [-1,1]){
             ribbon(profile,.12,side*(w*.5-.18),lift+.028,materials.white,ground);
             if(bridge){
@@ -283,10 +291,12 @@ export function buildVectorTile(tile,layers,materials){
             if(x>0&&z>0&&x<size&&z<size)signs.push({x,z,y:height(x,z),yaw:Math.atan2(dx,dz),
               text:String(highway?(p.ref??p.name):p.name??p.ref).slice(0,32),kind:highway?'gantry':'street'});
           }
-          let next=15;for(let j=1;j<points.length;j++){
-            next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=30;
+          const lighting=p.lit!=='no'&&(!restricted||p.lit==='yes');
+          const spacing=highway?52:33;
+          let next=spacing*.5;for(let j=1;(lighting||highway)&&j<points.length;j++){
+            next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=spacing;
             const v=points[j],d=v.clone().sub(points[j-1]).normalize();
-            fixtures.push({x:v.x-d.z*(w*.5+1),z:v.z+d.x*(w*.5+1),angle:Math.atan2(d.z,d.x),highway});
+            fixtures.push({x:v.x-d.z*(w*.5+1),z:v.z+d.x*(w*.5+1),y:bridge?profile[j].y:undefined,angle:Math.atan2(d.z,d.x),highway,lighting});
           }
         }
       }

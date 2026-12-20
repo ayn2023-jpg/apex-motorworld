@@ -43,11 +43,15 @@ function register({app, ipcMain, window}) {
   ipcMain.handle('apex-update-check', async event => {
     authorize(event);
     if (busy) return {installed, available: offered?.version ?? null};
-    const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`,
-      {signal: AbortSignal.timeout(12_000), headers: {Accept: 'application/vnd.github+json'}});
-    if (!response.ok) throw new Error('GitHub could not check for an update.');
-    offered = identify(await response.json(), installed);
-    return {installed, available: offered?.version ?? null};
+    try{
+      const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`,
+        {signal: AbortSignal.timeout(12_000), headers: {Accept: 'application/vnd.github+json'}});
+      if(!response.ok)throw new Error('GitHub could not check for an update.');
+      offered=identify(await response.json(),installed);
+      return {installed,available:offered?.version??null};
+    }catch{
+      return {installed,available:offered?.version??null,offline:true};
+    }
   });
 
   ipcMain.handle('apex-update-install', async event => {

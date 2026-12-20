@@ -165,7 +165,7 @@ export async function importedCommercial(car,cockpit){
       for(const [mat,opacity] of glass)mat.opacity=inside?Math.min(.13,opacity):opacity;
 
     }
-    wheelRig.update(camera,state,options.groundHeight);
+    wheelRig.update(camera,state,options.groundHeight,dt);
     for(const wheel of wheels)wheel.spin.rotation.x+=state.v/wheel.radius*dt;
     if(steering){
       steeringAngle=smoothSteeringWheel(steeringAngle,state.steer*7.8,dt);

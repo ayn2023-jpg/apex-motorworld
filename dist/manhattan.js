@@ -225,7 +225,7 @@ export function cityCourse(data,preferredSpawn=5) {
   const destination=id=>destinations.find(point=>point.id===id);
   function locate(x,z,previous,heading) {
     const pavement=data.roadSurface?.(x,z,previous??getHeight(x,z),heading);
-    if(pavement)return {x,z,...pavement,waterDepth:0,heading:0,slope:0,bank:0,offset:0,s:0,surface:'road'};
+    if(pavement)return {x,z,...pavement,waterDepth:0,heading:0,slope:0,bank:0,offset:0,s:0};
     const waterDepth=getWetDepth(x,z);
     if(waterDepth>0)return {x,z,y:data.getWaterLevel?.(x,z)??waterLevel,waterDepth,slopeX:0,slopeZ:0,heading:0,slope:0,bank:0,offset:0,s:0,surface:'water'};
     return {x,z,y:getHeight(x,z),slopeX:(getHeight(x+2,z)-getHeight(x-2,z))*.25,slopeZ:(getHeight(x,z+2)-getHeight(x,z-2))*.25,

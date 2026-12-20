@@ -12,14 +12,20 @@ export function wheelContactRig(root, wheels, hiddenInCabin = false) {
     wheel.rest = wheel.pivot.position.clone();
     wheel.alignment = wheel.pivot.quaternion.clone();
     wheel.clearance = wheel.rest.y - box.min.y;
+    wheel.travel = 0;
   }
   const up = new THREE.Vector3(0, 1, 0);
   const steer = new THREE.Quaternion();
+  const heading = new THREE.Quaternion();
   const patch = new THREE.Vector3();
-  function update(camera, state, ground) {
+  function update(camera, state, ground, dt=1/60) {
     assembly.visible = !hiddenInCabin || camera !== 1;
     if (!assembly.visible) return;
-    root.updateWorldMatrix(true, false);
+    // Keep axle positions independent of the shell's pitch and body roll.
+    heading.setFromAxisAngle(up,state.yaw??0);
+    assembly.quaternion.copy(root.quaternion).invert().multiply(heading);
+    assembly.updateWorldMatrix(true,false);
+    const response=1-Math.exp(-14*clamp(dt,0,.05));
     for (const wheel of wheels) {
       const {pivot, front, side, rest, alignment, clearance} = wheel;
       const key = (front ? 'front' : 'rear') + (side > 0 ? 'Left' : 'Right');
@@ -27,11 +33,14 @@ export function wheelContactRig(root, wheels, hiddenInCabin = false) {
       steer.setFromAxisAngle(up,(front ? state.steer : 0) + toe);
       pivot.quaternion.copy(steer).multiply(alignment);
       pivot.position.copy(rest);
-      if (ground && (state.waterDepth ?? 0) < .04) {
-        patch.set(rest.x, rest.y-clearance, rest.z).applyMatrix4(root.matrixWorld);
-        const delta = ground(patch.x,patch.z) + .012 - patch.y;
-        pivot.position.y += clamp(delta / Math.max(.85,root.matrixWorld.elements[5]),-.19,.19);
+      let target=0;
+      if(ground&&(state.waterDepth??0)<.04){
+        patch.set(rest.x,rest.y-clearance,rest.z).applyMatrix4(assembly.matrixWorld);
+        const height=ground(patch.x,patch.z);
+        if(Number.isFinite(height))target=clamp(height+.026-patch.y,-.14,.16);
       }
+      wheel.travel+=(target-wheel.travel)*response;
+      pivot.position.y+=wheel.travel;
     }
   }
   return {update};

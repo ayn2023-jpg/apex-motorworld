@@ -1,7 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const { join, resolve, relative, isAbsolute, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { appendFileSync, existsSync, mkdirSync } = require('node:fs');
+const { appendFileSync, existsSync, mkdirSync, mkdtempSync } = require('node:fs');
 
 const scheme = 'apex';
 const origin = 'apex://game';
@@ -12,7 +12,8 @@ const smoke = process.argv.includes('--smoke-test');
 let gameWindow;
 app.setName('GT 1-1');
 const previousProfile=join(app.getPath('appData'),'Apex Motorworld');
-if(existsSync(previousProfile))app.setPath('userData',previousProfile);
+if(smoke)app.setPath('userData',mkdtempSync(join(app.getPath('temp'),'gt11-smoke-')));
+else if(existsSync(previousProfile))app.setPath('userData',previousProfile);
 function reportRendererFailure(reason,code){
   try{
     const folder=app.getPath('logs');
@@ -118,6 +119,10 @@ async function openGame() {
         if (!desktopReady || document.title !== 'GT 1:1' ||
             document.getElementById('settings').hidden || bytes[0] !== 31 || bytes[1] !== 139) {
           throw new Error('The original launcher or bundled New York assets did not load.');
+        }
+        if (!document.getElementById('lightingStyle') || document.getElementById('room-region').options.length!==3 ||
+            (${app.isPackaged && process.platform === 'win32'} && !document.querySelector('.desktop-update-shortcut'))) {
+          throw new Error('Launcher settings or installed update shortcut are missing.');
         }
         const ids = data.cars.filter(car => car.importedLength);
         if (ids.length !== 9 || document.querySelector('[data-gt-launch]') ||

@@ -3,6 +3,7 @@ import {randomBytes} from 'node:crypto';
 const rooms=new Map();
 const memberLifetime=45_000;
 const maxRoomSize=12;
+const regions=new Set(['us-east','us-midwest','us-west']);
 const allowedOrigin=process.env.APEX_ROOM_ORIGIN||'';
 
 function send(res,status,data){
@@ -58,19 +59,26 @@ export async function handleRooms(req,res,host){
 
   let code=typeof body.code==='string'?body.code.toUpperCase():'';
   let room=rooms.get(code);
-  if(body.action==='create'||body.action==='join'){
-    if(body.action==='create'){
+  if(['create','join','quick'].includes(body.action)){
+    const region=body.region??'us-east';
+    if(!regions.has(region)){send(res,400,{error:'Choose a supported matchmaking region.'});return;}
+    if(body.action==='quick'){
+      const match=[...rooms.entries()].find(([,candidate])=>candidate.public&&candidate.region===region&&candidate.members.size<maxRoomSize);
+      [code,room]=match??['',undefined];
+    }
+    if(body.action==='create'||body.action==='quick'&&!room){
       if(rooms.size>=256){send(res,503,{error:'The room server is full.'});return;}
       do{code=randomBytes(4).toString('hex').toUpperCase();}while(rooms.has(code));
-      room={members:new Map(),messages:[],cursor:0};
+      room={members:new Map(),messages:[],cursor:0,region,public:body.action==='quick'};
       rooms.set(code,room);
     }
     if(!room){send(res,404,{error:'Room code not found.'});return;}
+    if(room.region!==region){send(res,409,{error:'Select the region where the room was created.'});return;}
     if(room.members.size>=maxRoomSize){send(res,409,{error:'This room is full.'});return;}
     const token=randomBytes(24).toString('base64url');
     const member={id:randomBytes(6).toString('hex'),name:clean(body.name,24)||'Driver',seen:now,updateAt:0,chatAt:0,pose:null};
     room.members.set(token,member);
-    send(res,200,{code,token,players:room.members.size,cursor:room.cursor});return;
+    send(res,200,{code,token,region,players:room.members.size,cursor:room.cursor});return;
   }
   if(!['sync','leave'].includes(body.action)){send(res,400,{error:'Unknown room action.'});return;}
   const member=room?.members.get(body.token);

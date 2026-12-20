@@ -126,3 +126,4 @@ Ford Mustang, Nissan Titan, Tesla Model X, and Toyota Supra retain their
 original model and texture authorship. The game conversion adds four wheel
 hubs and embeds available textures. The full-detail fleet retains the source
 mesh faces and triangulates them for glTF without polygon reduction.
+Near-field tree: “Tree” by Quaternius, CC0 1.0, https://poly.pizza/m/t9KbsfYdXz

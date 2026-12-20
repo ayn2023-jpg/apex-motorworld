@@ -31,7 +31,7 @@ export function roadSurfaces(roads,size){
     for(let i=1;i<path.length;i++){
       const a=path[i-1],b=path[i],dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
       if(length<.02)continue;
-      const segment={a,b,fx:dx/length,fz:dz/length,length,width,level:road.level,slope:(b.y-a.y)/length};
+      const segment={a,b,fx:dx/length,fz:dz/length,length,width,level:road.level,surface:road.surface??'road',slope:(b.y-a.y)/length};
       for(let z=Math.max(-1,Math.floor((Math.min(a.z,b.z)-width)/bucketSize));z<=Math.min(columns-2,Math.floor((Math.max(a.z,b.z)+width)/bucketSize));z++){
         for(let x=Math.max(-1,Math.floor((Math.min(a.x,b.x)-width)/bucketSize));x<=Math.min(columns-2,Math.floor((Math.max(a.x,b.x)+width)/bucketSize));x++){
           const id=(z+1)*columns+x+1;
@@ -55,7 +55,7 @@ export function roadSurfaces(roads,size){
       const alignment=heading===undefined?1:Math.abs(Math.sin(heading)*s.fx+Math.cos(heading)*s.fz);
       const cost=rise*2.8+edge*4+(1-alignment)*2.3+Math.abs(across)/s.width;
       if(cost>=best)continue;
-      best=cost;result={y,level:s.level,slopeX:s.slope*s.fx,slopeZ:s.slope*s.fz};
+      best=cost;result={y,level:s.level,surface:s.surface,slopeX:s.slope*s.fx,slopeZ:s.slope*s.fz};
     }
     return result;
   };

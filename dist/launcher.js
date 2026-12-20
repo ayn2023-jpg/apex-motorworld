@@ -202,7 +202,7 @@ function buildGarage() {
 function buildSettings() {
   const panels = byId('settings').querySelector('.settings-grid');
   panels.classList.add('desktop-settings');
-  const [display, driving] = panels.children;
+  const [display, driving, multiplayer, services] = panels.children;
   const audio = panel('section', 'setting-panel desktop-audio', '<h2>Audio and radio</h2>');
   const content = panel('section', 'setting-panel', '<h2>Content</h2>');
   const clear = byId('clear-music');
@@ -216,7 +216,13 @@ function buildSettings() {
   const categories = panel('div', 'desktop-settings-categories', '');
   categories.setAttribute('aria-label', 'Settings categories');
   panels.before(categories);
-  const sections = [display, driving, audio, content];
+  const sections = [display, driving, audio, multiplayer, content, services];
+  if(window.apexUpdates){
+    const updates=byId('desktop-updates');
+    updates.classList.add('setting-panel');
+    panels.append(updates);
+    sections.push(updates);
+  }
   for (const section of sections) {
     const tab = panel('button', 'desktop-secondary', section.querySelector('h2').textContent);
     tab.type = 'button';
@@ -226,6 +232,7 @@ function buildSettings() {
         categories.children[index].setAttribute('aria-pressed', String(candidate === section));
       }
     };
+    if(section.id==='desktop-updates')tab.id='open-windows-updates';
     categories.append(tab);
   }
   categories.firstElementChild.click();
@@ -259,7 +266,15 @@ function bindWindowsUpdates() {
   const progress = byId('desktop-update-progress');
   const check = byId('desktop-update-check');
   const install = byId('desktop-update-install');
-  section.hidden = false;
+  const shortcut=panel('button','desktop-secondary desktop-update-shortcut','Updates');
+  shortcut.type='button';
+  shortcut.onclick=()=>{
+    selectedTab('settings').click();
+    const tab=byId('open-windows-updates');
+    tab.click();
+    tab.focus();
+  };
+  document.querySelector('.desktop-sidebar-footer').prepend(shortcut);
   updates.onProgress((received, size) => {
     progress.max = size;
     progress.value = received;
@@ -271,9 +286,11 @@ function bindWindowsUpdates() {
     check.disabled = true;
     status.textContent = 'Checking GitHub for updates…';
     try {
-      const {installed, available} = await updates.check();
-      status.textContent = available ? `Installed ${installed} · Version ${available} available` : `Version ${installed} is up to date.`;
+      const {installed, available, offline} = await updates.check();
+      status.textContent = offline ? `Installed ${installed} · Can't reach GitHub right now` :
+        available ? `Installed ${installed} · Version ${available} available` : `Version ${installed} is up to date.`;
       install.hidden = !available;
+      shortcut.textContent=available?`Update to ${available}`:'Updates';
     } catch {
       status.textContent = 'Could not check for an update. Try again online.';
     } finally {
@@ -294,4 +311,7 @@ function bindWindowsUpdates() {
     }
   };
   void check.onclick();
+  setInterval(()=>{
+    if(!check.disabled&&!document.hidden&&!byId('menu').hidden)void check.onclick();
+  },15*60_000);
 }

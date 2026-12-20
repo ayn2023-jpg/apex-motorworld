@@ -1,5 +1,6 @@
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
 import * as T from './vendor/three.module.js';
+import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 
 export function worldMaterials(roofs,edition,options){
   const time={value:0},wet={value:0},night={value:0},wake={value:new T.Vector4()},heading={value:0};
@@ -220,14 +221,14 @@ export function detailBubble(scene,edition,options){
   const root=new T.Group();scene.add(root);
   const parts=[];
   function pool(geometry,color,max){
-    const mat=new T.MeshStandardMaterial({color,roughness:.85});
+    const mat=color?.isMaterial?color:new T.MeshStandardMaterial({color,roughness:.85});
     const mesh=new T.InstancedMesh(geometry,mat,max);mesh.count=0;mesh.frustumCulled=false;
     root.add(mesh);parts.push(mesh);return mesh;
   }
   const crowns=pool(new T.IcosahedronGeometry(1,1),0x54734a,1200),trunks=pool(new T.CylinderGeometry(.19,.31,1,7),0x645449,1200);
   const bushes=pool(new T.IcosahedronGeometry(1,0),0x697e50,1000),rocks=pool(new T.DodecahedronGeometry(1),0x827f70,400);
-  const grassGeometry=edition?new T.BufferGeometry():new T.ConeGeometry(.38,1.2,4);
-  if(edition){
+  const grassGeometry=new T.BufferGeometry();
+  {
     const blade=[-.034,0,0,.034,0,0,-.022,.35,.035,.022,.35,.035,.026,.71,.13],verts=[];
     for(const offset of [0,2.09,4.18]){
       const cos=Math.cos(offset),sin=Math.sin(offset);
@@ -237,9 +238,9 @@ export function detailBubble(scene,edition,options){
     }
     grassGeometry.setAttribute('position',new T.Float32BufferAttribute(verts,3));grassGeometry.computeVertexNormals();
   }
-  const grass=pool(grassGeometry,0x78814e,edition?6500:2048);
+  const grass=pool(grassGeometry,0x78814e,6500);
   const wind={value:0};crowns.material.onBeforeCompile=s=>{s.uniforms.wind=wind;s.vertexShader='uniform float wind;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.x+=.035*sin(wind+instanceMatrix[3].x)*position.y;');};
-  if(edition){
+  {
     grass.material.side=T.DoubleSide;
     grass.material.onBeforeCompile=s=>{
       s.uniforms.clock=wind;
@@ -269,6 +270,23 @@ export function detailBubble(scene,edition,options){
   const rails=pool(new T.BoxGeometry(1,.32,.15),0xa8adb0,400);
   const light=new T.PointLight(0xffdfa3,0,35);root.add(light);
   const transform=new T.Object3D();let lastX=Infinity,lastZ=Infinity,lastVersion=-1;
+  const detailedTrees=[],treeTextures=new Set();
+  let disposed=false,lastDensity=null;
+  new GLTFLoader().load(new URL('./assets/vegetation/quaternius-tree.glb',import.meta.url).href,({scene:model})=>{
+    model.updateMatrixWorld(true);
+    const bounds=new T.Box3().setFromObject(model),center=bounds.getCenter(new T.Vector3());
+    const scale=1/Math.max(.01,bounds.max.y-bounds.min.y);
+    model.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      const material=mesh.material;
+      for(const value of Object.values(material))if(value?.isTexture)treeTextures.add(value);
+      if(disposed){mesh.geometry.dispose();material.dispose();return;}
+      mesh.geometry.applyMatrix4(mesh.matrixWorld).translate(-center.x,-bounds.min.y,-center.z).scale(scale,scale,scale);
+      detailedTrees.push(pool(mesh.geometry,material,80));
+    });
+    if(disposed){for(const texture of treeTextures)texture.dispose();treeTextures.clear();}
+    lastVersion=-1;
+  },undefined,()=>{});
   function place(mesh,x,y,z,a=1,b=1,c=1,yaw=0){
     if(mesh.count>=mesh.instanceMatrix.count)return;
     transform.rotation.y=yaw;transform.position.set(x,y,z);transform.scale.set(a,b,c);transform.updateMatrix();mesh.setMatrixAt(mesh.count++,transform.matrix);
@@ -276,18 +294,26 @@ export function detailBubble(scene,edition,options){
   return {update(pos,tiles,version,t,dark){
     wind.value=t;bulbs.material.emissive.setHex(0xffc97a);bulbs.material.emissiveIntensity=dark*2;
     light.intensity=dark*42;
-    if(Math.hypot(lastX-pos.x,lastZ-pos.z)<10&&version===lastVersion)return;
-    lastX=pos.x;lastZ=pos.z;lastVersion=version;root.position.set(pos.x,0,pos.z);
+    const density=options?.foliageDensity??'normal';
+    if(Math.hypot(lastX-pos.x,lastZ-pos.z)<10&&version===lastVersion&&density===lastDensity)return;
+    lastX=pos.x;lastZ=pos.z;lastVersion=version;lastDensity=density;root.position.set(pos.x,0,pos.z);
     for(const part of parts)part.count=0;let nearest=Infinity;
     const chunks=edition?[...tiles]:tiles;
     for(const tile of chunks){if(!tile.features||pos.x<tile.ox-80||pos.z<tile.oz-80||pos.x>tile.ox+tile.size+80||pos.z>tile.oz+tile.size+80)continue;
       for(const p of [...tile.features.trees,...tile.features.fixtures]){
         const x=tile.ox+p.x-pos.x,z=tile.oz+p.z-pos.z,r=Math.hypot(x,z);if(r>80)continue;
-        const y=tile.height(p.x,p.z);
-        if(p.seed!==undefined){const h=4+p.seed*5;place(trunks,x,y+h*.32,z,1,h*.64,1);place(crowns,x,y+h*.77,z,h*.29,h*.4,h*.28);
-          place(bushes,x+1,y+.58,z+1,1.1,.75,1);if(!edition)place(grass,x-1,y+.45,z+1);if(p.seed>.72)place(rocks,x+2,y+.19,z-1,.75,.39,.54);
+        const y=p.y??tile.height(p.x,p.z);
+        if(p.seed!==undefined){
+          const h=4+p.seed*5,detailRadius=density==='low'?25:density==='dense'?78:53;
+          if(detailedTrees.length&&r<detailRadius&&detailedTrees[0].count<80){
+            for(const mesh of detailedTrees)place(mesh,x,y,z,h*.92,h,h*.92,p.seed*6.28);
+          }else{
+            place(trunks,x,y+h*.32,z,1,h*.64,1);place(crowns,x,y+h*.77,z,h*.29,h*.4,h*.28);
+          }
+          place(bushes,x+1,y+.58,z+1,1.1,.75,1);if(p.seed>.72)place(rocks,x+2,y+.19,z-1,.75,.39,.54);
         }else{
           if(p.highway){const a=p.angle??0;for(const offset of [-10,0,10]){place(rails,x+Math.cos(a)*offset,y+.82,z+Math.sin(a)*offset,10,1,1,-a);}}
+          if(p.lighting===false)continue;
           const yaw=-p.angle-Math.PI/2;
           place(poles,x,y+3.5,z,1,1,1,yaw);
           place(bulbs,x+1.36*Math.cos(yaw),y+7.04,z-1.36*Math.sin(yaw));
@@ -295,8 +321,8 @@ export function detailBubble(scene,edition,options){
           if(r<nearest){nearest=r;light.position.set(x,y+6.7,z);}}
       }
     }
-    if(edition&&grass.count<6500){
-      const radius=options?.gtAsset?200:90,spacing=options?.gtAsset?3.4:2.3;
+    if(grass.count<6500){
+      const radius=density==='low'?37:density==='dense'?96:66,spacing=density==='dense'?1.8:2.45;
       for(const tile of chunks){
         if(!tile.features||pos.x<tile.ox-radius||pos.z<tile.oz-radius||pos.x>tile.ox+tile.size+radius||pos.z>tile.oz+tile.size+radius)continue;
         const cx=pos.x-tile.ox,cz=pos.z-tile.oz;
@@ -312,5 +338,5 @@ export function detailBubble(scene,edition,options){
       }
     }
     light.visible=Number.isFinite(nearest);for(const m of parts)m.instanceMatrix.needsUpdate=true;
-  },dispose(){scene.remove(root);for(const m of parts){m.geometry.dispose();m.material.dispose();m.dispose();}}};
+  },dispose(){disposed=true;scene.remove(root);for(const m of parts){m.geometry.dispose();m.material.dispose();m.dispose();}for(const texture of treeTextures)texture.dispose();treeTextures.clear();}};
 }

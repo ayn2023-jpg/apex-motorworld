@@ -315,6 +315,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     course.openWorld?loadTrafficModels():[],
   ]);
   const renderer=rendererFor(quality,host,!!course.data?.tileSource);
+  renderer.shadowMap.enabled=options.shadowDetail!=='off';
   const canvas=renderer.domElement;
   canvas.tabIndex=-1;
   canvas.setAttribute('aria-label','3D driving view');
@@ -357,7 +358,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   state.damageEnabled=options.damageModel!=='off';
   state.driverAssist=driver.status;
   function setDrivingOptions(settings){
-    for(const key of ['aeb','laneAssist','blindSpot','damageModel','cruiseMph'])options[key]=settings[key];
+    for(const key of ['aeb','laneAssist','blindSpot','damageModel','cruiseMph','steeringFeel'])options[key]=settings[key];
     driver.setTarget(options.cruiseMph);
     state.damageEnabled=options.damageModel!=='off';
     if(!state.damageEnabled){
@@ -365,8 +366,12 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       state.panels.fill(0);state.damagePoints.set([0,1,0,-1,1,0,-1,0]);state.damage=0;state.repairing=false;
     }
   }
-  const tyreGround=course.data?.roadSurface?
-    (x,z)=>course.data.roadSurface(x,z,state.road.y,state.yaw)?.y??course.data.getHeight(x,z):course.data?.getHeight;
+  const tyreGround=course.data?.roadSurface?(x,z)=>{
+    const {y,level,slopeX=0,slopeZ=0}=state.road;
+    const road=course.data.roadSurface(x,z,y,state.yaw,level);
+    if(road)return road.y;
+    return level>0?y+(x-state.x)*slopeX+(z-state.z)*slopeZ:course.data.getHeight(x,z);
+  }:course.data?.getHeight;
   const screenRay=new THREE.Raycaster(),screenPointer=new THREE.Vector2();
   state.bodyWidth=visual.size.width;state.bodyLength=visual.size.length;
   state.bodyMass=car.mass;state.bodyWheelbase=car.wheelbase;
@@ -676,7 +681,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       brake=Math.max(brake,clamp((button(6)-.06)/.94,0,1));
       hand=hand||button(0)>.5;
     }
-    return {steer:-steer,throttle,brake,hand};
+    const curve=options.steeringFeel==='smooth'?1.35:options.steeringFeel==='direct'?.85:1;
+    return {steer:-Math.sign(steer)*Math.abs(steer)**curve,throttle,brake,hand};
   }
   function syncVisibility(){
     audio.setActive(!document.hidden);
@@ -818,7 +824,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     const bottom=state.road.y+state.road.bank*state.road.offset+.032;
     const desiredY=water>.035?state.road.y+.032+wave*Math.min(1,water/.5)-Math.min(.73,water*.82)-state.flood*Math.min(2.85,water*.81):bottom;
     // The tyres follow the road immediately. Suspension motion belongs to the sprung body.
-    shellHeight=cameraFresh||(!water&&!wasInWater)?desiredY:fade(shellHeight,desiredY,water>0?4.4:16,dt);
+    shellHeight=cameraFresh?desiredY:fade(shellHeight,desiredY,water>0?4.4:wasInWater?16:23,dt);
     wasInWater=water>0;
     const h=shellHeight;
     const slope=open?state.road.slopeX*fx+state.road.slopeZ*fz:state.road.slope;
@@ -841,7 +847,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     visual.update(state,cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),canOpenMap:open,trial,lap,groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
     const speed=Math.abs(state.v);
     if(cameraMode===0) {
-      const length=Math.max(6.25,visual.size.length*1.48)+speed*.023;
+      const distance=options.chaseDistance==='close'?.84:options.chaseDistance==='wide'?1.21:1;
+      const length=(Math.max(6.25,visual.size.length*1.48)+speed*.023)*distance;
       anchor.set(state.x,Math.max(h+1.25,cameraFloor(state.x,state.z)+.57),state.z);
       eye.set(state.x-fx*length+fz*.23,h+Math.max(2.76,visual.size.height+1.15)+speed*.007,state.z-fz*length-fx*.23);
       target.set(state.x+fx*(3.1+speed*.037),h+.82+clamp(slope*3.0,-1.4,1.4),state.z+fz*(3.1+speed*.037));
@@ -1186,7 +1193,10 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     },
     setGraphics(settings){
       Object.assign(options,{ultraFx:settings.ultraFx,resolution:settings.resolution,viewDistance:settings.viewDistance,
-        frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint,gtPremium:settings.gtPremium});
+        frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint,gtPremium:settings.gtPremium,
+        lightingStyle:settings.lightingStyle,foliageDensity:settings.foliageDensity,chaseDistance:settings.chaseDistance,shadowDetail:settings.shadowDetail});
+      renderer.shadowMap.enabled=options.shadowDetail!=='off';
+      renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled;
       budget=graphicsBudget();viewportWidth=0;resize();
     },
     selectLandingAirport(code){options.landingAirport=code;},

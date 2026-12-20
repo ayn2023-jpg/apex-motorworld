@@ -1,12 +1,15 @@
 export function setupRooms({get,preferences,save,session,canChat}){
   const roomForm=get('room-form'),chat=get('room-chat'),chatInput=get('room-message');
   const status=get('room-status'),messages=get('room-messages');
+  const region=get('room-region');
   let membership=null,timer,peers=[],busy=false,cursor=0,failures=0,chatTurn=0;
   const chatEnabled=()=>preferences.roomChat===true;
   const report=value=>{status.textContent=value;get('room-hud').textContent=value;};
   function controls(){
     roomForm.hidden=!preferences.roomMultiplayer;
     get('room-server').disabled=busy||!!membership;
+    region.disabled=busy||!!membership;
+    get('room-quick').disabled=busy||!!membership;
     get('room-name').disabled=busy||!!membership;
     get('room-code').disabled=busy||!!membership;
     get('room-create').disabled=busy||!!membership;
@@ -18,7 +21,7 @@ export function setupRooms({get,preferences,save,session,canChat}){
   function endpoint(){
     const value=get('room-server').value.trim();
     if(!value){
-      if(location.hostname.endsWith('.github.io')||location.protocol==='file:')throw new Error('Enter the address of a room server.');
+      if(location.hostname.endsWith('.github.io')||!['http:','https:'].includes(location.protocol))throw new Error('This region needs a hosted room server address.');
       return new URL('/api/rooms',location.href).href;
     }
     const server=new URL(value);
@@ -63,7 +66,7 @@ export function setupRooms({get,preferences,save,session,canChat}){
       peers=result.peers;
       if(message&&room.pending===message)room.pending='';
       if(showChat&&chatEnabled()&&turn===chatTurn)append(result.messages);
-      const label=`Room ${room.code} · ${result.players} ${result.players===1?'driver':'drivers'}`;
+      const label=`${room.label} · Room ${room.code} · ${result.players} ${result.players===1?'driver':'drivers'}`;
       if(status.textContent!==label)report(label);
     }catch(error){
       if(room!==membership)return;
@@ -75,18 +78,18 @@ export function setupRooms({get,preferences,save,session,canChat}){
   roomForm.onsubmit=async event=>{
     event.preventDefault();
     if(busy||membership)return;
-    const action=event.submitter===get('room-create')?'create':'join';
+    const action=event.submitter===get('room-quick')?'quick':event.submitter===get('room-create')?'create':'join';
     const code=get('room-code').value.trim().toUpperCase();
     if(action==='join'&&!/^[0-9A-F]{8}$/.test(code)){report('Enter the eight-character room code.');return;}
-    busy=true;controls();report(action==='create'?'Creating room…':'Joining room…');
+    busy=true;controls();report(action==='quick'?'Finding a regional lobby…':action==='create'?'Creating room…':'Joining room…');
     try{
       const url=endpoint();
-      const result=await request(url,{action,code,name:get('room-name').value});
-      membership={code:result.code,token:result.token,url,pending:''};
+      const result=await request(url,{action,code,name:get('room-name').value,region:region.value});
+      membership={code:result.code,token:result.token,url,pending:'',label:region.selectedOptions[0].textContent};
       if(!preferences.roomMultiplayer){leave();return;}
       cursor=result.cursor;failures=0;
       get('room-code').value=result.code;
-      preferences.roomServer=get('room-server').value.trim();
+      preferences.roomServers={...preferences.roomServers,[region.value]:get('room-server').value.trim()};
       preferences.roomName=get('room-name').value.trim();
       save();
       void sync(membership);
@@ -97,7 +100,19 @@ export function setupRooms({get,preferences,save,session,canChat}){
   const multiplayer=get('room-multiplayer'),chatSetting=get('room-chat-enabled');
   multiplayer.checked=preferences.roomMultiplayer===true;
   chatSetting.checked=chatEnabled();
-  get('room-server').value=preferences.roomServer||'';
+  region.value=['us-east','us-midwest','us-west'].includes(preferences.roomRegion)?preferences.roomRegion:'us-east';
+  const serverField=get('room-server');
+  if(!preferences.roomServers&&preferences.roomServer)preferences.roomServers={'us-east':preferences.roomServer};
+  serverField.value=preferences.roomServers?.[region.value]||'';
+  serverField.addEventListener('change',()=>{
+    preferences.roomServers={...preferences.roomServers,[region.value]:serverField.value.trim()};
+    save();
+  });
+  region.onchange=()=>{
+    preferences.roomRegion=region.value;
+    serverField.value=preferences.roomServers?.[region.value]||'';
+    save();
+  };
   get('room-name').value=preferences.roomName||'';
   multiplayer.onchange=()=>{
     preferences.roomMultiplayer=multiplayer.checked;save();

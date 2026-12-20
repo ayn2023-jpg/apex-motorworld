@@ -36,8 +36,10 @@ function save(key,value) {
 const old=read('apex-weather-settings');
 Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursuit:'on',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruiseMph:'65',landingAirport:'KJFK'});
 Object.assign(choices,{resolution:['720','1080','1440','2160'],viewDistance:Object.keys(viewDistances),abs:['on','off'],pursuit:['on','six','off'],sapporoSpawn:['5','12','19','25'],japanRegion:japanRegions.map(r=>r.id),consolePage:['media','navigation','vehicle','audio']});
-Object.assign(defaults,{ultraFx:'off',frameLimit:'60',adaptiveResolution:'on'});
-Object.assign(choices,{ultraFx:['off','on'],frameLimit:['30','60','120','display','1000'],adaptiveResolution:['on','off']});
+Object.assign(defaults,{ultraFx:'off',frameLimit:'60',adaptiveResolution:'on',lightingStyle:'blue',shadowDetail:'on',foliageDensity:'normal',chaseDistance:'standard',steeringFeel:'standard'});
+const graphicsOptions=['ultraFx','resolution','viewDistance','frameLimit','adaptiveResolution','lightingStyle','shadowDetail','foliageDensity','chaseDistance'];
+Object.assign(choices,{ultraFx:['off','on'],frameLimit:['30','60','120','display','1000'],adaptiveResolution:['on','off'],
+  lightingStyle:['blue','natural','warm'],shadowDetail:['on','off'],foliageDensity:['low','normal','dense'],chaseDistance:['close','standard','wide'],steeringFeel:['smooth','standard','direct']});
 if (/\bXbox\b/i.test(navigator.userAgent)) {
   Object.assign(defaults,{quality:'balanced',resolution:'720',viewDistance:'compact',frameLimit:'30'});
 }
@@ -312,18 +314,19 @@ for(const [i,label] of cityDistricts.entries()){
   }
   spawnGroups.get(borough).append(new Option(label,String(id)));
 }
-for (const name of ['ultraFx','quality','resolution','viewDistance','frameLimit','adaptiveResolution','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','repair','volume','spawn','sapporoSpawn']) {
+for (const name of [...graphicsOptions,'quality','abs','camera','units','weather','daylight','traffic','pursuit','transmission','assist','steeringFeel','repair','volume','spawn','sapporoSpawn']) {
   const el=$(name);
   el.value=preferences[name];
   const update=()=>{
     preferences[name]=el.value;
     $('volume-readout').textContent=preferences.volume+'%';
     persist();
-    if(['ultraFx','resolution','viewDistance','frameLimit','adaptiveResolution'].includes(name)){
+    if(graphicsOptions.includes(name)){
       const settings={...preferences,refreshHint};
       session?.setGraphics(gt.settings()?.(settings)??settings);
     }
     if(name==='pursuit')session?.setPursuit(preferences.pursuit);
+    if(name==='steeringFeel')session?.setDrivingOptions(preferences);
   };
   el.addEventListener('input',update);
 }

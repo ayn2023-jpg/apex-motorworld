@@ -9,7 +9,7 @@ export function streamSky(scene,edition,options) {
   noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.generateMipmaps=true;
   noise.minFilter=T.LinearMipmapLinearFilter;noise.magFilter=T.LinearFilter;noise.needsUpdate=true;
   const uniforms={noiseMap:{value:noise},clock:{value:0},night:{value:0},rain:{value:0},mist:{value:0},
-    sunset:{value:0},sunDir:{value:new T.Vector3()},cloudLayer:{value:1},wind:{value:new T.Vector2()}};
+    sunset:{value:0},skyBlue:{value:0},sunDir:{value:new T.Vector3()},cloudLayer:{value:1},wind:{value:new T.Vector2()}};
   let stars,released=false;
   if(edition){
     stars=new T.TextureLoader().load(new URL('./assets/gt-materials/stars.jpg',import.meta.url).href,()=>{
@@ -27,7 +27,7 @@ export function streamSky(scene,edition,options) {
   const material=new T.ShaderMaterial({side:T.BackSide,depthTest:false,depthWrite:false,uniforms,
     vertexShader:'varying vec3 direction;void main(){direction=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}',
     fragmentShader:`varying vec3 direction;uniform sampler2D noiseMap;uniform vec2 wind;
-    uniform float clock,night,rain,mist,sunset,cloudLayer;uniform vec3 sunDir;
+    uniform float clock,night,rain,mist,sunset,cloudLayer,skyBlue;uniform vec3 sunDir;
     ${edition?`uniform sampler2D starMap;uniform vec2 skymotion;uniform float cameraAltitude,premiumClouds;
     float cloudDensity(vec3 at){
       vec2 p=at.xz*.00052+wind+vec2(clock*.00035,clock*.00014);
@@ -44,8 +44,8 @@ export function streamSky(scene,edition,options) {
     `:''}
     void main(){
       vec3 ray=normalize(direction);float h=max(0.,ray.y), facing=max(0.,dot(ray,sunDir));
-      vec3 horizon=mix(vec3(.52,.67,.78),vec3(.82,.44,.26),sunset*(.3+.7*facing));
-      vec3 zenith=mix(vec3(.095,.29,.53),vec3(.22,.21,.34),sunset);
+      vec3 horizon=mix(mix(vec3(.52,.67,.78),vec3(.53,.78,.98),skyBlue),vec3(.82,.44,.26),sunset*(.3+.7*facing));
+      vec3 zenith=mix(mix(vec3(.095,.29,.53),vec3(.067,.34,.80),skyBlue),vec3(.22,.21,.34),sunset);
       vec3 sky=mix(horizon,zenith,sqrt(h));sky=mix(sky,vec3(.012,.024,.052)+.024*(1.-h),night);
       sky+=vec3(1.,.74,.48)*(pow(facing,9000.)*3.+pow(facing,33.)*.16)*(1.-night)*(1.-rain);
       ${edition?`if(night>.01&&h>.01){
@@ -96,6 +96,7 @@ export function streamSky(scene,edition,options) {
   return {update(camera,t,night,rain,fog,sunset,sun,cinematic,gps){
     mesh.position.copy(camera.position);uniforms.clock.value=t;uniforms.night.value=night;
     uniforms.rain.value=rain;uniforms.mist.value=fog;uniforms.sunset.value=sunset;
+    uniforms.skyBlue.value=options.lightingStyle==='blue'?1:0;
     uniforms.sunDir.value.copy(sun);uniforms.cloudLayer.value=cinematic&&!edition?0:1;
     uniforms.wind.value.set(camera.position.x*.000002,camera.position.z*.000002);
     if(gps&&stars){
