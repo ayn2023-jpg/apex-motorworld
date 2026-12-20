@@ -1,19 +1,14 @@
-name: Publish Grand Touring 1:1 for Windows
+name: Publish Apex Motorworld GT 1:1 for Windows
 on:
   push:
-    branches: [main, windows-installer]
+    branches: [windows-installer]
     paths:
-      - 'main.py'
       - 'VERSION'
       - 'installer/**'
-      - 'engine/**'
-      - 'world/**'
-      - 'vehicles/**'
-      - 'net/**'
-      - 'shaders/**'
+      - 'desktop/**'
+      - 'engine/restart-update.ps1'
       - 'dist/**'
-      - 'tools/build-native.ps1'
-      - 'requirements-native.txt'
+      - 'tools/build-browser-windows.ps1'
       - '.github/workflows/native-gt-release.yml'
   workflow_dispatch:
 permissions:
@@ -24,7 +19,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -36,11 +31,21 @@ jobs:
           if ($base -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw 'Invalid VERSION file.' }
           $version = "{0}.{1}.{2}" -f $Matches[1],$Matches[2],([int]$Matches[3] + [int]$env:GITHUB_RUN_NUMBER)
           "BUILD_VERSION=$version" >> $env:GITHUB_ENV
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: requirements-native.txt
+      - name: Download and verify Electron
+        shell: pwsh
+        run: |
+          $version = '43.1.1'
+          $asset = "electron-v$version-win32-x64.zip"
+          $base = "https://github.com/electron/electron/releases/download/v$version"
+          $zip = Join-Path $env:RUNNER_TEMP $asset
+          Invoke-WebRequest "$base/$asset" -OutFile $zip
+          $sums = (Invoke-WebRequest "$base/SHASUMS256.txt").Content
+          if ($sums -is [byte[]]) { $sums = [Text.Encoding]::UTF8.GetString($sums) }
+          $entry = ($sums -split '\r?\n' | Where-Object { $_ -match "^[0-9a-f]{64}\s+\*?$([regex]::Escape($asset))$" })
+          if (!$entry -or (Get-FileHash $zip -Algorithm SHA256).Hash -ne $entry.Substring(0, 64)) {
+              throw 'Electron runtime checksum verification failed.'
+          }
+          "BROWSER_ELECTRON_ZIP=$zip" >> $env:GITHUB_ENV
       - name: Ensure the installer compiler is installed
         shell: pwsh
         run: |
@@ -50,20 +55,31 @@ jobs:
           }
       - name: Build the Windows installer
         shell: pwsh
-        run: ./tools/build-native.ps1 -ReleaseVersion $env:BUILD_VERSION -TestInstaller
+        run: ./tools/build-browser-windows.ps1 -ElectronZip $env:BROWSER_ELECTRON_ZIP -ReleaseVersion $env:BUILD_VERSION -TestInstaller
       - name: Verify installation and uninstall
         shell: pwsh
         run: |
           $testDir = Join-Path $env:RUNNER_TEMP 'GT11-Install-Verification'
-          $setup = Start-Process -FilePath (Resolve-Path 'build/Grand.Touring.Setup.Test.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $testDir)) -Wait -PassThru -WindowStyle Hidden
+          New-Item "$testDir/_internal" -ItemType Directory -Force | Out-Null
+          Set-Content "$testDir/_internal/obsolete-native-test.txt" 'obsolete'
+          $setup = Start-Process -FilePath (Resolve-Path 'build/browser-setup/Grand.Touring.Setup.Test.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $testDir)) -Wait -PassThru -WindowStyle Hidden
           if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)." }
-          if (!(Test-Path -LiteralPath "$testDir/Grand.Touring.exe") -or !(Test-Path -LiteralPath "$testDir/_internal/engine/restart-update.ps1")) {
-              throw 'Installed game or update helper is missing.'
+          if (!(Test-Path -LiteralPath "$testDir/resources/app/restart-update.ps1") -or (Test-Path -LiteralPath "$testDir/_internal/obsolete-native-test.txt")) {
+              throw 'The browser updater is missing or obsolete native files survived.'
           }
           if ((Get-Content "$testDir/_internal/VERSION" -Raw).Trim() -ne $env:BUILD_VERSION) { throw 'Installed version is incorrect.' }
+          $game = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
+          if ($game.ExitCode -ne 0) { throw "Browser launcher and fleet check returned $($game.ExitCode)." }
           $uninstaller = Get-ChildItem -LiteralPath $testDir -Filter 'unins*.exe' | Select-Object -First 1
           $removed = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru -WindowStyle Hidden
           if ($removed.ExitCode -ne 0 -or (Test-Path -LiteralPath "$testDir/Grand.Touring.exe")) { throw 'Uninstall failed.' }
+      - name: Build production Setup
+        shell: pwsh
+        run: |
+          ./tools/build-browser-windows.ps1 -ElectronZip $env:BROWSER_ELECTRON_ZIP -ReleaseVersion $env:BUILD_VERSION
+          $setup = 'build/browser-setup/Grand.Touring.Setup.exe'
+          "$((Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant())  Grand.Touring.Setup.exe" |
+              Set-Content "$setup.sha256" -Encoding ascii
       - name: Publish versioned Windows release
         shell: pwsh
         run: |
@@ -73,5 +89,5 @@ jobs:
               Write-Output "Version $env:BUILD_VERSION already exists."
               exit 0
           }
-          gh release create $tag 'dist/Grand.Touring.Setup.exe' 'dist/Grand.Touring.Setup.exe.sha256' --target $env:GITHUB_SHA --title "Grand Touring 1:1 v$env:BUILD_VERSION" --generate-notes --latest
+          gh release create $tag 'build/browser-setup/Grand.Touring.Setup.exe' 'build/browser-setup/Grand.Touring.Setup.exe.sha256' --target $env:GITHUB_SHA --title "Apex Motorworld GT 1:1 v$env:BUILD_VERSION" --generate-notes --latest
           if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the release.' }

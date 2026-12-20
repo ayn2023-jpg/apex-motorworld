@@ -167,7 +167,7 @@ function addCarCard(car) {
   btn.className='car-card';
   btn.dataset.car=car.id;
   btn.style.setProperty('--paint',car.shade);
-  if(car.model!=='sport-car'&&car.model!=='c44'&&!car.localAsset&&!car.commercial) {
+  if(car.model!=='sport-car'&&car.model!=='c44'&&!car.localAsset&&!car.commercial&&!car.importedLength) {
     const image=document.createElement('img');image.src='assets/cars/'+car.model+'.webp';image.alt='';image.loading='lazy';btn.append(image);
   }
   const text=document.createElement('span'),title=document.createElement('strong'),label=document.createElement('small');

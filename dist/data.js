@@ -25,8 +25,17 @@ const specs = [
   ['delivery-truck','Delivery Truck','commercial-truck','Diesel RWD',260,5900,124,980,3350,3.99,.43,.44,'#a9bbc5','commercial'],
   ['city-bus','Zedone City Bus','commercial-bus','Transit diesel RWD',305,12600,100,1500,2750,7.49,.48,.43,'#16647c','commercial'],
   ['semi','DAF XF 2013','commercial-semi','Heavy diesel RWD',550,24100,146,2790,2600,8.40,.49,.34,'#39657b','commercial'],
+  ['apex-van','Van','apex-van','Delivery van RWD',150,2050,155,330,4850,3.25,.36,.53,'#d9dedb','touring',null,5.05],
+  ['bentley-mulliner','Bentley Mulliner','bentley-mulliner','Grand tourer AWD',650,2250,335,900,6200,2.85,.37,.55,'#7b8791','gt',null,4.85],
+  ['lotus-77','Lotus 77','lotus-77','Formula One RWD',465,575,302,358,10500,2.63,.33,.42,'#1b2329','super',null,4.53],
+  ['mercedes-eqs','Mercedes-Benz EQS','mercedes-eqs','Electric sedan AWD',516,2585,210,855,12000,3.21,.37,.50,'#b0bdd2','electric',null,5.22],
+  ['mercedes-amg-gt','Mercedes-AMG GT','mercedes-amg-gt','Sports coupe RWD',503,1645,310,650,7000,2.63,.35,.47,'#a9b1b7','gt',null,4.55],
+  ['mustang','Ford Mustang','mustang','V8 fastback RWD',450,1710,250,529,7300,2.72,.36,.55,'#af825d','gt',null,4.79],
+  ['nissan-titan','Nissan Titan','nissan-titan','Full-size pickup AWD',400,2450,180,560,6000,3.55,.42,.55,'#637990','touring',null,5.79],
+  ['tesla-model-x','Tesla Model X','tesla-model-x','Electric crossover AWD',532,2460,250,967,12000,2.97,.37,.49,'#bac8ca','electric',null,5.04],
+  ['toyota-supra','Toyota Supra','toyota-supra','Turbo sports coupe RWD',382,1542,250,500,7000,2.47,.34,.51,'#c33c36','super',null,4.38],
 ];
-export const cars=specs.map(([id,name,model,type,hp,mass,top,torque,redline,wheelbase,radius,front,shade,profile,description])=>({
+export const cars=specs.map(([id,name,model,type,hp,mass,top,torque,redline,wheelbase,radius,front,shade,profile,description,importedLength])=>({
   id,name,model,type,hp,mass,top,torque,redline,wheelbase,radius,front,shade,profile,
   description:description||`${type} · Animated road wheels, steering and digital instruments.`,
   idle:profile==='electric'?220:profile==='commercial'?600:850,
@@ -34,6 +43,7 @@ export const cars=specs.map(([id,name,model,type,hp,mass,top,torque,redline,whee
   final:profile==='electric'?5.75:id==='semi'?3.72:profile==='commercial'?4.13:3.84,
   grip:profile==='super'?1.26:profile==='commercial'?.91:1.19,
   cdA:profile==='commercial'?id==='semi'?6.4:5.3:model.includes('suv')||model.includes('off-roader')?.98:.71,
+  ...(importedLength?{importedLength}:{}),
   ...(profile==='commercial'?{commercial:model.slice(11),steerResponse:.62,bodyRoll:1.13}:{}),
 }));
 

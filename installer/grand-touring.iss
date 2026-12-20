@@ -1,4 +1,8 @@
+#ifdef BrowserDemo
+#define ProductName "Apex Motorworld GT 1:1"
+#else
 #define ProductName "Grand Touring 1:1"
+#endif
 #ifndef AppVersion
 #define AppVersion "1.4.0"
 #endif
@@ -39,6 +43,16 @@ UsePreviousAppDir=yes
 
 [Files]
 Source: "{#BuildRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef BrowserDemo
+#ifndef BrowserVersionFile
+#error BrowserVersionFile must identify the compatibility version marker
+#endif
+Source: "..\dist\*"; DestDir: "{app}\resources\game"; Excludes: "*.exe,*.sha256"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BrowserVersionFile}"; DestDir: "{app}\_internal"; DestName: "VERSION"; Flags: ignoreversion
+
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+#endif
 
 [Registry]
 Root: HKCU; Subkey: "{#ProductKey}"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
@@ -48,9 +62,14 @@ Root: HKCU; Subkey: "{#ProductKey}"; ValueType: string; ValueName: "InstallDir";
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Icons]
+#ifdef BrowserDemo
+Name: "{userprograms}\Apex Motorworld GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"
+Name: "{userdesktop}\Apex Motorworld GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon
+#else
 Name: "{userprograms}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"
 Name: "{userdesktop}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon
+#endif
 
 [Run]
-Filename: "{app}\Grand.Touring.exe"; Description: "Launch Grand Touring 1:1"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Grand.Touring.exe"; Description: "Launch {#ProductName}"; Flags: nowait postinstall skipifsilent
 #endif

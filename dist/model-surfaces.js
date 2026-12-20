@@ -44,7 +44,7 @@ export function integrateSignals(outer,size){
       const patch=new THREE.Mesh(geometry,mat);patch.visible=false;
       mounts.push(patch);parts.push({side,mat,base:mat.emissive.clone(),gain:0,patch,rear:end<0});
     }
-    outer.add(...mounts);
+    if(mounts.length)outer.add(...mounts);
   }
   return (state,camera,brake)=>{
     for(const light of parts){

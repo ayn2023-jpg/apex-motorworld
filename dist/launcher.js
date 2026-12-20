@@ -238,6 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
     buildDrive();
     buildGarage();
     buildSettings();
+    bindWindowsUpdates();
     byId('desktop-splash').hidden = true;
   } catch (error) {
     console.error(error);
@@ -249,3 +250,48 @@ document.addEventListener('DOMContentLoaded', () => {
     retry.focus();
   }
 });
+
+function bindWindowsUpdates() {
+  const updates = window.apexUpdates;
+  if (!updates) return;
+  const section = byId('desktop-updates');
+  const status = byId('desktop-update-status');
+  const progress = byId('desktop-update-progress');
+  const check = byId('desktop-update-check');
+  const install = byId('desktop-update-install');
+  section.hidden = false;
+  updates.onProgress((received, size) => {
+    progress.max = size;
+    progress.value = received;
+    status.textContent = received < size
+      ? `Downloading update · ${Math.floor(100 * received / size)}%`
+      : 'Verifying Setup and preparing to restart…';
+  });
+  check.onclick = async () => {
+    check.disabled = true;
+    status.textContent = 'Checking GitHub for updates…';
+    try {
+      const {installed, available} = await updates.check();
+      status.textContent = available ? `Installed ${installed} · Version ${available} available` : `Version ${installed} is up to date.`;
+      install.hidden = !available;
+    } catch {
+      status.textContent = 'Could not check for an update. Try again online.';
+    } finally {
+      check.disabled = false;
+    }
+  };
+  install.onclick = async () => {
+    check.disabled = install.disabled = true;
+    progress.hidden = false;
+    progress.removeAttribute('value');
+    status.textContent = 'Connecting to GitHub…';
+    try {
+      await updates.install();
+    } catch {
+      status.textContent = 'Could not verify or start Setup. Try again.';
+      progress.hidden = true;
+      check.disabled = install.disabled = false;
+    }
+  };
+  void check.onclick();
+}

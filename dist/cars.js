@@ -322,8 +322,9 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   if(car.commercial)return loadCommercialVisual(car,cockpit);
   const loader=new GLTFLoader();
   const local=!!car.localAsset;
+  const imported=!!car.importedLength;
   const custom=!local&&car.model==='sport-car';
-  const formula=car.model==='c44'||local&&(/\b(?:formula(?:\s*one|\s*1)?|f[ -]?1|c44)\b/i.test(car.name)||car.cockpit==='center');
+  const formula=car.model==='c44'||car.model==='lotus-77'||local&&(/\b(?:formula(?:\s*one|\s*1)?|f[ -]?1|c44)\b/i.test(car.name)||car.cockpit==='center');
   const [asset,donor]=await Promise.all([
     local?car.localAsset.arrayBuffer().then(b=>loader.parseAsync(b,'')):loadCarModel(loader,car.model),
     cockpit&&!formula&&(local||custom)?loadCarModel(loader,'mid-engine-supercar'):null,
@@ -334,19 +335,19 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   const remove=[];
   outer.traverse(item=>{if(item.isCamera||item.isLight)remove.push(item);});
   for(const item of remove)item.removeFromParent();
-  const wheels=car.model==='c44'&&!local?rigC44(asset.scene):rigWheels(asset,custom,local||formula);
-  if(local||formula) {
+  const wheels=car.model==='c44'&&!local?rigC44(asset.scene):rigWheels(asset,custom,local||formula&&!imported);
+  if(local||formula||imported) {
     const transformed=new THREE.Group();
     transformed.add(outer);
     outer=transformed;
     asset.scene.rotation.y=({'+z':0,'-z':Math.PI,'+x':-Math.PI/2,'-x':Math.PI/2})[car.localFront??'+z'];
     const initial=fitCar(outer);
     if(!Number.isFinite(initial.length)||initial.length<=0||initial.width<=0||initial.height<=0)throw new Error('The car model needs visible 3D geometry');
-    asset.scene.scale.multiplyScalar((car.localLength??(formula?5.62:4.55))/initial.length);
+    asset.scene.scale.multiplyScalar((car.importedLength??car.localLength??(formula?5.62:4.55))/initial.length);
     const box=fitCar(outer).bbox,center=box.getCenter(new THREE.Vector3());
     asset.scene.position.add(new THREE.Vector3(-center.x,-box.min.y,-center.z));
   }
-  const customization=paintGlb(outer,custom,local);
+  const customization=paintGlb(outer,custom,local||imported);
   customization.set(car.tune);
   const size=fitCar(outer);
   if(custom) outer.position.y=.01368;

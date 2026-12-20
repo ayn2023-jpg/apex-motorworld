@@ -120,3 +120,9 @@ Supplementary imagery, transportation and hillshade: Esri World Imagery, Esri an
 OpenTopoMap: © OpenStreetMap contributors, SRTM; cartography © OpenTopoMap (CC BY-SA). OpenRailwayMap: © OpenStreetMap contributors, OpenRailwayMap (CC BY-SA).
 ESA WorldCover 2021 v200: ESA WorldCover project, CC BY 4.0, accessed via Microsoft Planetary Computer.
 PBF / Vector Tile decoding: pbf and @mapbox/vector-tile, with point-geometry and ieee754; see dist/vendor license files.
+Imported garage models supplied for this build
+Van Car, Bentley Mulliner, Lotus 77, Mercedes-Benz EQS, Mercedes-AMG GT,
+Ford Mustang, Nissan Titan, Tesla Model X, and Toyota Supra retain their
+original model and texture authorship. The game conversion adds four wheel
+hubs and embeds available textures. The full-detail fleet retains the source
+mesh faces and triangulates them for glTF without polygon reduction.
