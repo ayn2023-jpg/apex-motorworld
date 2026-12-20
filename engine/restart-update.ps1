@@ -5,8 +5,11 @@ $log = Join-Path $config.state 'installer-update.log'
 $registry = 'HKCU:\Software\Grand Touring 1-1'
 $launch = $config.current
 try {
-    $old = Get-Process -Id $config.pid -ErrorAction SilentlyContinue
-    if ($old -and !$old.WaitForExit(120000)) { throw 'The game is still closing.' }
+    $deadline = [DateTime]::UtcNow.AddMinutes(2)
+    while (Get-Process -Id $config.pid -ErrorAction SilentlyContinue) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'The game is still closing.' }
+        Start-Sleep -Milliseconds 250
+    }
     if ((Get-FileHash -LiteralPath $config.staged -Algorithm SHA256).Hash -ne $config.sha) {
         throw 'The staged installer failed checksum verification.'
     }
@@ -23,6 +26,8 @@ try {
     $launch = $candidate
     Set-Content -LiteralPath $notice -Value "Version $gameVersion installed successfully."
 } catch {
+    $detail = '{0:u} {1}' -f [DateTime]::UtcNow, $_.Exception.Message
+    Add-Content -LiteralPath $log -Value $detail -ErrorAction SilentlyContinue
     Set-Content -LiteralPath $notice -Value "Update could not be completed. See installer-update.log or run Setup again."
 } finally {
     Remove-Item -LiteralPath $config.staged -Force -ErrorAction SilentlyContinue
