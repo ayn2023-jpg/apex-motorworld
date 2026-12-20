@@ -1,7 +1,7 @@
 name: Publish Grand Touring 1:1 for Windows
 on:
   push:
-    branches: [main]
+    branches: [main, windows-installer]
     paths:
       - 'main.py'
       - 'VERSION'
