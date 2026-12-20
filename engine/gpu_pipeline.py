@@ -182,6 +182,7 @@ class GPUPipeline:
         self.shadow_module = self.device.create_shader_module(code=SHADOW_WGSL, label="shadow_csm")
 
     def _create_samplers_and_defaults(self) -> None:
+        self.grass_mask_sampler = self.device.create_sampler()
         self.linear_repeat = self.device.create_sampler(
             mag_filter="linear", min_filter="linear", mipmap_filter="linear",
             address_mode_u="repeat", address_mode_v="repeat",
@@ -731,7 +732,7 @@ class GPUPipeline:
         self.grass_cull_bgl = self.device.create_bind_group_layout(entries=[
             {"binding": 0, "visibility": wgpu.ShaderStage.COMPUTE, "buffer": {"type": "uniform"}},
             {"binding": 1, "visibility": wgpu.ShaderStage.COMPUTE, "texture": {"sample_type": "unfilterable-float"}},
-            {"binding": 2, "visibility": wgpu.ShaderStage.COMPUTE, "sampler": {"type": "filtering"}},
+            {"binding": 2, "visibility": wgpu.ShaderStage.COMPUTE, "sampler": {"type": "non-filtering"}},
             {"binding": 3, "visibility": wgpu.ShaderStage.COMPUTE, "buffer": {"type": "read-only-storage"}},
             {"binding": 4, "visibility": wgpu.ShaderStage.COMPUTE, "buffer": {"type": "storage"}},
             {"binding": 5, "visibility": wgpu.ShaderStage.COMPUTE, "buffer": {"type": "storage"}},
@@ -1087,7 +1088,7 @@ class GPUPipeline:
                 entries=[
                     {"binding": 0, "resource": {"buffer": self.grass_cull_uniform_buf, "offset": 0, "size": 128}},
                     {"binding": 1, "resource": self.grass_mask_view},
-                    {"binding": 2, "resource": self.linear_clamp},
+                    {"binding": 2, "resource": self.grass_mask_sampler},
                     {"binding": 3, "resource": {"buffer": self.grass_candidate_buf, "offset": 0, "size": self.grass_count * 32}},
                     {"binding": 4, "resource": {"buffer": self.grass_visible_buf, "offset": 0, "size": self.grass_count * 32}},
                     {"binding": 5, "resource": {"buffer": self.grass_indirect_buf, "offset": 0, "size": 20}},
