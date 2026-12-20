@@ -87,6 +87,29 @@ function fitCar(scene) {
   return {width:bbox.max.x-bbox.min.x, length:bbox.max.z-bbox.min.z, height:bbox.max.y-bbox.min.y,bbox};
 }
 
+function seatTeslaTrim(model) {
+  model.updateMatrixWorld(true);
+  const bounds=new THREE.Box3(),center=new THREE.Vector3(),target=new THREE.Vector3();
+  function place(name,x,y,z){
+    const mesh=model.getObjectByName(name);
+    if(!mesh)return;
+    bounds.setFromObject(mesh).getCenter(center);
+    target.set(x,y,z);
+    mesh.parent.worldToLocal(target);
+    mesh.parent.worldToLocal(center);
+    mesh.position.add(target.sub(center));
+  }
+  for(const [corner,side] of [['FL',1],['FR',-1]]){
+    place('Mirror_Top_'+corner,side*.768,.92,-.18);
+    place('Mirror_glass_'+corner,side*.768,.91,-.225);
+    place('Door_Glass_'+corner,side*.625,1.00,-.53);
+    place('Door_Glass_Frame_'+corner,side*.65,.87,-.50);
+    place('Door_FixedGlass_'+corner,side*.625,.91,-.14);
+    place('Interior_Door_'+corner,side*.57,.55,-.63);
+  }
+  for(const [corner,side] of [['RL',1],['RR',-1]])place('Door_Handle_'+corner,side*.665,.72,-1.20);
+}
+
 function addCabinTrim(mount,wheel,size,style){
   const trim=new THREE.Group();trim.visible=false;mount.add(trim);
   const cabinLight=new THREE.PointLight(style.premium?0xffe1c1:0xd5e7ff,0,.94,2);
@@ -360,6 +383,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
     if(imported&&/(?:^|_)Controller(?:_|$)/i.test(item.name))item.visible=false;
   });
   for(const item of remove)item.removeFromParent();
+  if(car.id==='tesla-model-x')seatTeslaTrim(outer);
   const wheels=car.model==='c44'&&!local?rigC44(asset.scene):rigWheels(asset,custom,local||formula&&!imported);
   if(local||formula||imported) {
     const transformed=new THREE.Group();
