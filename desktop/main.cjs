@@ -120,7 +120,8 @@ async function openGame() {
             document.getElementById('settings').hidden || bytes[0] !== 31 || bytes[1] !== 139) {
           throw new Error('The original launcher or bundled New York assets did not load.');
         }
-        if (!document.getElementById('lightingStyle') || document.getElementById('room-region').options.length!==3 ||
+        if (!document.getElementById('lightingStyle') || !document.querySelector('.settings-search input') ||
+            document.getElementById('room-region').options.length!==3 ||
             (${app.isPackaged && process.platform === 'win32'} && !document.querySelector('.desktop-update-shortcut'))) {
           throw new Error('Launcher settings or installed update shortcut are missing.');
         }
@@ -149,6 +150,19 @@ async function openGame() {
           if (!Number.isFinite(visual.size.length) || spinner.rotation.x === spin ||
               spinner.parent.quaternion.equals(alignment)) {
             throw new Error('Wheel animation or geometry failed on ' + car.id);
+          }
+          if(car.id==='tesla-model-x'){
+            const trim=await import('/vehicle-trim.js');
+            const door=visual.root.getObjectByName('Door_RL');
+            const height=()=>{
+              visual.root.updateMatrixWorld(true);
+              return new THREE.Box3().setFromObject(door).getCenter(new THREE.Vector3()).y;
+            };
+            const closed=height();
+            trim.setModelXDoors(visual.doors,0,1);
+            const open=height();
+            trim.setModelXDoors(visual.doors,0,0);
+            if(open-closed<.25||Math.abs(height()-closed)>.001)throw new Error('Model X rear hinge geometry failed.');
           }
           const textures = new Set();
           visual.root.traverse(node => {

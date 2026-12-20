@@ -17,6 +17,7 @@ import {importedCommercial} from './imported-vehicles.js?v=36';
 
 import {makeBodyDamage} from './body-damage.js?v=28';
 import {wheelContactRig} from './wheel-contact.js?v=28';
+import {attachImportedBrakes,finishImportedTrim,modelXDoors} from './vehicle-trim.js';
 
 const carDirectory=new URL('./assets/cars/',import.meta.url);
 async function loadCarModel(loader,name,raw=false,signal){
@@ -106,6 +107,7 @@ function seatTeslaTrim(model) {
     place('Door_Glass_Frame_'+corner,side*.65,.87,-.50);
     place('Door_FixedGlass_'+corner,side*.625,.91,-.14);
     place('Interior_Door_'+corner,side*.57,.55,-.63);
+    place('doorhandle00'+(side===1?2:3),side*.682,.744,-.88);
   }
   for(const [corner,side] of [['RL',1],['RR',-1]])place('Door_Handle_'+corner,side*.665,.72,-1.20);
 }
@@ -384,6 +386,8 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   });
   for(const item of remove)item.removeFromParent();
   if(car.id==='tesla-model-x')seatTeslaTrim(outer);
+  if(imported)finishImportedTrim(outer,car);
+  const doors=car.id==='tesla-model-x'?modelXDoors(outer):[];
   const wheels=car.model==='c44'&&!local?rigC44(asset.scene):rigWheels(asset,custom,local||formula&&!imported);
   if(local||formula||imported) {
     const transformed=new THREE.Group();
@@ -402,6 +406,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   if(custom) outer.position.y=.01368;
   body.add(outer);
   const wheelRig=wheelContactRig(root,wheels,!!donor);
+  if(imported)attachImportedBrakes(outer,wheels);
   const impactSurface=makeBodyDamage(body,size);
   const interior=donor?.scene||outer;
   const drivingWheel=interior.getObjectByName('Steering_Wheel');
@@ -538,5 +543,5 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
     signals?.(state,camera,redLevel);
     impactSurface.apply(state);
   }
-  return {root,body,driver:driver.multiply(scale),hood,size,update,car,setTune,mirrors,consoleSurfaces};
+  return {root,body,driver:driver.multiply(scale),hood,size,update,car,setTune,mirrors,consoleSurfaces,doors};
 }

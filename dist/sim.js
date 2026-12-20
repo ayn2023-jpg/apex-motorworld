@@ -19,6 +19,7 @@ import { keepChaseClear, lookAround, mouseFlightAxis, orbitCamera } from './came
 import { driverAssistance } from './driver-assist.js?v=31';
 import { frameBudget } from './frame-budget.js';
 import { readController } from './controller.js';
+import {setModelXDoors} from './vehicle-trim.js';
 
 const HANDLED=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','KeyR','KeyQ','KeyE','KeyH','KeyV','KeyM','KeyF','KeyB','KeyZ','KeyX','KeyK','KeyJ','KeyP','KeyL','KeyI','KeyU','KeyO','Comma','Period','KeyG','KeyT','KeyY','KeyN','Home']);
 const PHYSICS_STEP=1/120;
@@ -52,30 +53,50 @@ function disposeScene(root) {
 
 export function makeShowroom(host,initial) {
   const renderer=rendererFor({ratio:1.4},host);
-  renderer.setClearColor(0x202329);
+  renderer.setClearColor(0x111827);
   const scene=new THREE.Scene();
-  scene.background=new THREE.Color(0x191c22);
-  scene.fog=new THREE.Fog(0x191c22,13,31);
+  scene.background=new THREE.Color(0x121824);
+  scene.fog=new THREE.Fog(0x121824,14,31);
   const camera=new THREE.PerspectiveCamera(36,1,.12,100);
   const environment=makeEnvironment(renderer,[0x555762,0x939393],false,true);
   scene.environment=environment.texture;
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(80,80),new THREE.MeshPhysicalMaterial({color:0x282a30,metalness:.28,roughness:.48}));
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(80,80),new THREE.MeshPhysicalMaterial({color:0x202838,metalness:.34,roughness:.56}));
   floor.rotation.x=-Math.PI/2;
   floor.receiveShadow=true;
   scene.add(floor);
-  const pad=new THREE.Mesh(new THREE.CylinderGeometry(3.12,3.15,.09,100),new THREE.MeshPhysicalMaterial({color:0x41444b,metalness:.42,roughness:.42}));
+  const pad=new THREE.Mesh(new THREE.CylinderGeometry(3.12,3.15,.09,100),new THREE.MeshPhysicalMaterial({color:0x323b4b,metalness:.48,roughness:.43}));
   pad.position.y=-.012;
   pad.receiveShadow=true;scene.add(pad);
-  const stripe=new THREE.Mesh(new THREE.RingGeometry(3.0,3.025,100),new THREE.MeshBasicMaterial({color:0x884231,side:THREE.DoubleSide}));
+  const stripe=new THREE.Mesh(new THREE.RingGeometry(3.0,3.018,96),new THREE.MeshBasicMaterial({color:0x61d2c1,side:THREE.DoubleSide}));
   stripe.rotation.x=-Math.PI/2;stripe.position.y=.04;scene.add(stripe);
   const key=new THREE.DirectionalLight(0xfff2e3,3.33);
   key.position.set(-4,7,-3);key.castShadow=true;
   key.shadow.mapSize.set(1536,1536);key.shadow.normalBias=.02;
   Object.assign(key.shadow.camera,{left:-4,right:4,top:4,bottom:-4});
-  const rim=new THREE.DirectionalLight(0xcbddff,2.3);rim.position.set(4,2,4);
-  scene.add(key,rim,new THREE.HemisphereLight(0xe9f0ff,0x55505a,1.55));
+  const rim=new THREE.DirectionalLight(0xc4d9ff,2.3);rim.position.set(4,2,4);
+  const fill=new THREE.DirectionalLight(0xa3eddf,.68);fill.position.set(-5,1.8,4);
+  scene.add(key,rim,fill,new THREE.HemisphereLight(0xe9f0ff,0x4e536c,1.16));
   let object=null,carId='',active=false,frame=0,angle=-2.28,elevation=.285,drag=null,previous=0;
   let selection=0,requestedCar=initial,loadingCar;
+  let frontOpen=0,rearOpen=0,frontTarget=0,rearTarget=0,nightStudio=false,autoRotate=true;
+  const frontButton=document.getElementById('studio-front-doors'),rearButton=document.getElementById('studio-rear-doors');
+  function toggleButton(id,pressed){
+    document.getElementById(id)?.setAttribute('aria-pressed',String(pressed));
+  }
+  document.getElementById('studio-light')?.addEventListener('click',()=>{
+    nightStudio=!nightStudio;
+    toggleButton('studio-light',nightStudio);
+    key.intensity=nightStudio?1.65:3.33;
+    rim.intensity=nightStudio?3.4:2.3;
+    fill.intensity=nightStudio?1.6:.68;
+    scene.environmentIntensity=nightStudio?.68:1;
+    renderer.shadowMap.needsUpdate=true;
+  });
+  document.getElementById('studio-spin')?.addEventListener('click',()=>{
+    autoRotate=!autoRotate;toggleButton('studio-spin',autoRotate);
+  });
+  frontButton?.addEventListener('click',()=>{frontTarget=1-frontTarget;toggleButton(frontButton.id,frontTarget===1);});
+  rearButton?.addEventListener('click',()=>{rearTarget=1-rearTarget;toggleButton(rearButton.id,rearTarget===1);});
   renderer.shadowMap.autoUpdate=false;
   renderer.shadowMap.needsUpdate=true;
   const target=new THREE.Vector3(0,.62,0);
@@ -86,6 +107,8 @@ export function makeShowroom(host,initial) {
       return;
     }
     carId=car.id;
+    frontOpen=rearOpen=frontTarget=rearTarget=0;
+    for(const button of [frontButton,rearButton])if(button){button.hidden=true;toggleButton(button.id,false);}
     const request=++selection;
     loadingCar?.abort();
     loadingCar=new AbortController();
@@ -96,6 +119,7 @@ export function makeShowroom(host,initial) {
       if(request!==selection){disposeScene(next.root);return;}
       if(object) {scene.remove(object.root);disposeScene(object.root);}
       object=next;
+      if(next.doors?.length===4)for(const button of [frontButton,rearButton])if(button)button.hidden=false;
       object.setTune(requestedCar.tune);
       object.root.position.y=.036;
       scene.add(object.root);
@@ -113,7 +137,13 @@ export function makeShowroom(host,initial) {
     const w=host.clientWidth,h=host.clientHeight;
     if(w>0&&h>0) {
       const dt=previous?Math.min((now-previous)/1000,.05):0;
-      if(!drag) angle+=dt*.22;
+      if(!drag&&autoRotate) angle+=dt*.16;
+      if(object?.doors?.length&&(frontOpen!==frontTarget||rearOpen!==rearTarget)){
+        const ease=(current,target)=>Math.abs(current-target)<.002?target:current+(target-current)*(1-Math.exp(-4.8*dt));
+        frontOpen=ease(frontOpen,frontTarget);rearOpen=ease(rearOpen,rearTarget);
+        setModelXDoors(object.doors,frontOpen,rearOpen);
+        renderer.shadowMap.needsUpdate=true;
+      }
       if(camera.aspect!==w/h||!renderer.domElement.style.width) {
         camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);
         renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';

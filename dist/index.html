@@ -71,13 +71,22 @@
       <section id="garage" class="menu-page interior" hidden>
         <div class="interior-heading"><p class="eyebrow"><i></i> VEHICLE SELECTION</p><h1>GARAGE</h1></div>
         <div class="garage-layout">
-          <div id="showroom" aria-label="Rotating 3D car preview"><div class="showroom-caption">3D SHOWROOM <span>·</span> DRAG TO ROTATE</div></div>
+          <div class="garage-studio">
+            <div id="showroom" aria-label="Rotating 3D car preview"><div class="showroom-caption" role="status">3D showroom · Drag to rotate</div></div>
+            <div class="studio-controls" aria-label="Showroom controls">
+              <button class="desktop-secondary" id="studio-light" type="button" aria-pressed="false">Night studio</button>
+              <button class="desktop-secondary" id="studio-spin" type="button" aria-pressed="true">Auto-rotate</button>
+              <button class="desktop-secondary" id="studio-front-doors" type="button" aria-pressed="false" hidden>Front doors</button>
+              <button class="desktop-secondary" id="studio-rear-doors" type="button" aria-pressed="false" hidden>Falcon-wing doors</button>
+            </div>
+          </div>
           <div class="garage-info">
             <p id="car-class" class="eyebrow"></p><h2 id="car-name"></h2><p class="copy" id="car-description"></p>
             <dl class="spec-list" id="spec-list"></dl>
             <button class="primary start"><span class="play-icon"></span> Start driving</button>
             <section class="tuning-panel" aria-labelledby="tuning-title">
               <div class="section-bar"><h2 id="tuning-title">Customize car</h2><button class="secondary" id="factory-reset" type="button">Factory setup</button></div>
+              <div id="garage-paint-swatches" aria-label="Paint colors"></div>
               <div id="tuning-controls"></div>
             </section>
           </div>
@@ -156,6 +165,7 @@
           <progress id="desktop-update-progress" aria-label="Update download" hidden></progress>
           <button id="desktop-update-check" type="button" class="secondary">Check for updates</button>
           <button id="desktop-update-install" type="button" class="primary" hidden>Update and restart</button>
+          <button id="desktop-update-pause" type="button" class="secondary" hidden>Pause download</button>
         </section>
         <a class="credits-link" href="https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe" target="_blank" rel="noopener noreferrer">Download Windows installer</a> <a class="credits-link" href="assets/credits.txt" target="_blank" rel="noopener noreferrer">Asset credits</a>
       </section>

@@ -127,3 +127,5 @@ original model and texture authorship. The game conversion adds four wheel
 hubs and embeds available textures. The full-detail fleet retains the source
 mesh faces and triangulates them for glTF without polygon reduction.
 Near-field tree: “Tree” by Quaternius, CC0 1.0, https://poly.pizza/m/t9KbsfYdXz
+Instrument Sans and Bricolage Grotesque are used under the SIL Open Font License 1.1.
+See assets/fonts for the authors' copyright and license files.

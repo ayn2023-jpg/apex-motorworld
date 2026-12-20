@@ -200,6 +200,9 @@ function updateTuning() {
     btn.setAttribute('aria-pressed',active);
   }
   const tuning=tunes[car.id];
+  for(const swatch of $('garage-paint-swatches').children){
+    swatch.setAttribute('aria-pressed',String(swatch.dataset.paint===tuning.paint));
+  }
   for(const part of Object.keys(tuneOptions)){
     const select=$('tune-'+part);
     if(select){
@@ -209,6 +212,16 @@ function updateTuning() {
     }
   }
   showroom?.setCar(car);
+}
+for(const [value,paint] of Object.entries(tuneOptions.paint.choices)){
+  const swatch=document.createElement('button');
+  swatch.type='button';swatch.dataset.paint=value;
+  swatch.title=paint.label;swatch.setAttribute('aria-label',paint.label);
+  if(paint.color!==undefined)swatch.style.setProperty('--swatch','#'+paint.color.toString(16).padStart(6,'0'));
+  swatch.onclick=()=>{
+    const select=$('tune-paint');select.value=value;select.dispatchEvent(new Event('change'));
+  };
+  $('garage-paint-swatches').append(swatch);
 }
 for(const [part,config] of Object.entries(tuneOptions)){
   const label=document.createElement('label'),name=document.createElement('span'),select=document.createElement('select');

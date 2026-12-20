@@ -1,13 +1,58 @@
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("assets/fonts/InstrumentSans.ttf") format("truetype");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("assets/fonts/BricolageGrotesque.ttf") format("truetype");
+  font-weight: 400 800;
+  font-display: swap;
+}
 .game-launcher {
-  --desktop-bg: #0a0d12;
-  --desktop-panel: #141b22;
-  --desktop-line: #323d49;
+  --desktop-bg: #0c1016;
+  --desktop-panel: #151d28;
+  --desktop-line: #303d4c;
   --desktop-text: #f1f3f4;
   --desktop-muted: #afbdcc;
-  --desktop-accent: #8cdeea;
+  --desktop-accent: #80e3cc;
   --desktop-radius: 12px;
   --desktop-space: clamp(16px, 2.3vw, 36px);
 }
+
+.game-launcher #menu,.game-launcher #loading,.desktop-splash {
+  font-family: "Instrument Sans",system-ui,sans-serif;
+}
+.game-launcher #menu h1,.game-launcher #menu h2,.desktop-splash h1,.game-launcher #loading h2 {
+  font-family: "Bricolage Grotesque",system-ui,sans-serif;
+  letter-spacing: -.035em;
+  font-style: normal;
+}
+.game-launcher #menu button,.game-launcher #menu select,.game-launcher #menu input {
+  font-family: "Instrument Sans",system-ui,sans-serif;
+}
+.game-launcher #menu .primary,.game-launcher #menu .primary.start {
+  color: #081811;
+  border-color: #95ead6;
+  background: #80e3cc;
+  box-shadow: 0 6px 22px #58c9af24;
+}
+.game-launcher #menu .primary:hover,.game-launcher #menu .primary.start:hover { background: #a1eddb; }
+.game-launcher .garage-studio { min-width: 0; background: #141b25; }
+.game-launcher .garage-studio #showroom { min-height: clamp(315px, 42vh, 510px); }
+.studio-controls { display: flex; gap: 8px; flex-wrap: wrap; padding: 11px; border-top: 1px solid var(--desktop-line); }
+.studio-controls button[aria-pressed="true"] { color: var(--desktop-accent); border-color: #598f83; }
+#garage-paint-swatches { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 14px; }
+#garage-paint-swatches button {
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+  border: 1px solid #a4b8c480;
+  background: radial-gradient(circle at 31% 22%,#fff8,transparent 54%),var(--swatch,#60717c);
+}
+#garage-paint-swatches button[aria-pressed="true"] { outline: 2px solid var(--desktop-accent); outline-offset: 2px; }
+#desktop-updates .primary,#desktop-updates .secondary { margin: 4px 8px 0 0; }
 
 .game-launcher body { overflow: hidden; background: var(--desktop-bg); }
 .game-launcher #menu {
@@ -114,13 +159,13 @@
 .game-launcher #menu .primary.start {
   justify-content: center;
   min-height: 45px;
-  background: linear-gradient(110deg, #ffc489, #ed9c63);
-  color: #1e120e;
+  background: linear-gradient(110deg, #a6eedb, #75d5c4);
+  color: #091a16;
   border: 0;
   border-radius: 7px;
   font-style: normal;
   font-weight: 800;
-  box-shadow: 0 6px 24px #f0a26824;
+  box-shadow: 0 6px 24px #58c9af24;
 }
 .game-launcher #menu .primary.start .play-icon { border-left-color: currentColor; }
 .desktop-kicker {
@@ -279,6 +324,11 @@
 .game-launcher .desktop-settings .setting-panel select { flex-shrink: 0; max-width: 48%; }
 .desktop-settings-categories button:focus-visible,.desktop-update-shortcut:focus-visible { outline: 2px solid var(--desktop-accent); outline-offset: 3px; }
 .desktop-update-shortcut { border-color: #426777; }
+.settings-search { display: grid; gap: 7px; color: var(--desktop-muted); max-width: 380px; margin-bottom: 16px; }
+.settings-search input { padding: 9px 12px; border: 1px solid var(--desktop-line); border-radius: 7px; background: #101722; color: var(--desktop-text); }
+.settings-search input:focus-visible { outline: 2px solid var(--desktop-accent); }
+.desktop-settings [data-settings-filtered] { display: none !important; }
+.settings-no-results { color: var(--desktop-muted); }
 #desktop-updates progress { color: var(--desktop-accent); accent-color: var(--desktop-accent); width: 100%; margin: 0 0 12px; }
 .game-launcher .setting-panel { min-width: 0; background: var(--desktop-panel); border-color: var(--desktop-line); border-radius: 7px; }
 .desktop-audio details { margin: 9px 0; }

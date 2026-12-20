@@ -15,6 +15,12 @@ GT 1:1 is an open-world driving and flight app. Under **Drive**, choose **World*
 - Regional lobbies are separated into US East, US Midwest, and US West. **Find regional lobby** joins a public room on a configured room server. Private room codes remain available.
 - The World uses a [CC0 tree model by Quaternius](https://poly.pizza/m/t9KbsfYdXz) for nearby trees, and lighter instanced geometry for distant trees.
 
+### What changed in 1.8
+
+- Search settings by name, and use the Garage paint swatches, studio lighting, and auto-rotate control to evaluate finishes. Instrument Sans and Bricolage Grotesque are bundled under the SIL Open Font License.
+- The Model X has outward-opening front doors and articulated rear falcon-wing doors in the Garage. Window glass and trim move with their panels. On imported vehicles with separate brake geometry, the rotors spin with the wheels and the calipers stay on the uprights.
+- The Windows updater can pause and resume Setup downloads. It verifies size and SHA-256 after download, and falls back to a full transfer if the download server does not accept a range request.
+
 ### Hosting multiplayer
 
 Regional lobby selection is implemented by the room service in `tools/serve.mjs`. Deploy it behind HTTPS, set `APEX_ROOM_ORIGIN=apex://game`, and enter the endpoint in **Settings → Multiplayer**. A distinct service instance in each region is needed for geographically separate hosting. A single endpoint can also serve all three queues. The public map works independently of this service.

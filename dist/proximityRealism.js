@@ -282,6 +282,15 @@ export function detailBubble(scene,edition,options){
       for(const value of Object.values(material))if(value?.isTexture)treeTextures.add(value);
       if(disposed){mesh.geometry.dispose();material.dispose();return;}
       mesh.geometry.applyMatrix4(mesh.matrixWorld).translate(-center.x,-bounds.min.y,-center.z).scale(scale,scale,scale);
+      if(/leaves/i.test(material.name)){
+        material.transparent=false;
+        material.alphaTest=.40;
+        material.onBeforeCompile=shader=>{
+          shader.uniforms.treeWind=wind;
+          shader.vertexShader='uniform float treeWind;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nvec2 rootXZ=instanceMatrix[3].xz;float bend=position.y*position.y;transformed.x+=bend*.026*sin(treeWind*1.9+rootXZ.x*.08);transformed.z+=bend*.013*sin(treeWind*1.3+rootXZ.y*.08);');
+        };
+      }
       detailedTrees.push(pool(mesh.geometry,material,80));
     });
     if(disposed){for(const texture of treeTextures)texture.dispose();treeTextures.clear();}

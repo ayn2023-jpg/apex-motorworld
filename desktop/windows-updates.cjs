@@ -1,7 +1,7 @@
 const { spawn } = require('node:child_process');
-const { createHash, randomUUID } = require('node:crypto');
-const { createWriteStream } = require('node:fs');
-const { mkdir, readFile, rm } = require('node:fs/promises');
+const { createHash } = require('node:crypto');
+const { createReadStream, createWriteStream } = require('node:fs');
+const { mkdir, readFile, rm, stat } = require('node:fs/promises');
 const { join } = require('node:path');
 const { pipeline } = require('node:stream/promises');
 const { Readable, Transform } = require('node:stream');
@@ -31,9 +31,55 @@ function identify(releases, installed) {
   }).sort((a, b) => versionOrder(b.version, a.version))[0];
 }
 
+async function fetchSetup(release,staged,signal,activity,progress){
+  const existing=await stat(staged).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
+  let bytes=existing?.size??0;
+  if(bytes>release.size){
+    await rm(staged);
+    bytes=0;
+  }
+  if(bytes<release.size){
+    activity();
+    const request={signal,headers:bytes?{Range:`bytes=${bytes}-`}:{}};
+    const response=await fetch(release.url,request);
+    if(!response.ok||!response.body)throw new Error('Setup download failed.');
+    if(response.status===206){
+      const range=response.headers.get('content-range');
+      if(range!==`bytes ${bytes}-${release.size-1}/${release.size}`){
+        await response.body.cancel();
+        await rm(staged,{force:true});
+        throw new Error('Setup resume range changed.');
+      }
+    }else bytes=0;
+    let lastProgress=0;
+    progress(bytes,release.size,'download');
+    await pipeline(Readable.fromWeb(response.body),new Transform({
+      transform(chunk,_encoding,callback){
+        activity();
+        bytes+=chunk.length;
+        if(bytes>release.size)return callback(new Error('Setup is larger than expected.'));
+        const now=Date.now();
+        if(bytes===release.size||now-lastProgress>=125){
+          progress(bytes,release.size,'download');
+          lastProgress=now;
+        }
+        callback(null,chunk);
+      },
+    }),createWriteStream(staged,{flags:bytes?'a':'w'}),{signal});
+  }
+  if(bytes!==release.size)throw new Error('Setup download is incomplete.');
+  progress(bytes,release.size,'verify');
+  const hash=createHash('sha256');
+  for await(const chunk of createReadStream(staged,{signal})){activity();hash.update(chunk);}
+  if(hash.digest('hex')!==release.sha){
+    await rm(staged,{force:true});
+    throw new Error('Setup failed verification.');
+  }
+}
+
 function register({app, ipcMain, window}) {
   const installed = app.getVersion();
-  let offered, busy = false;
+  let offered, busy = false, activeDownload;
   function authorize(event) {
     const contents = window()?.webContents;
     if (event.sender !== contents || event.senderFrame !== contents.mainFrame ||
@@ -54,14 +100,20 @@ function register({app, ipcMain, window}) {
     }
   });
 
+  ipcMain.handle('apex-update-pause',event=>{
+    authorize(event);
+    activeDownload?.abort();
+  });
+
   ipcMain.handle('apex-update-install', async event => {
     authorize(event);
     if (!offered || busy) throw new Error('No update is ready to install.');
     const release = offered;
     const state = join(process.env.LOCALAPPDATA, 'GT 101');
-    const staged = join(state, `gt-setup-${randomUUID()}.exe`);
+    const staged = join(state, `gt-setup-${release.version}-${release.sha.slice(0,16)}.exe`);
     busy = true;
     const download=new AbortController();
+    activeDownload=download;
     let idle;
     function resetTimeout(){
       clearTimeout(idle);
@@ -71,26 +123,10 @@ function register({app, ipcMain, window}) {
     app.once('before-quit',cancel);
     try {
       await mkdir(state, {recursive: true});
-      resetTimeout();
-      const response = await fetch(release.url, {signal: download.signal});
-      if (!response.ok || !response.body) throw new Error('Setup download failed.');
-      const hash = createHash('sha256');
-      let bytes = 0,lastProgress=0;
-      await pipeline(Readable.fromWeb(response.body), new Transform({
-        transform(chunk, _encoding, callback) {
-          resetTimeout();
-          bytes += chunk.length;
-          if (bytes > release.size) return callback(new Error('Setup is larger than expected.'));
-          hash.update(chunk);
-          const now=Date.now();
-          if((bytes===release.size||now-lastProgress>=125)&&!event.sender.isDestroyed()){
-            event.sender.send('apex-update-progress',bytes,release.size);
-            lastProgress=now;
-          }
-          callback(null, chunk);
-        },
-      }), createWriteStream(staged, {flags: 'wx'}));
-      if (bytes !== release.size || hash.digest('hex') !== release.sha) throw new Error('Setup failed verification.');
+      await fetchSetup(release,staged,download.signal,resetTimeout,(bytes,size,phase)=>{
+        if(phase==='verify')activeDownload=undefined;
+        if(!event.sender.isDestroyed())event.sender.send('apex-update-progress',bytes,size,phase);
+      });
       const helper = await readFile(join(__dirname, 'restart-update.ps1'), 'utf8');
       const configuration = Buffer.from(JSON.stringify({pid: process.pid, current: process.execPath,
         staged, sha: release.sha, state, version: release.version, relaunch: true})).toString('base64');
@@ -102,14 +138,15 @@ function register({app, ipcMain, window}) {
       child.unref();
       setImmediate(() => app.quit());
     } catch (error) {
-      await rm(staged, {force: true}).catch(() => {});
+      if(download.signal.aborted)return {interrupted:true};
       throw error;
     } finally {
       clearTimeout(idle);
       app.removeListener('before-quit',cancel);
       busy = false;
+      activeDownload=undefined;
     }
   });
 }
 
-module.exports = {register};
+module.exports = {register,fetchSetup};

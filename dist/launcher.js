@@ -216,6 +216,11 @@ function buildSettings() {
   const categories = panel('div', 'desktop-settings-categories', '');
   categories.setAttribute('aria-label', 'Settings categories');
   panels.before(categories);
+  const search=panel('label','settings-search','<span>Find a setting</span><input type="search" placeholder="For example, shadows or steering">');
+  const empty=panel('p','settings-no-results','No settings match that search.');
+  empty.hidden=true;
+  categories.before(search);
+  panels.after(empty);
   const sections = [display, driving, audio, multiplayer, content, services];
   if(window.apexUpdates){
     const updates=byId('desktop-updates');
@@ -223,19 +228,43 @@ function buildSettings() {
     panels.append(updates);
     sections.push(updates);
   }
+  let selected=sections[0];
+  function showCategory(section){
+    selected=section;
+    search.lastElementChild.value='';
+    empty.hidden=true;
+    for(const [index,candidate] of sections.entries()){
+      candidate.hidden=candidate!==section;
+      for(const label of candidate.querySelectorAll('label[data-settings-filtered]'))delete label.dataset.settingsFiltered;
+      categories.children[index].setAttribute('aria-pressed',String(candidate===section));
+    }
+  }
   for (const section of sections) {
     const tab = panel('button', 'desktop-secondary', section.querySelector('h2').textContent);
     tab.type = 'button';
-    tab.onclick = () => {
-      for (const [index, candidate] of sections.entries()) {
-        candidate.hidden = candidate !== section;
-        categories.children[index].setAttribute('aria-pressed', String(candidate === section));
-      }
-    };
+    tab.onclick=()=>showCategory(section);
     if(section.id==='desktop-updates')tab.id='open-windows-updates';
     categories.append(tab);
   }
-  categories.firstElementChild.click();
+  search.lastElementChild.addEventListener('input',event=>{
+    const term=event.target.value.trim().toLowerCase();
+    if(!term){showCategory(selected);return;}
+    let matches=0;
+    for(const [index,section] of sections.entries()){
+      const categoryMatch=section.querySelector('h2').textContent.toLowerCase().includes(term);
+      let found=categoryMatch;
+      for(const label of section.querySelectorAll('label')){
+        const hit=categoryMatch||label.textContent.toLowerCase().includes(term);
+        if(hit){delete label.dataset.settingsFiltered;found=true;}
+        else label.dataset.settingsFiltered='';
+      }
+      section.hidden=!found;
+      categories.children[index].setAttribute('aria-pressed','false');
+      matches+=Number(found);
+    }
+    empty.hidden=matches>0;
+  });
+  showCategory(selected);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -266,6 +295,7 @@ function bindWindowsUpdates() {
   const progress = byId('desktop-update-progress');
   const check = byId('desktop-update-check');
   const install = byId('desktop-update-install');
+  const pause=byId('desktop-update-pause');
   const shortcut=panel('button','desktop-secondary desktop-update-shortcut','Updates');
   shortcut.type='button';
   shortcut.onclick=()=>{
@@ -275,13 +305,15 @@ function bindWindowsUpdates() {
     tab.focus();
   };
   document.querySelector('.desktop-sidebar-footer').prepend(shortcut);
-  updates.onProgress((received, size) => {
+  updates.onProgress((received, size, phase) => {
     progress.max = size;
     progress.value = received;
-    status.textContent = received < size
-      ? `Downloading update · ${Math.floor(100 * received / size)}%`
+    pause.hidden=phase==='verify';
+    status.textContent = phase==='download'
+      ? `Downloading update · ${Math.floor(100 * received / size)}% · ${(received/1048576).toFixed(0)} of ${(size/1048576).toFixed(0)} MiB`
       : 'Verifying Setup and preparing to restart…';
   });
+  pause.onclick=()=>{pause.hidden=true;void updates.pause();};
   check.onclick = async () => {
     check.disabled = true;
     status.textContent = 'Checking GitHub for updates…';
@@ -302,12 +334,19 @@ function bindWindowsUpdates() {
     progress.hidden = false;
     progress.removeAttribute('value');
     status.textContent = 'Connecting to GitHub…';
+    pause.hidden=false;
     try {
-      await updates.install();
+      const result=await updates.install();
+      if(result?.interrupted){
+        status.textContent='Download interrupted. Resume to continue from the saved progress.';
+        install.textContent='Resume download';
+        check.disabled=install.disabled=false;
+      }
     } catch {
-      status.textContent = 'Could not verify or start Setup. Try again.';
-      progress.hidden = true;
+      status.textContent = 'Setup could not finish. Retry to resume the download or verify Setup again.';
       check.disabled = install.disabled = false;
+    } finally {
+      pause.hidden=true;
     }
   };
   void check.onclick();

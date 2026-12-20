@@ -37,7 +37,11 @@ export function wheelContactRig(root, wheels, hiddenInCabin = false) {
       if(ground&&(state.waterDepth??0)<.04){
         patch.set(rest.x,rest.y-clearance,rest.z).applyMatrix4(assembly.matrixWorld);
         const height=ground(patch.x,patch.z);
-        if(Number.isFinite(height))target=clamp(height+.026-patch.y,-.14,.16);
+        if(Number.isFinite(height)){
+          const {slopeX=0,slopeZ=0}=state.road??{};
+          const grade=clamp((patch.x-root.position.x)*slopeX+(patch.z-root.position.z)*slopeZ,-.32,.32);
+          target=grade+clamp(height+.026-patch.y-grade,-.14,.16);
+        }
       }
       wheel.travel+=(target-wheel.travel)*response;
       pivot.position.y+=wheel.travel;
