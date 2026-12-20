@@ -75,7 +75,7 @@ export function setupGT({get,launch,session,onGraphics}){
     report('Checking server…');
     try{
       const connected=await connect();
-      report(connected?'Server connected.':'Server unavailable. Browser demos can still run.');
+      report(connected?'Online services connected.':'Online services unavailable. World streaming is independent.');
       if(connected&&payment)await confirmPayment();
     }catch(error){report(error.message);}
   };

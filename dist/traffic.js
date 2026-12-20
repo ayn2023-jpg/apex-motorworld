@@ -121,14 +121,25 @@ function drawPool(scene,capacity,night,assets) {
     part.position.set(x,y,z);part.updateMatrix();
     mesh.setMatrixAt(index,matrix.multiplyMatrices(root.matrix,part.matrix));
   }
-  function render(cars,player,blend=1,dark=night) {
+  const view=new THREE.Frustum(),viewProjection=new THREE.Matrix4(),volume=new THREE.Sphere(new THREE.Vector3(),1);
+  function render(cars,player,blend=1,dark=night,camera=null) {
     white.emissiveIntensity=dark?2.0:.04;
     anchor.position.set(Math.floor(player.x/256)*256,0,Math.floor(player.z/256)*256);
     for(const mesh of instances)mesh.count=0;
+    if(camera){
+      camera.updateMatrixWorld();
+      view.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    }
     for(const npc of cars){
-      if(Math.hypot(npc.x-player.x,npc.z-player.z)>390)continue;
+      const distance=Math.hypot(npc.x-player.x,npc.z-player.z);
+      if(distance>390)continue;
       const asset=assets[npc.model],shell=shells[npc.model];
       const [w,h,l]=asset.size;
+      if(camera&&distance>42){
+        volume.center.set(npc.x,npc.y+h*.5,npc.z);
+        volume.radius=l*.65+3;
+        if(!view.intersectsSphere(volume))continue;
+      }
       const x=mix(npc.oldX??npc.x,npc.x,blend),z=mix(npc.oldZ??npc.z,npc.z,blend);
       const yaw=wrapAngle((npc.oldYaw??npc.yaw)+wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*blend);
       const y=mix(npc.oldY??npc.y,npc.y,blend);
@@ -413,7 +424,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       if(distance<(initial?24:police?pursuitLevel===6?73:118:83)||distance>(initial?225:police?400:365))continue;
       const forward=(x-player.x)*forwardX+(z-player.z)*forwardZ;
       if(initial&&tries<8&&forward<-14)continue;
-      if(!initial&&distance<165&&forward>distance*.68)continue;
+      if(!initial&&!police&&(forward<-distance*.38||distance<145&&forward>distance*.68))continue;
       const [bodyWidth,,bodyLength]=asset.size;
       const y=roadHeight(x,z,route);
       if(course.blocked(x,z,route.yaw,{collisionWidth:bodyWidth,collisionLength:bodyLength,roadY:y})||
@@ -896,7 +907,8 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         const departing=police.find(n=>Math.hypot(n.x-player.x,n.z-player.z)>135);
         if(departing)npcs.splice(npcs.indexOf(departing),1);
       }
-      for(let i=0;i<Math.min(4,countLimit-civilians)&&npcs.length<max+responseSize[6];i++)pickSpawn(player,false);
+      if(!player.airborne||player.y-(course.data.getHeight?.(player.x,player.z)??0)<120)
+        for(let i=0;i<Math.min(4,countLimit-civilians)&&npcs.length<max+responseSize[6];i++)pickSpawn(player,false);
     }
     if(wanted&&!player.airborne){
       const closest=npcs.find(n=>n.police&&time-n.hornAt>1.8&&Math.hypot(n.x-player.x,n.z-player.z)<120);
@@ -1040,7 +1052,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};
     return {lead,left,right,lane};
   }
-  return {update,crossedRed,inSight,scan,render(player,dark){renderPool(npcs,player,Math.min(1,acc/interval),dark);renderSignals(player,clock);},contact,
+  return {update,crossedRed,inSight,scan,render(player,dark,camera){renderPool(npcs,player,Math.min(1,acc/interval),dark,camera);renderSignals(player,clock);},contact,
     transferTo(next){next.restore?.(npcs,serial);},
     restore(previous,nextSerial){
       for(const npc of previous){

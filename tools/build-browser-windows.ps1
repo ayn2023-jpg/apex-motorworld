@@ -17,7 +17,7 @@ try {
     Move-Item -LiteralPath (Join-Path $runtime 'electron.exe') -Destination (Join-Path $runtime 'Grand.Touring.exe')
     $app = New-Item -ItemType Directory -Path (Join-Path $runtime 'resources/app')
     Copy-Item -LiteralPath 'desktop/main.cjs','desktop/preload.cjs','desktop/windows-updates.cjs','engine/restart-update.ps1','site/grand-touring.ico' -Destination $app.FullName
-    [ordered]@{name='apex-motorworld'; productName='Apex Motorworld GT 1-1'; version=$ReleaseVersion; main='main.cjs'} |
+    [ordered]@{name='apex-motorworld'; productName='GT 1-1'; version=$ReleaseVersion; main='main.cjs'} |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $app.FullName 'package.json') -Encoding ascii
     $marker = Join-Path $build.FullName 'VERSION'
     Set-Content -LiteralPath $marker -Value $ReleaseVersion -Encoding ascii

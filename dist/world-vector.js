@@ -244,6 +244,10 @@ export function buildVectorTile(tile,layers,materials){
         }
         const lift=air?.09:ramp?.08:highway?.10:.09;
         ribbon(profile,w,0,lift,materials.road,ground);
+        if(bridge){
+          ribbon(profile,w+.32,0,lift-.16,materials.trim,ground);
+          ribbon(profile,w+.28,0,lift-.60,materials.trim,ground);
+        }
         if(air||mode===0||lanes>=2)ribbon(profile,air?.42:.12,0,lift+.032,air||mode!==0?materials.white:materials.yellow,ground,!air);
         if(!air){
           const priority=ramp?0:highway?4:/primary|secondary/.test(kind)?3:/tertiary/.test(kind)?2:1;
@@ -267,13 +271,13 @@ export function buildVectorTile(tile,layers,materials){
               }
             }
           }
-          if(tile.source&&bridge&&length>110){
+          if(bridge&&length>110){
             const mid=profile[Math.floor(profile.length*.5)];
             const pixel=n=>Math.max(0,Math.min(dimension-1,Math.floor(n*dimension/size)));
             const crossing=ctx.getImageData(pixel(mid.x),pixel(mid.z),1,1).data[0]===10;
             if(crossing||/truss/i.test(String(p['bridge:structure']??'')))truss(profile,w);
           }
-          if(tile.source&&!bridge&&!ramp&&(p.ref||p.name)&&length>48){
+          if(!bridge&&!ramp&&(p.ref||p.name)&&length>48){
             const i=Math.floor(points.length*.5),a=points[i-1],b=points[i],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;
             const x=b.x-dz/l*(w*.5+1.15),z=b.z+dx/l*(w*.5+1.15);
             if(x>0&&z>0&&x<size&&z<size)signs.push({x,z,y:height(x,z),yaw:Math.atan2(dx,dz),

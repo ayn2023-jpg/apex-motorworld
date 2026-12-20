@@ -647,7 +647,7 @@ async function start(edition) {
   const chosen=source?{id:'gt-'+(source.city??'full'),name:source.name}:preferences.track==='japan'?activeJapan():locations.find(place=>place.id===preferences.track);
   const isJapan=!source&&preferences.track==='japan';
   const car=currentCar();
-  $('hud-mode').textContent=source?'GT1:1 · '+(source.kind==='demo'?'Browser Demo':'Full US App'):'Open world';
+  $('hud-mode').textContent='GT 1:1 · Open World';
   $('hud-track').textContent=chosen.name;
   $('pause-label').textContent=chosen.name+' · '+car.name;
   $('loading-title').textContent=chosen.name;
@@ -678,7 +678,10 @@ async function start(edition) {
       const [lat,lon,name]=source.starts[startIndex]??source.starts[0];
       data=liveData([name,lat,lon],null,null,source);
     }else if(isJapan)data=await (await import('./sapporo.js?v=27')).loadJapan(chosen.id);
-    else if(preferences.spawn.startsWith('live:'))data=liveData(usDepartures[Number(preferences.spawn.slice(5))]);
+    else if(preferences.spawn.startsWith('live:')){
+      data=liveData(usDepartures[Number(preferences.spawn.slice(5))]);
+      data.startPoint.livePoint=true;
+    }
     else{
       const survey=await loadCityData();
       const departure=survey.meta.spawns.find(point=>point.id===Number(preferences.spawn))??survey.meta.spawns[4];

@@ -8,7 +8,7 @@ export function worldMaterials(roofs,edition,options){
   const building=standard(0xe3ded2,.77);
   const loader=new T.TextureLoader();
   function texture(name,color){
-    const upgraded=edition&&name.startsWith('nyc-pbr/');
+    const upgraded=name.startsWith('nyc-pbr/');
     const asset=upgraded?name.replace('nyc-pbr/','gt-materials/'):name;
     const tex=loader.load(new URL('./assets/'+asset,import.meta.url).href,()=>{
       if(!upgraded||!options?.gtAsset)return;

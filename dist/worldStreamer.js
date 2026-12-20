@@ -19,7 +19,9 @@ export const destinations=[
   ['Midtown',40.7580,-73.9855],['JFK Airport',40.6441,-73.7817],['LaGuardia Airport',40.7734,-73.8722],
   ['Los Angeles International Airport',33.9425,-118.4081],['Chicago',41.882,-87.624],['Seattle',47.609,-122.337],
   ['Grand Canyon',36.059,-112.137],['Anchorage',61.217,-149.90],['Honolulu',21.307,-157.858],
-  ['Paris',48.857,2.345],['Berlin',52.517,13.389],['Toronto',43.649,-79.385],['São Paulo',-23.55,-46.644],['Mexico City',19.432,-99.138]
+  ['Paris',48.857,2.345],['Berlin',52.517,13.389],['Toronto',43.649,-79.385],['São Paulo',-23.55,-46.644],['Mexico City',19.432,-99.138],
+  ['Miami',25.774,-80.194],['Minneapolis',44.975,-93.268],['Houston',29.756,-95.365],['Denver',39.747,-104.986],
+  ['San Francisco',37.789,-122.397],['Boston',42.361,-71.058],['Washington, DC',38.897,-77.025]
 ];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const sleep=ms=>new Promise(done=>setTimeout(done,ms));
@@ -317,7 +319,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     const c=requestChunk(x,y);
     schedule(p,true);
     if(source||p.livePoint||p.marina)await c.task;else await Promise.race([c.task,sleep(2800)]);
-    if(source&&(!c.dem||!c.features))throw Error('The edition terrain or road tiles are unavailable.');
+    if((source||p.livePoint)&&(!c.dem||!c.features))throw Error('Terrain and streets could not load for this destination. Check your connection and retry.');
     if(graphDirty)roads();
     if(c.features){
       let best=Infinity;
@@ -348,7 +350,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       if(!source&&(Math.floor(u*262144)!==roofs.center.x||Math.floor(v*262144)!==roofs.center.y||key!==roofRetryKey)){roofs.update(u,v);roofRetryKey=key;}
       if(graphDirty&&t-graphTime>2){roads();graphTime=t;}
       rain=wet;dark=options.daylight==='night'?1:options.daylight==='cycle'?(1-Math.cos(t*.006))*.5:0;
-      ambient.intensity=1.6-dark*1.26;sun.intensity=(2.8-dark*2.55)*(1-.46*wet);
+      ambient.intensity=1.27-dark*.98;sun.intensity=(3.15-dark*2.86)*(1-.46*wet);
       const sunset=options.daylight==='golden'?1:options.daylight==='cycle'?Math.pow(Math.sin(t*.006),2)*.85:0;
       const angle=options.daylight==='cycle'?t*.006:0;
       sunDirection.set(-.62*Math.cos(angle)+.4*Math.sin(angle),.66-sunset*.54,.43).normalize();

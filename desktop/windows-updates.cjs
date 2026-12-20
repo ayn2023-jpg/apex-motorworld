@@ -57,18 +57,32 @@ function register({app, ipcMain, window}) {
     const state = join(process.env.LOCALAPPDATA, 'GT 101');
     const staged = join(state, `gt-setup-${randomUUID()}.exe`);
     busy = true;
+    const download=new AbortController();
+    let idle;
+    function resetTimeout(){
+      clearTimeout(idle);
+      idle=setTimeout(()=>download.abort(),45_000);
+    }
+    const cancel=()=>download.abort();
+    app.once('before-quit',cancel);
     try {
       await mkdir(state, {recursive: true});
-      const response = await fetch(release.url, {signal: AbortSignal.timeout(1_200_000)});
+      resetTimeout();
+      const response = await fetch(release.url, {signal: download.signal});
       if (!response.ok || !response.body) throw new Error('Setup download failed.');
       const hash = createHash('sha256');
-      let bytes = 0;
+      let bytes = 0,lastProgress=0;
       await pipeline(Readable.fromWeb(response.body), new Transform({
         transform(chunk, _encoding, callback) {
+          resetTimeout();
           bytes += chunk.length;
           if (bytes > release.size) return callback(new Error('Setup is larger than expected.'));
           hash.update(chunk);
-          if (!event.sender.isDestroyed()) event.sender.send('apex-update-progress', bytes, release.size);
+          const now=Date.now();
+          if((bytes===release.size||now-lastProgress>=125)&&!event.sender.isDestroyed()){
+            event.sender.send('apex-update-progress',bytes,release.size);
+            lastProgress=now;
+          }
           callback(null, chunk);
         },
       }), createWriteStream(staged, {flags: 'wx'}));
@@ -87,6 +101,8 @@ function register({app, ipcMain, window}) {
       await rm(staged, {force: true}).catch(() => {});
       throw error;
     } finally {
+      clearTimeout(idle);
+      app.removeListener('before-quit',cancel);
       busy = false;
     }
   });

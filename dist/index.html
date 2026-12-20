@@ -6,9 +6,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob: https: http:; connect-src 'self' blob: https: http: ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
   <meta name="theme-color" content="#101116">
   <meta name="description" content="Drive and fly around the world, including surveyed New York City and seven regions of Japan.">
-  <title>Apex Motorworld · GT 1:1</title>
+  <title>GT 1:1</title>
   <meta name="gt-api" content="">
-  <link rel="icon" href="assets/mark.png">
+  <link rel="icon" href="assets/gt11.ico">
   <link rel="preload" href="assets/nyc-launcher.jpg" as="image">
   <link rel="stylesheet" href="style.css?v=32">
   <link rel="stylesheet" href="launcher.css">
@@ -19,7 +19,7 @@
 <div id="desktop-splash" class="desktop-splash">
   <div class="desktop-splash-content">
     <i class="brandmark" aria-hidden="true"></i>
-    <h1>Apex<br>Motorworld <span>GT 1:1</span></h1>
+    <h1>GT 1:1</h1>
     <div class="desktop-boot-indicator" aria-hidden="true"></div>
     <p id="desktop-boot-status" role="status">Opening the launcher…</p>
     <button id="desktop-boot-retry" class="desktop-secondary" type="button" hidden>Reload launcher</button>
@@ -28,13 +28,13 @@
 
   <div id="menu">
     <header class="topbar">
-      <button class="brand" id="home" aria-label="Apex Motorworld home"><i class="brandmark"></i><span>APEX<small>MOTORWORLD</small></span></button>
+      <button class="brand" id="home" aria-label="GT 1:1 home"><i class="brandmark"></i><span>GT 1:1</span></button>
       <nav aria-label="Game menu">
         <button class="nav-tab selected" data-tab="drive" aria-current="page">Drive</button>
         <button class="nav-tab" data-tab="garage">Garage</button>
         <button class="nav-tab" data-tab="settings">Settings</button>
       </nav>
-      <div class="system"><span class="system-label"><i></i> APEX MOTORWORLD</span><button id="fullscreen" class="icon-button" aria-label="Toggle fullscreen" title="Toggle fullscreen"><span class="expand"></span></button></div>
+      <div class="system"><span class="system-label"><i></i> GT 1:1</span><button id="fullscreen" class="icon-button" aria-label="Toggle fullscreen" title="Toggle fullscreen"><span class="expand"></span></button></div>
     </header>
     <main>
       <section id="drive" class="menu-page">
@@ -50,15 +50,6 @@
           </div>
           <div class="city-coordinate"><i></i> <span id="drive-location">NEW YORK CITY</span></div>
         </div>
-        <section class="gt-editions" aria-labelledby="gt-title">
-          <div><h2 id="gt-title">GT 1:1</h2><p>Select a city to start the demo.</p>
-            <div class="gt-actions"><button class="secondary" data-gt-launch="miami" type="button">Miami</button>
-              <button class="secondary" data-gt-launch="minneapolis" type="button">Minneapolis</button>
-              <button class="secondary" data-gt-launch="nyc" type="button">NYC</button></div></div>
-          <div><h2>Full US App</h2><p>Stream the United States from a local or hosted server.</p>
-            <div class="gt-actions"><button class="primary" data-gt-launch="full" type="button">Launch Full US App</button>
-              <a class="secondary" href="https://github.com/ayn2023-jpg/apex-motorworld/archive/refs/heads/main.zip">Download server source</a></div></div>
-        </section>
         <p class="gt-launch-status" id="gt-launch-status" role="status"></p>
         <div class="circuits">
           <div class="section-bar">
@@ -66,13 +57,13 @@
           </div>
           <div id="track-list" class="track-list" aria-label="Driving locations"></div>
           <div id="city-options" class="city-options">
-            <label for="spawn">Starting district</label>
+            <label for="spawn">Destination</label>
             <select id="spawn"></select>
           </div>
           <div id="sapporo-options" class="city-options" hidden>
             <label for="japanRegion">Japan city or town</label>
             <select id="japanRegion"></select>
-            <label for="sapporoSpawn">Starting district</label>
+            <label for="sapporoSpawn">Destination</label>
             <select id="sapporoSpawn"></select>
           </div>
         </div>

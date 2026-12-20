@@ -75,7 +75,9 @@ export function makeShowroom(host,initial) {
   const rim=new THREE.DirectionalLight(0xcbddff,2.3);rim.position.set(4,2,4);
   scene.add(key,rim,new THREE.HemisphereLight(0xe9f0ff,0x55505a,1.55));
   let object=null,carId='',active=false,frame=0,angle=-2.28,elevation=.285,drag=null,previous=0;
-  let selection=0,requestedCar=initial;
+  let selection=0,requestedCar=initial,loadingCar;
+  renderer.shadowMap.autoUpdate=false;
+  renderer.shadowMap.needsUpdate=true;
   const target=new THREE.Vector3(0,.62,0);
   async function setCar(car) {
     requestedCar=car;
@@ -85,20 +87,24 @@ export function makeShowroom(host,initial) {
     }
     carId=car.id;
     const request=++selection;
+    loadingCar?.abort();
+    loadingCar=new AbortController();
     const caption=host.querySelector('.showroom-caption');
     if(caption) caption.textContent='LOADING '+car.name.toUpperCase();
     try {
-      const next=await loadVehicleVisual(car);
+      const next=await loadVehicleVisual(car,{signal:loadingCar.signal});
       if(request!==selection){disposeScene(next.root);return;}
       if(object) {scene.remove(object.root);disposeScene(object.root);}
       object=next;
       object.setTune(requestedCar.tune);
       object.root.position.y=.036;
       scene.add(object.root);
+      renderer.shadowMap.needsUpdate=true;
       if(caption) caption.textContent='3D SHOWROOM · DRAG TO ROTATE';
     } catch(error) {
+      if(request!==selection)return;
       carId='';
-      if(request===selection&&caption)caption.textContent='CAR PREVIEW COULD NOT LOAD';
+      if(caption)caption.textContent='CAR PREVIEW COULD NOT LOAD';
       console.error(error);
     }
   }
@@ -769,7 +775,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     world.update(camera,position,gameTime,weather.rain,weather.fog,p,flightTime);
     rain(camera.position,dt,weather.rain,p.v);
     effects.update(position,p,dt,{wet:world.wetness??weather.rain,electric:true,aircraft:true});
-    traffic?.render(p,world.night);
+  traffic?.render(p,world.night,camera);
   }
   function setBoatVisual(dt,weather){
     const b=boat.state,fx=Math.sin(b.yaw),fz=Math.cos(b.yaw);
@@ -798,7 +804,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(boatCabin)boatDeck.update(camera,b,gameTime,audio,readConsole(),readMinimap());
     world.update(camera,position,gameTime,weather.rain,weather.fog,b,flightTime);
     rain(camera.position,dt,weather.rain,b.v);
-    traffic?.render(b,world.night);
+    traffic?.render(b,world.night,camera);
   }
   function setVisual(dt,weather) {
     if(flightDeck)flightDeck.cockpit.visible=false;
@@ -867,7 +873,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     rain(camera.position,dt,weather.rain,speed);
     tyreParticles.update(position,state,dt,world.wetness??weather.rain);
     effects.update(position,state,dt,{wet:world.wetness??weather.rain,electric:car.profile==='electric'});
-    traffic?.render(state,world.night);
+    traffic?.render(state,world.night,camera);
   }
   function scheduleFrame(start=performance.now()) {
     if(uncapped()&&!document.hidden){frames.port2.postMessage(0);return;}

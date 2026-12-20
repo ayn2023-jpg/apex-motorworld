@@ -19,8 +19,30 @@ import {makeBodyDamage} from './body-damage.js?v=28';
 import {wheelContactRig} from './wheel-contact.js?v=28';
 
 const carDirectory=new URL('./assets/cars/',import.meta.url);
-async function loadCarModel(loader,name){
-  const response=await fetch(new URL(name+'.glb.gz',carDirectory));
+async function loadCarModel(loader,name,raw=false,signal){
+  if(raw){
+    const manifest=await fetch(new URL(name+'.glb.json',carDirectory),{signal});
+    if(!manifest.ok)throw new Error('Could not load car manifest '+name);
+    const {size,parts}=await manifest.json();
+    const bytes=new Uint8Array(size);
+    let offset=0;
+    for(const part of parts){
+      const response=await fetch(new URL(part.name,carDirectory),{signal});
+      if(!response.ok)throw new Error('Missing car mesh data for '+name);
+      const reader=response.body.getReader();
+      const end=offset+part.size;
+      for(;;){
+        const {done,value}=await reader.read();
+        if(done)break;
+        if(offset+value.length>end)throw new Error('Invalid car mesh size for '+name);
+        bytes.set(value,offset);offset+=value.length;
+      }
+      if(offset!==end)throw new Error('Incomplete car mesh data for '+name);
+    }
+    if(offset!==size)throw new Error('Incomplete car model '+name);
+    return loader.parseAsync(bytes.buffer,carDirectory.href);
+  }
+  const response=await fetch(new URL(name+'.glb.gz',carDirectory),{signal});
   if(!response.ok)throw new Error('Could not load car model '+name);
   let bytes=await response.arrayBuffer();
   const magic=new Uint8Array(bytes,0,2);
@@ -314,7 +336,7 @@ function loadCommercialVisual(car,cockpit){
   return {root,body,driver,hood,size:{width,height,length},update,car,setTune,mirrors:null,consoleSurfaces:panel?[panel.surface]:[]};
 }
 
-export async function loadVehicleVisual(car,{cockpit=false}={}) {
+export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   if(car.commercial==='semi'||car.commercial==='bus'){
     try{return await importedCommercial(car,cockpit);}
     catch(error){console.warn('Using backup commercial model',car.id,error);}
@@ -326,14 +348,17 @@ export async function loadVehicleVisual(car,{cockpit=false}={}) {
   const custom=!local&&car.model==='sport-car';
   const formula=car.model==='c44'||car.model==='lotus-77'||local&&(/\b(?:formula(?:\s*one|\s*1)?|f[ -]?1|c44)\b/i.test(car.name)||car.cockpit==='center');
   const [asset,donor]=await Promise.all([
-    local?car.localAsset.arrayBuffer().then(b=>loader.parseAsync(b,'')):loadCarModel(loader,car.model),
+    local?car.localAsset.arrayBuffer().then(b=>loader.parseAsync(b,'')):loadCarModel(loader,car.model,imported,signal),
     cockpit&&!formula&&(local||custom)?loadCarModel(loader,'mid-engine-supercar'):null,
   ]);
   const root=new THREE.Group(),body=new THREE.Group();
   root.add(body);
   let outer=asset.scene;
   const remove=[];
-  outer.traverse(item=>{if(item.isCamera||item.isLight)remove.push(item);});
+  outer.traverse(item=>{
+    if(item.isCamera||item.isLight)remove.push(item);
+    if(imported&&/(?:^|_)Controller(?:_|$)/i.test(item.name))item.visible=false;
+  });
   for(const item of remove)item.removeFromParent();
   const wheels=car.model==='c44'&&!local?rigC44(asset.scene):rigWheels(asset,custom,local||formula&&!imported);
   if(local||formula||imported) {

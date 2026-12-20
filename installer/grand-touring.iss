@@ -1,5 +1,5 @@
 #ifdef BrowserDemo
-#define ProductName "Apex Motorworld GT 1:1"
+#define ProductName "GT 1:1"
 #else
 #define ProductName "Grand Touring 1:1"
 #endif
@@ -47,11 +47,13 @@ Source: "{#BuildRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 #ifndef BrowserVersionFile
 #error BrowserVersionFile must identify the compatibility version marker
 #endif
-Source: "..\dist\*"; DestDir: "{app}\resources\game"; Excludes: "*.exe,*.sha256"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\*"; DestDir: "{app}\resources\game"; Excludes: "*.exe,*.sha256,*.glb.part*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\assets\cars\*.glb.part*"; DestDir: "{app}\resources\game\assets\cars"; Flags: ignoreversion nocompression
 Source: "{#BrowserVersionFile}"; DestDir: "{app}\_internal"; DestName: "VERSION"; Flags: ignoreversion
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+Type: files; Name: "{userprograms}\Apex Motorworld GT 1-1.lnk"
 #endif
 
 [Registry]
@@ -63,8 +65,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Icons]
 #ifdef BrowserDemo
-Name: "{userprograms}\Apex Motorworld GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"
-Name: "{userdesktop}\Apex Motorworld GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon
+Name: "{userprograms}\GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"
+Name: "{userdesktop}\GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon
 #else
 Name: "{userprograms}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"
 Name: "{userdesktop}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon

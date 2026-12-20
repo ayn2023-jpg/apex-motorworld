@@ -1,7 +1,7 @@
 """Convert the supplied vehicle sources using Blender in background mode."""
 
 import argparse
-import gzip
+import json
 import math
 import re
 import shutil
@@ -146,6 +146,27 @@ def split_wheels(car, objects):
     return objects, [obj for obj in objects if re.search(TIRES[car], obj.name, re.I)]
 
 
+def align_tesla_doors(objects):
+    # This FBX stores the side glass and interior panels in a presentation
+    # pose. Register those assemblies against the closed exterior door skins.
+    named = {obj.name: obj for obj in objects}
+    translations = []
+    for corner in ("FL", "FR", "RL", "RR"):
+        anchor = midpoint(named[f"Door_{corner}"])
+        glass = midpoint(named[f"Door_Glass_{corner}"])
+        displacement = Vector((anchor.x - glass.x - .11, anchor.y - glass.y, 0))
+        for prefix in ("Door_Glass", "Door_Glass_Frame", "Door_Interior", "Door_Glass_Roof"):
+            obj = named.get(f"{prefix}_{corner}")
+            if obj:
+                translations.append((obj, Matrix.Translation(displacement) @ obj.matrix_world))
+        fixed = named.get(f"Door_FixedGlass_{corner}")
+        if fixed:
+            position = midpoint(fixed)
+            shift = Vector((anchor.x - .43 - position.x, anchor.y - position.y, .11))
+            translations.append((fixed, Matrix.Translation(shift) @ fixed.matrix_world))
+    return {obj: matrix for obj, matrix in translations}
+
+
 def export_car(car, objects, output, temporary):
     if car == "nissan-titan":
         objects = [obj for obj in objects if midpoint(obj).x > -1.65]
@@ -153,7 +174,8 @@ def export_car(car, objects, output, temporary):
     if len(tires) != 4:
         raise ValueError(f"{car}: expected four tires, found {[obj.name for obj in tires]}")
     turn = Matrix.Rotation({"+x": -math.pi / 2, "-x": math.pi / 2, "-y": 0}[FRONT.get(car, "-y")], 4, "Z")
-    matrices = [(obj, turn @ obj.matrix_world) for obj in objects]
+    door_poses = align_tesla_doors(objects) if car == "tesla-model-x" else {}
+    matrices = [(obj, turn @ door_poses.get(obj, obj.matrix_world)) for obj in objects]
     for obj, matrix in matrices:
         obj.animation_data_clear()
         obj.parent = None
@@ -193,8 +215,8 @@ def export_car(car, objects, output, temporary):
                     continue
             original = obj.matrix_world.copy()
             obj.parent = hub
-            obj.matrix_parent_inverse = Matrix.Translation(-center)
-            obj.matrix_world = original
+            obj.matrix_parent_inverse = Matrix.Identity(4)
+            obj.matrix_basis = Matrix.Translation(-center) @ original
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.hide_set(False)
@@ -211,8 +233,14 @@ def export_car(car, objects, output, temporary):
     for obj in objects:
         obj.data.calc_loop_triangles()
     print("SOURCE TRIANGLES", car, sum(len(obj.data.loop_triangles) for obj in objects), flush=True)
-    with glb.open("rb") as source, gzip.open(output / f"{car}.glb.gz", "wb", compresslevel=1) as target:
-        shutil.copyfileobj(source, target)
+    parts = []
+    with glb.open("rb") as source:
+        while chunk := source.read(60 * 1024 * 1024):
+            name = f"{car}.glb.part{len(parts)}"
+            (output / name).write_bytes(chunk)
+            parts.append({"name": name, "size": len(chunk)})
+    (output / f"{car}.glb.json").write_text(
+        json.dumps({"size": glb.stat().st_size, "parts": parts}) + "\n", encoding="utf-8")
     print("EXPORTED", car, sorted(hubs), flush=True)
 
 

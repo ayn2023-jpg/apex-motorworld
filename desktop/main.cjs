@@ -1,15 +1,25 @@
 const { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const { join, resolve, relative, isAbsolute, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { appendFileSync, existsSync, mkdirSync } = require('node:fs');
 
 const scheme = 'apex';
 const origin = 'apex://game';
 const releases = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe';
-const title = 'Apex Motorworld GT 1:1';
+const title = 'GT 1:1';
 const assetCredits = origin + '/assets/credits.txt';
 const smoke = process.argv.includes('--smoke-test');
 let gameWindow;
-app.setName('Apex Motorworld');
+app.setName('GT 1-1');
+const previousProfile=join(app.getPath('appData'),'Apex Motorworld');
+if(existsSync(previousProfile))app.setPath('userData',previousProfile);
+function reportRendererFailure(reason,code){
+  try{
+    const folder=app.getPath('logs');
+    mkdirSync(folder,{recursive:true});
+    appendFileSync(join(folder,'launcher.log'),`${new Date().toISOString()} Renderer ${reason} (${code})\n`);
+  }catch(error){console.error(error);}
+}
 if (app.isPackaged && process.platform === 'win32') {
   require('./windows-updates.cjs').register({app, ipcMain, window: () => gameWindow});
 }
@@ -61,6 +71,25 @@ async function openGame() {
   gameWindow = window;
   window.once('closed', () => { gameWindow = null; });
   window.on('page-title-updated', event => event.preventDefault());
+  let recoveryPending=false;
+  async function recover(reason,code){
+    if(smoke||recoveryPending||window.isDestroyed())return;
+    recoveryPending=true;
+    reportRendererFailure(reason,code);
+    try{
+      const {response}=await dialog.showMessageBox(window,{
+        type:'warning',title,message:'The game renderer stopped responding.',
+        detail:'You can return to the launcher without changing your settings.',
+        buttons:['Return to launcher','Close game'],defaultId:0,cancelId:1,
+      });
+      if(window.isDestroyed())return;
+      if(response===0)await window.loadURL(origin+'/');
+      else window.destroy();
+    }catch(error){startupFailed(error);}
+    finally{recoveryPending=false;}
+  }
+  window.webContents.on('render-process-gone',(_event,details)=>void recover(details.reason,details.exitCode));
+  window.on('unresponsive',()=>void recover('unresponsive',0));
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url === assetCredits) return { action: 'allow' };
     if (url === releases) shell.openExternal(releases).catch(console.error);
@@ -76,8 +105,9 @@ async function openGame() {
         fetch('/assets/manhattan/world.json.gz').then(r => r.arrayBuffer()),
         import('/data.js'),
         import('/cars.js'),
-        import('/gt-source.js'),
-      ]).then(async ([map, data, visuals, editions]) => {
+        import('/worldStreamer.js'),
+        import('/vendor/three.module.js'),
+      ]).then(async ([map, data, visuals, world, THREE]) => {
         const bytes = new Uint8Array(map);
         document.querySelector('[data-tab="settings"]').click();
         const desktopReady = (
@@ -85,16 +115,15 @@ async function openGame() {
           document.querySelector('.desktop-sidebar') &&
           document.querySelector('.desktop-settings .desktop-audio')
         );
-        if (!desktopReady || !document.title.includes('Apex Motorworld') ||
+        if (!desktopReady || document.title !== 'GT 1:1' ||
             document.getElementById('settings').hidden || bytes[0] !== 31 || bytes[1] !== 139) {
           throw new Error('The original launcher or bundled New York assets did not load.');
         }
         const ids = data.cars.filter(car => car.importedLength);
-        if (ids.length !== 9 || document.querySelectorAll('[data-gt-launch]').length < 3) {
-          throw new Error('Fleet entries or city demo buttons missing.');
-        }
-        for (const city of ['miami', 'minneapolis', 'nyc']) {
-          await editions.gtPack(city);
+        if (ids.length !== 9 || document.querySelector('[data-gt-launch]') ||
+            !world.destinations.some(place=>place[0]==='Miami') ||
+            !world.destinations.some(place=>place[0]==='Minneapolis')) {
+          throw new Error('Fleet entries or World destinations are missing.');
         }
         for (const car of ids) {
           const visual = await visuals.loadVehicleVisual(car, { cockpit: true });
@@ -102,6 +131,12 @@ async function openGame() {
           const spinner = wheel?.parent;
           if (!spinner || ['FL', 'FR', 'RL', 'RR'].some(side => !visual.root.getObjectByName('Wheel_' + side))) {
             throw new Error('Missing wheel rig on ' + car.id);
+          }
+          for(const side of ['FL','FR','RL','RR']){
+            const node=visual.root.getObjectByName('Wheel_'+side);
+            const hub=node.getWorldPosition(new THREE.Vector3());
+            const center=new THREE.Box3().setFromObject(node).getCenter(new THREE.Vector3());
+            if(hub.distanceTo(center)>.16)throw new Error('Displaced wheel mesh on '+car.id+' '+side);
           }
           const spin = spinner.rotation.x;
           const alignment = spinner.parent.quaternion.clone();
@@ -129,7 +164,7 @@ async function openGame() {
 
 function startupFailed(error) {
   console.error(error);
-  if (!smoke) dialog.showErrorBox('Apex Motorworld could not open', error.message);
+  if (!smoke) dialog.showErrorBox('GT 1:1 could not open', error.message);
   app.exit(1);
 }
 

@@ -7,13 +7,16 @@ export function roadProfile(points,terrain,bridge,level,size){
   const atEdge=p=>p.x<=0||p.z<=0||p.x>=size||p.z>=size;
   const openStart=atEdge(points[0]),openEnd=atEdge(points.at(-1));
   const clearance=clamp(level*5.6,5.6,16.8);
-  const approach=Math.min(62,length*.48);
+  const approach=Math.min(Math.max(42,clearance*12),length*.48);
   const start=terrain(points[0].x,points[0].z),end=terrain(points.at(-1).x,points.at(-1).z);
   return points.map((p,i)=>{
     const run=distances[i];
-    const blend=bridge?clamp(Math.min(openStart?1:run/approach,openEnd?1:(length-run)/approach),0,1):0;
+    const ramp=bridge?clamp(Math.min(openStart?1:run/approach,openEnd?1:(length-run)/approach),0,1):0;
+    const blend=ramp*ramp*(3-2*ramp);
     const h=terrain(p.x,p.z);
-    const grade=bridge?Math.max(h+clearance,start+(end-start)*run/length):h;
+    // Keep the bridge deck from following short DEM bumps while matching
+    // the same terrain height and clearance at clipped tile edges.
+    const grade=bridge?Math.max(h+.35,start+(end-start)*run/Math.max(length,.01)+clearance):h;
     return {x:p.x,z:p.z,y:h+(grade-h)*blend};
   });
 }

@@ -1,10 +1,10 @@
 .game-launcher {
-  --desktop-bg: #0b1017;
-  --desktop-panel: #141c26;
-  --desktop-line: #323f4f;
+  --desktop-bg: #0a0d12;
+  --desktop-panel: #141b22;
+  --desktop-line: #323d49;
   --desktop-text: #f1f3f4;
   --desktop-muted: #afbdcc;
-  --desktop-accent: #ffc386;
+  --desktop-accent: #8cdeea;
   --desktop-radius: 12px;
   --desktop-space: clamp(16px, 2.3vw, 36px);
 }
@@ -15,7 +15,7 @@
   grid-template: 54px minmax(0, 1fr) / clamp(132px, 13vw, 190px) minmax(0, 1fr);
   height: 100dvh;
   color: var(--desktop-text);
-  background: radial-gradient(ellipse at 76% 0%, #1c2a3a, var(--desktop-bg) 64%);
+  background: radial-gradient(ellipse at 76% 0%, #1b303a, var(--desktop-bg) 64%);
 }
 .desktop-sidebar {
   grid-area: 1 / 1 / -1 / 2;
@@ -33,7 +33,13 @@
   font-size: 1.42rem;
   text-align: left;
 }
-.desktop-sidebar .brandmark { flex-shrink: 0; width: 28px; }
+.game-launcher .brandmark {
+  flex-shrink: 0;
+  width: 30px;
+  height: 24px;
+  background: var(--desktop-accent);
+  clip-path: polygon(12% 0, 100% 0, 88% 32%, 37% 32%, 30% 68%, 61% 68%, 65% 53%, 92% 53%, 78% 100%, 0 100%);
+}
 .desktop-sidebar .brand small { font-size: .59rem; letter-spacing: .08em; }
 .desktop-sidebar nav { display: grid; gap: 5px; }
 .desktop-sidebar .nav-tab {
@@ -58,9 +64,9 @@
   background: #586b7f;
 }
 .desktop-sidebar .nav-tab.selected {
-  background: #221d1a;
-  border-color: #514033;
-  color: #fff3e4;
+  background: #162830;
+  border-color: #3c6872;
+  color: #e6fbff;
 }
 .desktop-sidebar .nav-tab.selected::before { background: var(--desktop-accent); }
 .desktop-sidebar-footer { display: grid; gap: 12px; margin-top: auto; }
