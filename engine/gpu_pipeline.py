@@ -701,8 +701,8 @@ class GPUPipeline:
         fft_mod = self.shader_modules["fft_ocean.wgsl"]
         self.fft_bgl = self.device.create_bind_group_layout(entries=[
             {"binding": 0, "visibility": wgpu.ShaderStage.COMPUTE, "buffer": {"type": "uniform"}},
-            {"binding": 1, "visibility": wgpu.ShaderStage.COMPUTE, "texture": {"sample_type": "float"}},
-            {"binding": 2, "visibility": wgpu.ShaderStage.COMPUTE, "texture": {"sample_type": "float"}},
+            {"binding": 1, "visibility": wgpu.ShaderStage.COMPUTE, "texture": {"sample_type": "unfilterable-float"}},
+            {"binding": 2, "visibility": wgpu.ShaderStage.COMPUTE, "texture": {"sample_type": "unfilterable-float"}},
             {"binding": 3, "visibility": wgpu.ShaderStage.COMPUTE, "storage_texture": {"access": "write-only", "format": "rgba32float"}},
             {"binding": 4, "visibility": wgpu.ShaderStage.COMPUTE, "storage_texture": {"access": "write-only", "format": "rgba16float"}},
             {"binding": 5, "visibility": wgpu.ShaderStage.COMPUTE, "storage_texture": {"access": "write-only", "format": "rgba16float"}},
