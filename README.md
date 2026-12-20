@@ -1,30 +1,29 @@
-# GT 1:1
+# Grand Touring 1:1
 
-**[Download GT 1:1 for Windows x64 (`GT 1-1.exe`)](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/v1.0.0/GT.1-1.exe)** · **[Release v1.0.0 & SHA-256 Checksum](https://github.com/ayn2023-jpg/apex-motorworld/releases/tag/v1.0.0)**
+A Windows driving and flight simulator with city streets, airports, a vehicle garage, and seven offline regions in Japan.
 
-**GT 1:1** is a 100% standalone native Windows desktop open-world driving and flight simulator built with Python 3.11+, `wgpu-py` (Vulkan primary with DirectX 12 / OpenGL fallback), `glfw`, and `imgui-bundle`.
+[Windows installer](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) · [All releases and checksums](https://github.com/ayn2023-jpg/apex-motorworld/releases) · [Project website](https://ayn2023-jpg.github.io/apex-motorworld/) · [Report an issue](https://github.com/ayn2023-jpg/apex-motorworld/issues)
 
-## Preserved Original Vehicles & Physics
-- **17 Original Cars** (Vesper Sport Car, Sport Sedan, Grand Tourer, Mid-Engine Supercar, Rear-Engine Coupe, Muscle Coupe, Hot Hatch, Executive Sedan, Boxy Off-Roader, Luxury SUV, Luxury Limousine, Electric Fastback, Retro City Car, C44 Formula Car, Delivery Truck, Zedone City Bus, DAF XF 2013 Semi) with animated steering/wheels, metallic clearcoat reflections, and full tuning options.
-- **10 Original Airplanes** (Classic Widebody, Airbus A320, Boeing 737 MAX 8, Narrowbody 39, Regional Jet 33, Long-Haul 74, Passenger Jet 44/48, 737 MAX 8 Experimental, A380 Experimental) with autoland, flaps, gear, and full flight dynamics.
-- **120 Hz Vectorized BVH Solver** (`engine/physics_bvh.py`) feeding ground, bridge, and runway contact normals directly into the original driving and flight runtime.
+![Grand Touring 1:1 garage](site/screenshots/garage.png)
 
-## Engine & World Features
-- **4-Cascade JONSWAP FFT Ocean** (`fft_ocean.wgsl`, `wake_sim.wgsl`, `water_surface.wgsl`) with Beer-Lambert teal absorption, RGB caustics, wave-crest SSS, and interactive wakes/rotor wash.
-- **Sol 6.2 Atmosphere, Volumetric Clouds & God Rays** (`sky_sol62.wgsl`, `clouds.wgsl`, `god_rays.wgsl`).
-- **GTA 6 Sun-Drenched Lighting & 200x Color Pop** (`surface_pbr.wgsl`, `radiance_cascades.wgsl`, `taa.wgsl`, `auto_exposure.wgsl`, `bloom.wgsl`, `color_grade.wgsl`) with 3-cascade PCSS shadows and single-pass sRGB output.
-- **Real-World Aviation GIS Airports & 50m SDF Grading** starting at KMSP (`44.8820, -93.2218`) with presets for Cottage Grove/Woodbury MN, Miami MIA, Los Angeles LAX, New York JFK, Honolulu PHNL, and all 7 offline Japan regions.
-- **Zero-Setup MQTT TLS Multiplayer** (`wss://broker.emqx.io:8084/mqtt`) + **Pro 4K Ultra / 1000 FPS Mode**.
+## Install and play
 
-## Build from Source on Windows x64
+1. Download **Grand.Touring.Setup.exe** from a `grand-touring-v*` release. Run Setup, then launch **Grand Touring 1-1** from the Start menu.
+2. Open **World** to choose a city or switch to Japan for bundled maps. Choose your vehicle in **Garage**.
+3. Use **WASD** to drive, **Space** for the handbrake, **C** to change camera, **R** to reset, and **Esc** to return to the menu. In aircraft, use **W/S** for throttle, the arrow keys for pitch and roll, **G** for gear, and **F/V** for flaps.
 
-```powershell
-python -m pip install -r requirements-native.txt
-./tools/build-native.ps1
-```
+[World screen](site/screenshots/world.png) · [Updates screen](site/screenshots/updates.png)
 
-Or run directly from source:
+## Updates
 
-```powershell
-python main.py
-```
+Open **Updates** to check the installed and available versions. **Update and restart** downloads the Setup package, verifies its size and SHA-256 digest, closes the game, and reopens after installation. With automatic updates enabled, the game can download in the menu and install on exit. Settings and cached map data live outside the installation directory.
+
+The [Windows installer branch](https://github.com/ayn2023-jpg/apex-motorworld/tree/windows-installer) publishes the installed builds. Changes from Codex, Gemini, or another contributor reach the updater when they are included in a successful release on that branch. **main** continues to contain the newer engine and portable development build. Its preview artifacts are available in [Actions](https://github.com/ayn2023-jpg/apex-motorworld/actions).
+
+## Build and contribute
+
+- **Installed Windows build:** check out `windows-installer`, install Python 3.12 and Inno Setup 6, and run `./tools/build-native.ps1 -TestInstaller`. The Setup package is written to `dist/Grand.Touring.Setup.exe`. See the [developer handoff](https://github.com/ayn2023-jpg/apex-motorworld/blob/windows-installer/docs/GEMINI_HANDOFF.md).
+- **Newer engine preview:** check out `main` and run `./tools/build-native.ps1` on Windows. Its native code includes the newer terrain, physics, and rendering work.
+- **Bug reports:** include the game version, Windows version, GPU, and the steps that reproduce the issue. For installer failures, the installed build writes `installer-update.log` under `%LOCALAPPDATA%\GT 101`.
+
+[License](LICENSE) · [Credits and notices](NOTICE)
