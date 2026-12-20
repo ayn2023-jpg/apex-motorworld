@@ -25,7 +25,7 @@ try {
         $assets += "dist/$module.js;dist"
     }
     $flags = @(
-        "--noconfirm", "--onefile", "--windowed", "--name", "GT 1-1", "--icon", (Resolve-Path "site/gt101.ico").Path,
+        "--noconfirm", "--onefile", "--windowed", "--name", "GT 1-1", "--icon", (Resolve-Path "site/grand-touring.ico").Path,
         "--distpath", "dist", "--workpath", "build/native", "--specpath", "build/native",
         "--collect-all", "py_mini_racer", "--collect-data", "wgpu",
         "--collect-binaries", "wgpu", "--collect-binaries", "glfw",
