@@ -18,6 +18,8 @@ A Windows driving and flight simulator with city streets, airports, a vehicle ga
 
 Open **Updates** to check the installed and available versions. **Update and restart** downloads the Setup package, verifies its size and SHA-256 digest, closes the game, and reopens after installation. With automatic updates enabled, the game can download in the menu and install on exit. Settings and cached map data live outside the installation directory.
 
+If an older build downloads an update but fails to start Setup, close the game and run the [latest Windows installer](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe). Setup reuses the existing installation folder.
+
 The [Windows installer branch](https://github.com/ayn2023-jpg/apex-motorworld/tree/windows-installer) publishes the installed builds. Changes from Codex, Gemini, or another contributor reach the updater when they are included in a successful release on that branch. **main** continues to contain the newer engine and portable development build. Its preview artifacts are available in [Actions](https://github.com/ayn2023-jpg/apex-motorworld/actions).
 
 ## Build and contribute
