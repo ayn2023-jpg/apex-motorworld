@@ -1,5 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+contextBridge.exposeInMainWorld('gtGraphics', {
+  read: () => ipcRenderer.invoke('gt-graphics'),
+  save: value => ipcRenderer.invoke('gt-graphics',value),
+});
+
 contextBridge.exposeInMainWorld('apexUpdates', {
   check: () => ipcRenderer.invoke('apex-update-check'),
   install: () => ipcRenderer.invoke('apex-update-install'),

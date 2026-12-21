@@ -71,6 +71,7 @@ export const cityDistricts=[
 ];
 
 export const qualityLevels = {
+  performance:{ performance:true, ratio:1, shadow:512, terrain:112, scenery:.59, clouds:4, rain:270 },
   balanced:{ ratio:1, shadow:1024, terrain:128, scenery:.59, clouds:4, rain:270 },
   high:{ ratio:1.4, shadow:2048, terrain:170, scenery:1, clouds:5, rain:490 },
   ultra:{ ratio:2, shadow:3072, terrain:228, scenery:1.42, clouds:6, rain:800 },

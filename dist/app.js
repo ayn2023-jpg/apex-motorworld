@@ -24,7 +24,7 @@ const settingsKey='apex-weather-settings-v2';
 const defaults={quality:'high',camera:'0',units:'kmh',weather:'circuit',daylight:'golden',traffic:'normal',transmission:'auto',assist:'on',repair:'on',volume:'62',track:'usa',car:'vesper',mode:'free',spawn:'5'};
 const locations=[worldMap,japan];
 const usDepartures=destinations.slice(3);
-const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free'],spawn:[...cityDistricts.map((_,i)=>String(i+1)),...usDepartures.map((_,i)=>'live:'+i)]};
+const choices={quality:['performance','balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free'],spawn:[...cityDistricts.map((_,i)=>String(i+1)),...usDepartures.map((_,i)=>'live:'+i)]};
 function read(key) {
   for(const source of [key,key+'-recovery']){
     try{

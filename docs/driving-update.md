@@ -1,9 +1,9 @@
-## GT 1:1 driving update
+## GT 1:1 graphics update
 
-- Traffic follows lane centers and posted speed data when available. Unmarked roads use estimated limits. Drivers can pass slow traffic, yield a full lane where available and reconsider a blocked intersection.
-- The map draws local roads and the pilot path independently of satellite imagery. Cruise and route guidance show why they are slowing. Model X has earlier overtaking in the game.
-- Cockpits use original steering assemblies where available, with separate layouts for historic and modern racers. Vehicle sound, exhaust, wheel contact and lighting vary by model.
-- Road markings, overhead signals, building placement, bridge approaches and shoreline transitions have been revised. Streetlights, hydrants and rail sections now check for crossing roads before placement.
-- Emergency braking holds in stopped traffic. Adaptive resolution responds to sustained slow frames. The Lotus 77 has working analog gauges for engine speed, road speed and fuel.
+- **Settings → Graphics API** lets you switch between DirectX 11 and DirectX 12 (11On12) on Windows. Restart the app to apply a change. The label reports the active driver. DirectX 11 remains the default.
+- **Graphics quality → Performance** reduces distant scenery detail, uses lighter shadows and disables multisample antialiasing during driving. It keeps the original car meshes and driving physics. Choose Balanced, High or Ultra to restore the previous rendering options.
+- Ground layers use local coordinates to reduce overlap. Sloped roads follow terrain folds more closely.
 
-Open Settings and choose Windows updates to check for a new build. Settings carry over when Setup runs over the existing installation.
+For a 60 FPS target, try Performance with 720p, Compact view distance, adaptive resolution on and a frame rate target of 60. Actual frame rates depend on your GPU, vehicle and location. DirectX 12 uses the Windows D3D11On12 compatibility layer and may be slower on some systems.
+
+Open **Settings → Windows updates** to install over your current version. Your driver profile carries over.

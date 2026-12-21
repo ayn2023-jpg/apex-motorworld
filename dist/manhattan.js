@@ -1752,7 +1752,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
       const visible=[],known=new Set();
       const rich=quality.ratio>=2,high=quality.ratio>=1.4;
       const altitude=flying?vehicle.y-vehicle.ground:0;
-      const viewScale=flying?1:detailScale;
+      const viewScale=flying?1:quality.performance?Math.min(.56,detailScale):detailScale;
       const detailedRange=(flying?(rich?1820:high?1350:950):rich?2550:high?1580:970)*viewScale*distanceScale;
       const retryTime=performance.now();
       const loadRange=Math.min(detailedRange,Math.max(1450,scene.fog.far+330));

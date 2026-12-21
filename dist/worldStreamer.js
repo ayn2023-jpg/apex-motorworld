@@ -130,7 +130,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     materials=worldMaterials(roofs,source,options),bubble=detailBubble(scene,source,options),relief=facadeRelief(scene);
   const signs=source?gtSigns(scene):null;
   const ambient=new T.HemisphereLight(0xd4e4f6,0x897c67,1.7),sun=new T.DirectionalLight(0xffe0ba,2.8);
-  const shadowSize=source&&options.gtAsset?4096:quality.shadow;
+  const shadowSize=source&&options.gtAsset&&!quality.performance?4096:quality.shadow;
   sun.castShadow=true;sun.shadow.mapSize.set(shadowSize,shadowSize);
   Object.assign(sun.shadow.camera,{left:-112,right:112,top:112,bottom:-112,near:5,far:1350});
   sun.shadow.normalBias=.12;sun.shadow.bias=-.00012;
@@ -143,7 +143,13 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
   fallbackTint.colorSpace=T.SRGBColorSpace;fallbackTint.needsUpdate=true;
   let roofRetryKey='',trailTime=-1,trailIndex=0;
   let stopped=false,centerKey='',rain=0,dark=0,graphDirty=false,failures=0,graphTime=0,originX=0,originZ=0;
-  const nearBounds={value:new T.Vector4()},middleBounds={value:new T.Vector4()};
+  const nearBounds=new T.Vector4(),middleBounds=new T.Vector4();
+  // Subtract in double precision before passing bounds to the GPU. Absolute
+  // map coordinates can lose metres of precision in a float shader.
+  function updateCutout(tile){
+    const b=tile.z===10?nearBounds:middleBounds;
+    tile.cutout.value.set(b.x-tile.ox,b.y-tile.oz,b.z-tile.ox,b.w-tile.oz);
+  }
   const info=document.getElementById('world-source-status');if(info)info.hidden=false;
   function makeTile(x,y,z){
     const size=data.span/2**z,{x:ox,z:oz}=data.local(x/2**z,y/2**z),group=new T.Group();
@@ -154,7 +160,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     const key=x+'/'+y;let c=tiles.get(key);
     if(c&&(!c.retry||performance.now()<c.retry))return c;
     if(c)release(c);
-    c=makeTile(x,y,14);tiles.set(key,c);
+    c=makeTile(x,y,14);c.performance=quality.performance;tiles.set(key,c);
     const signal=c.controller.signal;
     c.task=(async()=>{
       const [dem,layers]=await Promise.allSettled([
@@ -238,10 +244,11 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     if(source&&z===15)t.semantic={groundTint:{value:fallbackTint},groundFrame:{value:new T.Vector3(0,0,t.size)}};
     if(z===15)groundDetail(mat,materials.common.wet,t.semantic);
     else{
+      t.cutout={value:new T.Vector4()};
+      updateCutout(t);
       mat.onBeforeCompile=s=>{
-        s.uniforms.inner=z===10?nearBounds:middleBounds;
-        s.uniforms.tileBase={value:new T.Vector2(t.ox,t.oz)};
-        s.vertexShader='uniform vec2 tileBase;varying vec2 terrainGPS;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nterrainGPS=position.xz+tileBase;');
+        s.uniforms.inner=t.cutout;
+        s.vertexShader='varying vec2 terrainGPS;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nterrainGPS=position.xz;');
         s.fragmentShader='uniform vec4 inner;varying vec2 terrainGPS;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(all(greaterThanEqual(terrainGPS,inner.xy))&&all(lessThan(terrainGPS,inner.zw))) discard;');
       };
     }
@@ -280,9 +287,10 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
     const radius=first?1:3;
     function bounds(z,r,uniform){
       const n=2**z,x=Math.floor(u*n),y=Math.floor(v*n),a=data.local((x-r)/n,(y-r)/n),b=data.local((x+r+1)/n,(y+r+1)/n);
-      uniform.value.set(a.x,a.z,b.x,b.z);
+      uniform.set(a.x,a.z,b.x,b.z);
     }
     bounds(15,radius,nearBounds);bounds(10,source?1:3,middleBounds);
+    for(const tile of images.values())if(tile.cutout)updateCutout(tile);
     for(let r=0;r<=radius;r++)for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){
       if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;
       const x=a+dx,y=b+dz;
@@ -298,7 +306,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
         if(Math.max(Math.abs(i),Math.abs(j))===r)imageTile(x+i,y+j,z,12+r);
     }
     for(const [key,t] of images){
-      const r=t.z===8?2:3;if(Math.abs(t.x-Math.floor(u*2**t.z))>r||Math.abs(t.y-Math.floor(v*2**t.z))>r){release(t);images.delete(key);}
+      const r=t.z===15?radius:t.z===10?(source?1:3):2;if(Math.abs(t.x-Math.floor(u*2**t.z))>r||Math.abs(t.y-Math.floor(v*2**t.z))>r){release(t);images.delete(key);}
     }
     for(const [key,c] of tiles)if(Math.abs(c.x-(a>>1))>1||Math.abs(c.y-(b>>1))>1){release(c);tiles.delete(key);graphDirty=true;data.version++;}
   }
@@ -373,6 +381,19 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       uniforms.wake.value.set(p.x,p.z,state?.boat?clamp(Math.abs(state.v)/8,0,1):0,0);uniforms.heading.value=state?.yaw??0;
       if(state?.boat&&Math.abs(state.v)>1&&t-trailTime>.35){
         uniforms.trail.value[trailIndex++%12].set(p.x,p.z,t,Math.min(1,Math.abs(state.v)/10));trailTime=t;
+      }
+      if(quality.performance){
+        const air=!!state?.aircraft||camera.position.y-p.y>90;
+        const range=({compact:550,standard:720,extended:1050,panorama:1650})[options.viewDistance]??720;
+        if(!air)scene.fog.density=Math.max(scene.fog.density,2.25/range);
+        for(const tile of tiles.values()){
+          if(!tile.scenery)continue;
+          const x=camera.position.x-tile.ox,z=camera.position.z-tile.oz;
+          for(const mesh of tile.scenery){
+            const {center,radius}=mesh.geometry.boundingSphere;
+            mesh.visible=air||(center.x-x)**2+(center.z-z)**2<=(range+radius)**2;
+          }
+        }
       }
       bubble.update(p,tiles.values(),data.version,t,dark);
       relief.update(camera.position,tiles.values(),data.version);

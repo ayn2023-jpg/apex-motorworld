@@ -313,6 +313,7 @@ document.addEventListener('DOMContentLoaded', () => {
     buildDrive();
     buildGarage();
     buildSettings();
+    bindGraphicsBackend();
     bindWindowsUpdates();
     byId('desktop-splash').hidden = true;
   } catch (error) {
@@ -325,6 +326,38 @@ document.addEventListener('DOMContentLoaded', () => {
     retry.focus();
   }
 });
+
+async function bindGraphicsBackend(){
+  if(!window.gtGraphics)return;
+  const row=panel('label','','<span>Graphics API<small>Checking graphics driver…</small></span>'+
+    '<select id="graphics-backend" disabled><option value="d3d11">DirectX 11</option>'+
+    '<option value="d3d11on12">DirectX 12 (11On12)</option></select>');
+  row.htmlFor='graphics-backend';
+  byId('quality').closest('label').before(row);
+  const select=row.querySelector('select'), note=row.querySelector('small');
+  let saved;
+  try{saved=await window.gtGraphics.read();}
+  catch{note.textContent='Graphics preference unavailable.';return;}
+  select.value=saved;
+  const gl=document.createElement('canvas').getContext('webgl2');
+  const debug=gl?.getExtension('WEBGL_debug_renderer_info');
+  const device=debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):'';
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  const active=/Direct3D11on12/i.test(device)?'d3d11on12':/Direct3D11/i.test(device)?'d3d11':'';
+  const current=active?'Active now · '+select.querySelector('[value="'+active+'"]').textContent:'Driver selected by system';
+  function describe(changed){
+    note.textContent=current+(changed&&active!==saved?'. Saved. Restart GT 1:1 to switch.':
+      active&&active!==saved?'. Requested mode is inactive.':'. Changes apply after restart.');
+  }
+  describe(false);
+  select.disabled=false;
+  select.addEventListener('change',async()=>{
+    select.disabled=true;
+    try{saved=await window.gtGraphics.save(select.value);describe(true);}
+    catch{select.value=saved;note.textContent='Could not save. Your previous selection is unchanged.';}
+    finally{select.disabled=false;}
+  });
+}
 
 function bindWindowsUpdates() {
   const updates = window.apexUpdates;

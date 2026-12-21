@@ -26,7 +26,7 @@ const PHYSICS_STEP=1/120;
 const fade=(value,target,rate,dt)=>mix(value,target,1-Math.exp(-rate*dt));
 
 function rendererFor(quality,host,logarithmicDepthBuffer=false) {
-  const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance',logarithmicDepthBuffer});
+  const renderer=new THREE.WebGLRenderer({antialias:!quality.performance,powerPreference:'high-performance',logarithmicDepthBuffer});
   renderer.setPixelRatio(Math.min(quality.ratio,Math.max(1,window.devicePixelRatio)*(quality.ratio>1.5?1.36:1)));
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=THREE.PCFShadowMap;
@@ -447,7 +447,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     const target=uncapped()?1000:selected===1000?60:selected?Math.min(selected,options.refreshHint??selected):0;
     return frameBudget(target,options.adaptiveResolution==='on');
   }
-  let budget=graphicsBudget();
+  let budget=graphicsBudget(),lastShadow=-Infinity;
 
   function resize() {
     const w=host.clientWidth,h=host.clientHeight;
@@ -1058,8 +1058,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       const peers=readRoomPeers();
       if(peers.length&&!otherVehicles)otherVehicles=roomVehicles(scene);
       otherVehicles?.update(peers,roomRegion,position,dt);
-      if(open&&(Math.hypot(pose.x-shadowX,pose.z-shadowZ)>(flight?23:.95)||Math.abs(pose.yaw-shadowYaw)>.038)){
-        renderer.shadowMap.needsUpdate=true;shadowX=pose.x;shadowZ=pose.z;shadowYaw=pose.yaw;
+      if(open&&(!quality.performance||now-lastShadow>=100)&&(Math.hypot(pose.x-shadowX,pose.z-shadowZ)>(flight?23:.95)||Math.abs(pose.yaw-shadowYaw)>.038)){
+        lastShadow=now;renderer.shadowMap.needsUpdate=true;shadowX=pose.x;shadowZ=pose.z;shadowYaw=pose.yaw;
       }
       if(!flight&&!boat&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
       const draw=()=>film.render(camera,options.ultraFx==='on',gameTime,weather,world.night,pose.v);

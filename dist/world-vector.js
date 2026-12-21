@@ -214,6 +214,38 @@ export function buildVectorTile(tile,layers,materials){
       }
     }
   }
+  // Ground tiles use 192 cells per vector tile, split along x + z.
+  // Cut sloping pavement at the same folds so a ridge cannot poke through it.
+  const terrainStep=size/192;
+  function drape(poly,axis,raise,pos,uv){
+    for(;axis<3;axis++){
+      let lo=Infinity,hi=-Infinity;
+      for(const p of poly){
+        const v=axis===2?p[0]+p[1]:p[axis];
+        lo=Math.min(lo,v);hi=Math.max(hi,v);
+      }
+      const edge=(Math.floor((lo+.00001)/terrainStep)+1)*terrainStep;
+      if(edge>=hi-.00001)continue;
+      const left=[],right=[];
+      let a=poly.at(-1),da=(axis===2?a[0]+a[1]:a[axis])-edge;
+      for(const b of poly){
+        const db=(axis===2?b[0]+b[1]:b[axis])-edge;
+        if(da*db<0){
+          const t=da/(da-db),point=a.map((v,i)=>v+t*(b[i]-v));
+          left.push(point);right.push(point);
+        }
+        if(db<=0)left.push(b);
+        if(db>=0)right.push(b);
+        a=b;da=db;
+      }
+      drape(left,axis+1,raise,pos,uv);
+      drape(right,axis,raise,pos,uv);
+      return;
+    }
+    for(let j=2;j<poly.length;j++)for(const [x,z,u,v] of [poly[0],poly[j-1],poly[j]]){
+      pos.push(x,height(x,z)+raise,z);uv.push(u,v);
+    }
+  }
   function ribbon(points,width,offset,raise,material,ground,dashed=false){
     // Share each cross-section between segments so curved curbs and markings have no wedge gaps.
     const pos=[],uv=[];let previous=null,distance=0;
@@ -230,7 +262,14 @@ export function buildVectorTile(tile,layers,materials){
       });
       if(previous&&(!dashed||distance%12<5)){const corners=[...previous,...section];for(const tri of [[0,1,2],[2,1,3]]){
         const verts=tri.map(k=>corners[k]);
-        if(verts.every(([x,,z])=>x>=0&&x<=size&&z>=0&&z<=size)){
+        const inside=verts.every(([x,,z])=>x>=0&&x<=size&&z>=0&&z<=size);
+        if(ground===height && verts.some(([x,y,z],j)=>{
+          const [xx,yy,zz]=verts[(j+1)%3];
+          return Math.abs(height((x+xx)*.5,(z+zz)*.5)+raise-(y+yy)*.5)>.012;
+        })){
+          const poly=tri.map(k=>[corners[k][0],corners[k][2],k%2,Math.floor(k/2)]);
+          drape(inside?poly:clip(poly,size),0,raise,pos,uv);
+        }else if(inside){
           for(const k of tri){pos.push(...corners[k]);uv.push(k%2,Math.floor(k/2));}
         }else{
           const polygon=clip(verts.map(([x,y,z])=>[x,z,y]),size);
@@ -427,12 +466,32 @@ export function buildVectorTile(tile,layers,materials){
     const seed=Math.sin(x*4.75+z*11.13)*43758.5,u=x+(seed-Math.floor(seed)-.5)*7,v=z+Math.sin(seed)*3;
     if(cell(u,v)===4&&!surface(u,v))trees.push({x:u,z:v,seed:Math.abs(Math.sin(seed))});
   }
-  for(const [material,list] of batches){
+  // In Performance mode keep a single draw for small batches. For dense
+  // scenery, keep whole features together so their bounds include road ends.
+  function* renderGroups(){
+    for(const [material,list] of batches){
+      if(!tile.performance||material===water||list.length<36||
+          list.reduce((n,g)=>n+g.attributes.position.count,0)<45000){
+        yield [material,list,false];
+        continue;
+      }
+      const cells=new Map();
+      for(const g of list){
+        const p=g.attributes.position;
+        const key=Math.floor(p.getX(0)*6/size)+Math.floor(p.getZ(0)*6/size)*16;
+        if(!cells.has(key))cells.set(key,[]);
+        cells.get(key).push(g);
+      }
+      for(const parts of cells.values())yield [material,parts,true];
+    }
+  }
+  for(const [material,list,local] of renderGroups()){
     const geometry=mergeGeometries(list);for(const g of list)g.dispose();
     if(geometry){
       geometry.computeBoundingSphere();
       const mesh=new T.Mesh(geometry,material);mesh.castShadow=material===building;
       mesh.receiveShadow=material!==water;group.add(mesh);
+      if(local)(tile.scenery??=[]).push(mesh);
       if(material===building||material===water)continue;
       const p=geometry.attributes.position,vertices=[];
       for(let i=0;i<p.count;i++){

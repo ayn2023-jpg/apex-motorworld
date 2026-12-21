@@ -11,6 +11,13 @@ const assetCredits = origin + '/assets/credits.txt';
 const smoke = process.argv.includes('--smoke-test');
 let gameWindow;
 app.setName('GT 1-1');
+// Opt in before Chromium starts its GPU process. On some Windows drivers
+// ANGLE's desktop GL backend creates a valid context but presents black frames.
+if(process.platform==='win32'&&process.argv.includes('--gt-opengl')&&!app.commandLine.hasSwitch('use-angle')){
+  app.commandLine.appendSwitch('use-angle','gl');
+  // DirectComposition can corrupt the OpenGL swap chain on Windows.
+  app.commandLine.appendSwitch('disable-direct-composition');
+}
 const previousProfile=join(app.getPath('appData'),'Apex Motorworld');
 if(smoke){
   const fixture=process.argv.includes('--seed-profile')||process.argv.includes('--check-profile');
@@ -19,6 +26,27 @@ if(smoke){
     mkdtempSync(join(app.getPath('temp'),'gt11-smoke-')));
 }
 else if(existsSync(previousProfile))app.setPath('userData',previousProfile);
+// ANGLE chooses a backend when Chromium starts, before the launcher loads.
+if(process.platform==='win32'){
+  const {readFileSync,writeFileSync}=require('node:fs');
+  const file=join(app.getPath('userData'),'graphics-backend.txt');
+  const defaults='d3d11';
+  let selected=defaults;
+  try{
+    if(readFileSync(file,'utf8').trim()==='d3d11on12')selected='d3d11on12';
+  }catch(error){if(error.code!=='ENOENT')console.warn('Graphics preference unavailable');}
+  if(!app.commandLine.hasSwitch('use-angle'))app.commandLine.appendSwitch('use-angle',selected);
+  ipcMain.handle('gt-graphics', (event,value)=>{
+    if(event.sender!==gameWindow?.webContents||event.senderFrame!==event.sender.mainFrame||
+        !event.senderFrame.url.startsWith(origin+'/'))throw Error('Unknown graphics settings caller');
+    if(value!==undefined){
+      if(value!==defaults&&value!=='d3d11on12')throw Error('Unsupported graphics mode');
+      writeFileSync(file,value,'utf8');
+      selected=value;
+    }
+    return selected;
+  });
+}
 function reportRendererFailure(reason,code){
   try{
     const folder=app.getPath('logs');
