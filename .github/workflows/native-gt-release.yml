@@ -36,6 +36,8 @@ jobs:
           node-version: 24
       - name: Test lane keeping, traffic, speed targets and turns
         run: node tools/check-driving.mjs
+      - name: Check interrupted downloads and checksum enforcement
+        run: node tools/check-download.cjs
       - name: Download and verify Electron
         shell: pwsh
         run: |

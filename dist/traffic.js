@@ -350,14 +350,24 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     const approaches=incoming.get(r.end);
     if(streaming&&!approaches.some(next=>next.priority>=2&&next.priority<4))continue;
     const [cx,cz]=graph.points[r.end];
-    const start=Math.min(3.3,r.width*.32);
+    // A sidewalk texel may cover the outer lane on a low-resolution tile.
+    // Keep supports beyond the physical curb and off the intersecting street.
+    const start=r.width*.5+.72;
     let marker=null;
-    for(const back of [4.6,6.8,3.4,9.2]){
+    for(const back of [4.6,6.8,9.2,11.8,14.6]){
+      if(back>=r.length-1)continue;
       for(let offset=start;offset<Math.min(15.3,r.width*.84+4.9);offset+=.69){
         const x=cx-r.fx*back-r.fz*offset*r.section.side,z=cz-r.fz*back+r.fx*offset*r.section.side;
         const type=course.data.getCell?.(x,z);
         if(type===5||type===0)break;
-        if(type===3||type===1){marker={x,z,route:r};break;}
+        if(type!==3&&type!==1)continue;
+        if(course.data.roadSurface?.(x,z,undefined,undefined,0))continue;
+        if(approaches.some(other=>{
+          const dx=x-cx,dz=z-cz;
+          return Math.abs(dx*other.fz-dz*other.fx)<other.width*.5+.5&&
+            dx*other.fx+dz*other.fz<=.3;
+        }))continue;
+        marker={x,z,route:r};break;
       }
       if(marker)break;
     }

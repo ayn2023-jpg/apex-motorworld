@@ -8,7 +8,7 @@ import { clamp } from './data.js';
 import { glassWeather } from './windscreen.js?v=17';
 import { cabinStyle, finishCabin } from './cabin.js?v=33';
 import {createPanoramicDash} from './panoramic-dash.js?v=34';
-import {cockpitLayout,createSeparateDash} from './cockpit-layouts.js?v=34';
+import {cockpitLayout,createSeparateDash,historicDials} from './cockpit-layouts.js?v=34';
 import {removeLegacyCowl} from './cabin-fit.js';
 import {rigC44} from './c44-wheels.js';
 import { steeringWheel, smoothSteeringWheel } from './vehicle-cockpits.js?v=34';
@@ -562,7 +562,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
       'nissan-titan':[.425,1.366,1.024]
     }[car.id];
     if(face)anchor.set(...face);
-    consoleDisplay=layout==='historic'||layout==='van'?{update(){}}:formula||layout==='glass'?createPanoramicDash(formula?detailedWheel:mount,anchor,style,car,{
+    consoleDisplay=layout==='historic'?historicDials(interior):layout==='van'?{update(){}}:formula||layout==='glass'?createPanoramicDash(formula?detailedWheel:mount,anchor,style,car,{
       formula,width:formula?.145:car.id==='mercedes-eqs'?.77:style.premium?.88:clamp(interiorSize.width*.46,.86,1.02),
     }):createSeparateDash(mount,wheelPoint,anchor,style,car);
     if(consoleDisplay.surface)consoleSurfaces.push(consoleDisplay.surface);

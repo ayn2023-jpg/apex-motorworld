@@ -7,6 +7,16 @@ GT 1:1 is an open-world driving and flight app. Under **Drive**, choose **World*
 - **Garage** includes the van, Bentley Mulliner, Lotus 77, Mercedes-Benz EQS, Mercedes-AMG GT, Ford Mustang, Nissan Titan, Tesla Model X, and Toyota Supra.
 - **Settings → Windows updates** checks the installed version against GitHub and can install and restart when a newer release is available.
 
+### What changed in 1.9
+
+[Read the driving update](docs/driving-update.md) for changes to lane keeping, overtaking, braking, terrain contact, map guidance and vehicle interiors. To update an existing installation, choose **Settings → Windows updates**. Setup keeps your driver profile.
+
+#### Reproduce the driving checks
+
+From the repository root with Node.js 24, run `node tools/check-driving.mjs` for traffic, turning, braking, suspension and frame timing. Run `node tools/check-download.cjs` for interrupted downloads and checksum rejection. Both tests run locally.
+
+With Playwright and Chromium installed, run `node tools/check-world.mjs`. It starts a temporary loopback server, loads the fleet, checks wheel motion and drives bridge approaches in the bundled Minneapolis, Miami and New York map data. Set `GT_CHROME` to the executable path to use a local Chrome installation.
+
 ### What changed in 1.7
 
 - **Updates** is available in the launcher sidebar. The game also checks periodically while the menu is open.

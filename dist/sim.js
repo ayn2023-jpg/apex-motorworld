@@ -1064,7 +1064,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(!flight&&!boat&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
       const draw=()=>film.render(camera,options.ultraFx==='on',gameTime,weather,world.night,pose.v);
       if(world.render)world.render(camera,draw);else draw();
-      if(measured>0&&measured<=.5) {drawTimes.push(measured);if(drawTimes.length>40) drawTimes.shift();}
+      if(measured>0&&!document.hidden) {drawTimes.push(measured);if(drawTimes.length>40) drawTimes.shift();}
     }
     if(now-hudTime>63) {
       if(drawTimes.length>7) {

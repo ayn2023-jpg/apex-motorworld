@@ -133,3 +133,75 @@ run.restore([yielding],7);
 for(let i=0;i<40;i++)run.update(.05,{...observer,x:0,z:20+i*1.75,v:35},i*.05);
 console.log('Yield lane',yielding.x);
 assert.ok(yielding.x< -3);
+
+// Test both crossings at the same XZ and the rise and fall of each ramp.
+import {Vector3,Mesh,BoxGeometry} from '../dist/vendor/three.module.js';
+import {roadProfile,roadSurfaces} from '../dist/world-road-surface.js';
+import {wheelContactRig} from '../dist/wheel-contact.js';
+const line=Array.from({length:41},(_,i)=>new Vector3(20+5*i,0,120));
+const elevated=roadProfile(line,()=>0,true,1,256);
+const surface=roadSurfaces([
+  {profile:elevated,width:9,level:1},
+  {profile:[{x:120,y:0,z:20},{x:120,y:0,z:220}],width:7,level:0}
+],256);
+assert.equal(surface(120,120,0,0).level,0);
+assert.equal(surface(120,120,5.6,Math.PI/2).level,1);
+let height=0;
+for(let x=20;x<=220;x++){
+  const deck=surface(x,120,height,Math.PI/2);
+  assert.ok(deck&&deck.level===1&&Math.abs(deck.y-height)<.15);
+  height=deck.y;
+}
+assert.ok(Math.abs(height)<1e-8);
+
+// A moving car on a banked grade must keep all four tyre contacts on the
+// plane even while steering. A single bump should move just its upright.
+const chassis=new Group();
+const hubs=[];
+for(const x of [-.85,.85])for(const z of [-1.45,1.45]){
+  const pivot=new Group(),spin=new Group();
+  pivot.position.set(x,.34,z);chassis.add(pivot);pivot.add(spin);
+  spin.add(new Mesh(new BoxGeometry(.21,.68,.68)));
+  hubs.push({pivot,spin,front:z>0,side:Math.sign(x)});
+}
+const gear=wheelContactRig(chassis,hubs,false,car);
+const ground=(x,z)=>.1*x+.17*z;
+chassis.rotation.set(-Math.atan(.17),0,Math.atan(.1),'YXZ');
+for(let i=0;i<240;i++){
+  chassis.position.set(0,ground(0,i/4)+.017,i/4);
+  gear.update(0,{v:15,steer:.14,rotation:.18},ground,1/60);
+  for(const w of hubs){
+    const pt=w.pivot.position.clone();pt.y-=w.clearance;chassis.localToWorld(pt);
+    assert.ok(Math.abs(pt.y-.017-ground(pt.x,pt.z))<.005&&Number.isFinite(w.spin.rotation.x));
+  }
+}
+gear.update(0,{v:15},(x,z)=>ground(x,z)+(x>0&&z>60?.08:0),1/60);
+assert.ok(hubs[3].travel>.015&&hubs.slice(0,3).every(w=>Math.abs(w.travel)<.005));
+console.log('Two-level crossing, both ramps, tyre contact and suspension bump passed');
+
+function stopBehindTraffic(manual){
+  const {traffic}=movingTraffic(()=>false,{...highway,edges:[[0,1,1,3.6,29,4,0,1]]});
+  const leader=npc(1,92,0,60);traffic.restore([leader],2);
+  const course={openWorld:true,data:{traffic:highway,getCell:()=>2,getHeight:()=>0},
+    spawn:()=>({x:0,z:25,heading:0}),spec:{width:3.6},blocked:()=>false,contact:()=>null,locate:(x,z)=>({x,z,...flat})};
+  const v=createVehicle(car,course),s=v.state,d=driverAssistance({cruiseMph:55,aeb:'on'},car);
+  v.reset();s.v=19;s.bodyWheelbase=car.wheelbase;
+  if(!manual)d.setCruise(s);
+  let scan;
+  for(let i=0;i<1440;i++){
+    traffic.update(1/120,s,i/120);
+    if(i%(manual?11:5)===0)scan=traffic.scan(s,null,d.status);
+    const input=d.update({steer:0,hand:false,throttle:manual?1:0,brake:0},s,scan,i/120,false);
+    v.update(1/120,input,0,false,true);
+    if(s.z>87.1)break;
+  }
+  console.log(manual?'Emergency stop':'Cruise stop',{gap:leader.z-s.z-4.82,speed:s.v});
+  assert.ok(leader.z-s.z-4.82>1&&Math.abs(s.v)<.1);
+}
+stopBehindTraffic(false);
+stopBehindTraffic(true);
+
+import {frameBudget} from '../dist/frame-budget.js';
+const budget=frameBudget(60,true);
+for(let i=0;i<6;i++)budget.observe(.65);
+assert.ok(budget.scale<1,'A series of long frames must trigger adaptive scaling');

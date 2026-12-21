@@ -91,8 +91,13 @@ export function driverAssistance(settings,car={}){
       if(goal<.55){brake=Math.max(brake,.46);throttle=0;speedTrim=0;}
     }
     const closing=lead?speed-lead.speed:0;
-    if(settings.aeb!=='off'&&usable&&lead&&closing>1.6&&lead.gap<Math.max(3,closing*1.08,closing**2/(13.5*winterGrip))&&speed>2.8){
-      brakeHold=now+.31;
+    if(settings.aeb!=='off'&&usable&&lead&&!hand){
+      // Include a scan interval and brake take-up. Hold a stopped queue until
+      // the car ahead pulls away, even if the accelerator is still down.
+      const distance=2.1+closing*.32+closing**2/(13*winterGrip);
+      const risk=closing>1.2&&lead.gap<Math.max(3,closing*1.12,distance);
+      const queued=!lead.signal&&lead.speed<.75&&lead.gap<4.2&&speed<3.5&&Math.abs(input.steer)<.22&&input.brake<.1;
+      if(risk||queued)brakeHold=now+.31;
     }
     if(brakeHold>now&&settings.aeb!=='off'&&usable){
       status.aeb='Braking';speedTrim=0;throttle=0;brake=Math.max(brake,.92);

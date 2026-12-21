@@ -53,7 +53,9 @@ Source: "{#BrowserVersionFile}"; DestDir: "{app}\_internal"; DestName: "VERSION"
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+#ifndef TestBuild
 Type: files; Name: "{userprograms}\Apex Motorworld GT 1-1.lnk"
+#endif
 #endif
 
 [Registry]

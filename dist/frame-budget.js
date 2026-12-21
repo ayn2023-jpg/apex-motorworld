@@ -19,11 +19,9 @@ export function frameBudget(limit, adaptive) {
     },
     observe(seconds) {
       if (!adaptive || !target || seconds <= 0) return false;
-      if (seconds > .5) {
-        this.reset();
-        return false;
-      }
-      elapsed += seconds;
+      // Keep reacting to sustained stalls instead of resetting just when
+      // the renderer most needs relief. Limit the weight of a single pause.
+      elapsed += Math.min(seconds, .5);
       frames++;
       if (elapsed < 1.35) return false;
       const delivered = frames / elapsed;

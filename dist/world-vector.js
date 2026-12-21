@@ -339,7 +339,7 @@ export function buildVectorTile(tile,layers,materials){
           let next=spacing*.5;for(let j=1;(lighting||highway)&&j<points.length;j++){
             next-=points[j].distanceTo(points[j-1]);if(next>0)continue;next+=spacing;
             const v=points[j],d=v.clone().sub(points[j-1]).normalize();
-            fixtures.push({x:v.x-d.z*(w*.5+1),z:v.z+d.x*(w*.5+1),y:bridge?profile[j].y:undefined,angle:Math.atan2(d.z,d.x),highway,lighting});
+            fixtures.push({level,x:v.x-d.z*(w*.5+1),z:v.z+d.x*(w*.5+1),y:bridge?profile[j].y:undefined,angle:Math.atan2(d.z,d.x),highway,lighting});
           }
         }
       }
@@ -395,6 +395,28 @@ export function buildVectorTile(tile,layers,materials){
   const footprint=buildings.getImageData(0,0,dimension,dimension).data;
   const index=(x,z)=>4*(Math.min(dimension-1,Math.max(0,Math.floor(z/size*dimension)))*dimension+Math.min(dimension-1,Math.max(0,Math.floor(x/size*dimension))));
   const cell=(x,z)=>mask[index(x,z)];
+  // Lay out roadside props after all roads, including crossing ways, are indexed.
+  // The pole, hydrant and each section of rail need their own clearance.
+  for(let i=fixtures.length-1;i>=0;i--){
+    const p=fixtures[i],dx=Math.cos(p.angle),dz=Math.sin(p.angle);
+    const clear=t=>{
+      const x=p.x+t*dx,z=p.z+t*dz;
+      if(x<.3||x>=size-.3||z<.3||z>=size-.3||surface(x,z,undefined,undefined,p.level))return false;
+      if(p.level>0)return true;
+      const type=cell(x,z);
+      return type!==2&&type!==7&&type!==8&&type!==10&&!footprint[index(x,z)];
+    };
+    if(!clear(0)){fixtures.splice(i,1);continue;}
+    p.hydrant=!p.highway&&p.level===0&&clear(1.3);
+    if(p.highway){
+      p.rails=[];
+      for(const offset of [-10,0,10]){
+        let permitted=true;
+        for(let j=-5;j<=5;j++)if(!clear(offset+j)){permitted=false;break;}
+        if(permitted)p.rails.push(offset);
+      }
+    }
+  }
   const coast=new Uint8Array(256*256);
   updateShoreline(coast,cell,size);
   const shore=(x,z)=>coast[Math.max(0,Math.min(255,Math.floor(z/size*256)))*256+Math.max(0,Math.min(255,Math.floor(x/size*256)))]/255;

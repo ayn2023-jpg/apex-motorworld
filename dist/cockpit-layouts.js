@@ -258,6 +258,59 @@ function addSwitchgear(frame,panel,layout,w,h,metal,housing,style){
   }
 }
 
+// The 77 has three instrument faces in the source mesh. Reuse the glass,
+// bezels and column, and apply moving dial textures to their existing faces.
+export function historicDials(interior){
+  const instruments=[];
+  interior.updateWorldMatrix(true,true);
+  const point=new THREE.Vector3();
+  for(const [key,label,max,value] of [
+    [2,'RPM x 1000',12,s=>(s.rpm||0)/1000],
+    [3,'FUEL',1,s=>s.fuel??1],
+    [4,'MPH',200,s=>Math.abs(s.v||0)/.44704]
+  ]){
+    const mesh=interior.getObjectByName('dials_Cylinder010_'+key);
+    if(!mesh?.isMesh)continue;
+    const bounds=new THREE.Box3().setFromObject(mesh,true),span=bounds.getSize(new THREE.Vector3());
+    const pos=mesh.geometry.attributes.position,uv=new Float32Array(pos.count*2);
+    for(let i=0;i<pos.count;i++){
+      point.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld);
+      uv[2*i]=(bounds.max.x-point.x)/span.x;
+      uv[2*i+1]=(point.y-bounds.min.y)/span.y;
+    }
+    mesh.geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=192;
+    const ctx=canvas.getContext('2d'),map=new THREE.CanvasTexture(canvas);
+    map.colorSpace=THREE.SRGBColorSpace;
+    mesh.material=new THREE.MeshBasicMaterial({map,toneMapped:false,side:THREE.DoubleSide});
+    instruments.push(s=>{
+      ctx.setTransform(1,0,0,1,96,96);
+      ctx.fillStyle='#111519';ctx.fillRect(-96,-96,192,192);
+      ctx.font='bold 16px Arial';ctx.textAlign='center';
+      for(let j=0;j<=40;j++){
+        const a=2.36+j*.1178,x=Math.cos(a),y=Math.sin(a);
+        ctx.strokeStyle=j>=34&&key===2?'#ed462e':'#ebe6cd';
+        ctx.lineWidth=j%5?1.5:4;
+        const r=j%5?80:73;
+        ctx.beginPath();ctx.moveTo(88*x,88*y);ctx.lineTo(r*x,r*y);ctx.stroke();
+        ctx.fillStyle='#eee6d4';
+        if(j%10===0)ctx.fillText(String(j*max/40),x*57,y*57+5);
+      }
+      ctx.fillText(label,0,34);
+      ctx.rotate(2.36+4.712*clamp(value(s)/max,0,1));
+      ctx.fillStyle='#fe663d';ctx.fillRect(-16,-2,94,4);
+      ctx.fillStyle='#e9dfcc';ctx.beginPath();ctx.arc(0,0,6,0,Math.PI*2);ctx.fill();
+      map.needsUpdate=true;
+    });
+  }
+  let last=-1;
+  return {update(time,inside,state){
+    if(!inside||time>=last&&time-last<.07)return;
+    for(const draw of instruments)draw(state);
+    last=time;
+  }};
+}
+
 export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,details=true}={}){
   const layout=cockpitLayout(car);
   const f={...(families[layout]??families.touring)};

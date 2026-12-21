@@ -321,12 +321,12 @@ export function detailBubble(scene,edition,options){
           }
           place(bushes,x+1,y+.58,z+1,1.1,.75,1);if(p.seed>.72)place(rocks,x+2,y+.19,z-1,.75,.39,.54);
         }else{
-          if(p.highway){const a=p.angle??0;for(const offset of [-10,0,10]){place(rails,x+Math.cos(a)*offset,y+.82,z+Math.sin(a)*offset,10,1,1,-a);}}
+          if(p.rails){const a=p.angle??0;for(const offset of p.rails){place(rails,x+Math.cos(a)*offset,y+.82,z+Math.sin(a)*offset,10,1,1,-a);}}
           if(p.lighting===false)continue;
           const yaw=-p.angle-Math.PI/2;
           place(poles,x,y+3.5,z,1,1,1,yaw);
           place(bulbs,x+1.36*Math.cos(yaw),y+7.04,z-1.36*Math.sin(yaw));
-          if(!p.highway)place(hydrants,x+Math.cos(p.angle)*1.3,y+.25,z+Math.sin(p.angle)*1.3,1,1,1,yaw);
+          if(p.hydrant)place(hydrants,x+Math.cos(p.angle)*1.3,y+.25,z+Math.sin(p.angle)*1.3,1,1,1,yaw);
           if(r<nearest){nearest=r;light.position.set(x,y+6.7,z);}}
       }
     }
