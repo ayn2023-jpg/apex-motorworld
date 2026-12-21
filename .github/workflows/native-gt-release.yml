@@ -31,6 +31,11 @@ jobs:
           if ($base -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw 'Invalid VERSION file.' }
           $version = "{0}.{1}.{2}" -f $Matches[1],$Matches[2],([int]$Matches[3] + [int]$env:GITHUB_RUN_NUMBER)
           "BUILD_VERSION=$version" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test lane keeping, traffic, speed targets and turns
+        run: node tools/check-driving.mjs
       - name: Download and verify Electron
         shell: pwsh
         run: |
@@ -68,7 +73,12 @@ jobs:
               throw 'The browser updater is missing or obsolete native files survived.'
           }
           if ((Get-Content "$testDir/_internal/VERSION" -Raw).Trim() -ne $env:BUILD_VERSION) { throw 'Installed version is incorrect.' }
-          $game = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
+          $env:GT_PROFILE_RUN = [guid]::NewGuid().ToString('N')
+          $seed = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test','--seed-profile' -Wait -PassThru -WindowStyle Hidden
+          if ($seed.ExitCode -ne 0) { throw 'Creating the test driver profile failed.' }
+          $upgrade = Start-Process -FilePath (Resolve-Path 'build/browser-setup/Grand.Touring.Setup.Test.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $testDir)) -Wait -PassThru -WindowStyle Hidden
+          if ($upgrade.ExitCode -ne 0) { throw 'Reinstalling over the existing test installation failed.' }
+          $game = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test','--check-profile' -Wait -PassThru -WindowStyle Hidden
           if ($game.ExitCode -ne 0) { throw "Browser launcher and fleet check returned $($game.ExitCode)." }
           $uninstaller = Get-ChildItem -LiteralPath $testDir -Filter 'unins*.exe' | Select-Object -First 1
           $removed = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru -WindowStyle Hidden
@@ -89,5 +99,5 @@ jobs:
               Write-Output "Version $env:BUILD_VERSION already exists."
               exit 0
           }
-          gh release create $tag 'build/browser-setup/Grand.Touring.Setup.exe' 'build/browser-setup/Grand.Touring.Setup.exe.sha256' --target $env:GITHUB_SHA --title "GT 1:1 v$env:BUILD_VERSION" --generate-notes --latest
+          gh release create $tag 'build/browser-setup/Grand.Touring.Setup.exe' 'build/browser-setup/Grand.Touring.Setup.exe.sha256' --target $env:GITHUB_SHA --title "GT 1:1 v$env:BUILD_VERSION" --notes-file docs/driving-update.md --latest
           if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the release.' }

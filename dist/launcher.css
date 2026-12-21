@@ -571,3 +571,36 @@
 #gt-city { pointer-events: auto; color: #fff; background: #132030e8; border: 1px solid #738497; border-radius: 5px; padding: .35rem; }
 #gt-boundary { color: #ffce92; max-width: 20rem; text-align: right; }
 @media (max-width: 720px) { .gt-editions { grid-template-columns: 1fr; } }
+
+/* Shared driver profile and in-car settings */
+.game-launcher #settings {
+  background: radial-gradient(ellipse at 84% -6%,#25516775,transparent 54%),
+              radial-gradient(ellipse at 16% 77%,#14423c66,transparent 49%),#0b1018;
+}
+.game-launcher #settings .interior-heading h1 { font-family:"Bricolage Grotesque",sans-serif;letter-spacing:-.048em; }
+.game-launcher #settings .settings-search { display:inline-grid;width:min(100%,380px);margin-right:20px; }
+.profile-state { display:inline-block;vertical-align:bottom;margin-bottom:27px;color:#c5d4df;font-size:.87rem; }
+.profile-state::before { content:"";display:inline-block;width:7px;height:7px;background:var(--desktop-accent);box-shadow:0 0 11px #82fbcb91;border-radius:50%;margin-right:8px; }
+.profile-state[data-saved=false]::before {background:#ffc57a;}
+.game-launcher .desktop-settings-categories button { border-radius:10px;font-weight:600;padding:.65rem 1rem; }
+.game-launcher .desktop-settings-categories button[aria-pressed=true] { background:linear-gradient(130deg,#9ff3d8,#71cdda);color:#102225;border-color:#cdfbeb;box-shadow:0 3px 18px #65ddcc16; }
+.game-launcher .desktop-settings .setting-panel {
+  border:1px solid #aecbdf38;border-radius:18px;padding:clamp(16px,2.2vw,30px);
+  background:linear-gradient(123deg,#2b435591,#121e2ab3 63%,#12252b8c);
+  box-shadow:0 15px 42px #0003,inset 0 1px #e7f8ff13;backdrop-filter:blur(22px);
+}
+.game-launcher .desktop-settings .setting-panel h2 { font:650 1.55rem "Bricolage Grotesque",sans-serif;letter-spacing:-.02em; }
+.game-launcher .desktop-settings [data-index] h2::before { content:attr(data-index); }
+.game-launcher .desktop-settings .setting-panel label { border-color:#bddeff1f;min-height:56px;transition:background .2s; }
+.game-launcher .desktop-settings .setting-panel label:focus-within {background:#90efe209;}
+.game-launcher .desktop-settings .setting-panel select { background:#0d1925ce;border:1px solid #bbd5ee3d;border-radius:8px;color:#ecf8ff; }
+.game-launcher .desktop-settings .setting-panel label.profile-control { display:grid;grid-template-columns:minmax(0,1fr) auto minmax(74px,29%); }
+.profile-control input { width:100%;min-width:0;accent-color:var(--desktop-accent); }
+.profile-control input[type=checkbox] { justify-self:end;width:21px;height:21px; }
+.profile-control output { color:#9ff3d8;font-variant-numeric:tabular-nums;font-weight:650; }
+.desktop-pilot p { line-height:1.5;color:#bdcfdc;max-width:66ch;font-size:.96rem; }
+@media (min-width:900px) { .game-launcher .hud-course canvas { width:216px;height:auto;border:1px solid #daedf65c;border-radius:14px; } }
+@media (prefers-reduced-motion:no-preference) {
+  .game-launcher .desktop-settings .setting-panel:not([hidden]) { animation:profile-show .2s ease-out; }
+  @keyframes profile-show { from { opacity:.4; transform:translateY(5px); } }
+}

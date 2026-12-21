@@ -26,12 +26,22 @@ const locations=[worldMap,japan];
 const usDepartures=destinations.slice(3);
 const choices={quality:['balanced','high','ultra'],camera:['0','1','2'],units:['kmh','mph'],weather:['circuit','dynamic','clear','rain','fog','snow'],daylight:['golden','day','night','cycle'],traffic:['off','light','normal','busy'],transmission:['auto','manual'],assist:['on','off'],repair:['on','off'],track:locations.map(x=>x.id),car:cars.map(x=>x.id),mode:['free'],spawn:[...cityDistricts.map((_,i)=>String(i+1)),...usDepartures.map((_,i)=>'live:'+i)]};
 function read(key) {
-  try { return JSON.parse(localStorage.getItem(key))||{}; }
-  catch { return {}; }
+  for(const source of [key,key+'-recovery']){
+    try{
+      const parsed=JSON.parse(localStorage.getItem(source));
+      if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))return parsed;
+    }catch{ /* A previous launch may have interrupted a write. */ }
+  }
+  return {};
 }
 function save(key,value) {
-  try { localStorage.setItem(key,JSON.stringify(value)); }
-  catch { /* Storage can be disabled in a private browser. */ }
+  let stored=false;
+  try{
+    const encoded=JSON.stringify(value);
+    localStorage.setItem(key,encoded);stored=true;
+    if(key===settingsKey||key==='apex-weather-tunes')localStorage.setItem(key+'-recovery',encoded);
+  }catch{ /* Keep playing with session preferences if storage is unavailable. */ }
+  if(key===settingsKey)document.dispatchEvent(new CustomEvent('gt-preferences',{detail:{stored}}));
 }
 const old=read('apex-weather-settings');
 Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursuit:'on',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruiseMph:'65',landingAirport:'KJFK'});
@@ -469,8 +479,33 @@ function drawMinimap(race,now) {
     const sw=240/scale*width/meta.width;
     const sh=184/scale*height/meta.depth;
     minimap.fillStyle='#141d27';minimap.fillRect(0,0,240,184);
-    if(activeCity.live){for(const tile of activeCity.images.values())if(tile.z===15&&tile.texture?.image){const s=tile.size*scale;minimap.save();minimap.translate(120+(tile.ox-race.x)*scale,92+(tile.oz-race.z)*scale+s);minimap.scale(1,-1);minimap.drawImage(tile.texture.image,0,0,s,s);minimap.restore();}}
+    if(activeCity.live){
+      // Survey streets and live road graphs remain available independently of aerial imagery.
+      minimap.save();
+      minimap.globalAlpha=.46;
+      for(const zoom of [12,14,15])for(const tile of activeCity.images.values()){
+        if(tile.z!==zoom||!tile.texture?.image)continue;
+        const s=tile.size*scale,x=120+(tile.ox-race.x)*scale,y=92+(tile.oz-race.z)*scale;
+        if(x>240||y>184||x+s<0||y+s<0)continue;
+        minimap.setTransform(1,0,0,-1,x,y+s);minimap.drawImage(tile.texture.image,0,0,s,s);
+      }
+      minimap.restore();
+    }
     else if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
+    if(!race.flying&&!race.boating){
+      const nearby=roadsInView(activeCity,race.x,race.z,145/scale);
+      minimap.save();minimap.beginPath();minimap.lineCap='round';
+      for(const [a,b] of nearby){
+        minimap.moveTo(120+(a.x-race.x)*scale,92+(a.z-race.z)*scale);
+        minimap.lineTo(120+(b.x-race.x)*scale,92+(b.z-race.z)*scale);
+      }
+      minimap.lineWidth=6;minimap.strokeStyle='#0b1523';minimap.stroke();
+      minimap.lineWidth=3.5;minimap.strokeStyle='#98abba';minimap.stroke();
+      if(!nearby.length&&activeCity.live){
+        minimap.font='bold 11px sans-serif';minimap.fillStyle='#c7e4ef';minimap.fillText('No local roads loaded',9,171);
+      }
+      minimap.restore();
+    }
     if(race.flying){
       minimap.save();
       minimap.lineWidth=1.4;
@@ -499,6 +534,18 @@ function drawMinimap(race,now) {
       minimap.fillStyle='#ffd2a1';
       minimap.beginPath();minimap.moveTo(x,y-5);minimap.lineTo(x+5,y);minimap.lineTo(x,y+5);minimap.lineTo(x-5,y);
       minimap.closePath();minimap.fill();
+    }
+    const pilot=race.driverAssist;
+    if(pilot?.active&&pilot.preview?.length){
+      minimap.save();minimap.lineJoin='round';minimap.lineCap='round';minimap.beginPath();
+      minimap.moveTo(120,92);
+      for(const [x,z] of pilot.preview)minimap.lineTo(120+(x-race.x)*scale,92+(z-race.z)*scale);
+      minimap.strokeStyle='#082d33';minimap.lineWidth=7;minimap.stroke();
+      minimap.strokeStyle='#49ffcb';minimap.lineWidth=3;minimap.stroke();
+      const label=(pilot.enhanced?'FSD ULTRA':'PILOT')+'   '+(pilot.reason||pilot.cruise).toUpperCase();
+      minimap.font='bold 11px "Instrument Sans",sans-serif';
+      minimap.fillStyle='#06161fea';minimap.fillRect(6,158,Math.ceil(minimap.measureText(label).width)+14,20);
+      minimap.fillStyle='#6cffda';minimap.fillText(label,13,172);minimap.restore();
     }
     minimap.fillStyle='#ced9e5';minimap.font='bold 11px sans-serif';minimap.fillText('N',9,16);
     minimap.save();
@@ -597,7 +644,7 @@ function updateHud(race) {
   const driver=race.driverAssist,assistStatus=$('assist-status');
   assistStatus.hidden=!driver;
   if(driver){
-    const warnings=[driver.left?'◀ BSM':'',driver.aeb==='Braking'?'AEB BRAKING':'',driver.route?'AUTO · '+driver.cruise.toUpperCase():driver.cruise!=='Off'?'ACC '+driver.cruise.toUpperCase():'',driver.lane==='Holding'?'LANE KEEP':'',driver.right?'BSM ▶':''].filter(Boolean);
+    const warnings=[driver.left?'◀ BSM':'',driver.aeb==='Braking'?'AEB BRAKING':'',driver.route?(driver.enhanced?'FSD ULTRA · ':'AUTO · ')+driver.cruise.toUpperCase():driver.cruise!=='Off'?'ACC '+driver.cruise.toUpperCase():'',driver.active&&driver.target?Math.round(driver.target/.44704)+' MPH':'',driver.reason,driver.lane==='Holding'?'LANE KEEP':'',driver.right?'BSM ▶':''].filter(Boolean);
     if(assistStatus.textContent!==warnings.join(' · '))assistStatus.textContent=warnings.join(' · ');
     assistStatus.dataset.warning=String(driver.left||driver.right||driver.aeb==='Braking');
   }
@@ -770,7 +817,7 @@ function openMap() {
   if(activeCity.live){
     const current=session,wasPaused=!$('paused').hidden;
     current.setPause(true);
-    openAtlas(activeCity,lastRace,{move:p=>current.respawn(p),waypoint:p=>{waypoint=p;guidance?.reset(p);lastMap=-Infinity;},
+    openAtlas(activeCity,lastRace,{route:directions?.points,move:p=>current.respawn(p),waypoint:p=>{waypoint=p;guidance?.reset(p);lastMap=-Infinity;},
       close:()=>{if(session===current&&!wasPaused)current.setPause(false);}});return;
   }
   const activeSession=session;

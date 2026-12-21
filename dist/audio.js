@@ -1,3 +1,4 @@
+import {voiceFor,harmonics} from './powertrain.js';
 import { readMusicTags } from './music-tags.js?v=21';
 import { clamp, random } from './data.js';
 
@@ -5,6 +6,7 @@ const exhaustHarmonics=[0,1,.57,.31,.43,.19,.26,.11,.16,.083,.097,.057,.036,.045
 const cycleHarmonics=[0,1,.15,.19,.24,.094,.10,.060,.040];
 
 export function makeAudio(volume,initialMix={}) {
+  let timbre;
   const AudioCtor=window.AudioContext||window.webkitAudioContext;
   let context,master,engineBus,ambientBus,fxBus,musicBus,cabinFilter,mediaSource,noise,engine,intake,road,wind,skid,water,jet,wetFilter,impactId=-1,lastDepth=0,lastGear=1,lastSignal=false;
   const mix={music:.77,engine:.82,effects:.84,duck:true,...initialMix};
@@ -146,9 +148,16 @@ export function makeAudio(volume,initialMix={}) {
     if(!context||context.state!=='running')return;
     const speed=Math.hypot(state.v,state.lateral),rpm=state.rpm/60,depth=state.waterDepth??0;
     const electric=car.profile==='electric',pull=Math.max(state.throttle,state.v<0?state.brake*.68:0);
-    const wet=state.flood??0,cycles=car.profile==='super'?4:car.profile==='touring'?3:car.profile==='muscle'?4:2;
-    const firing=electric?rpm*1.62:rpm*cycles;
+    const [order,induction,resonance,family]=voiceFor(car);
+    if(timbre!==family){
+      timbre=family;
+      for(const [source,wave] of [[engine,harmonics[family]],[intake,electric?harmonics.motor:cycleHarmonics]]){
+        source.node.setPeriodicWave(context.createPeriodicWave(new Float32Array(wave.length),Float32Array.from(wave)));
+      }
+    }
+    const wet=state.flood??0;
     const cough=wet>.44?(.77+.23*Math.sin(context.currentTime*31)*Math.sin(context.currentTime*7.5)):1;
+    const firing=electric?Math.max(25,rpm*order):rpm*order*.5;
     const engineLevel=clamp(state.rpm/car.idle,0,1)*(1-wet)**1.6;
     const running=clamp(state.rpm/car.idle,0,1)*cough;
     target(master.gain,active?volume*.82:0,.072);
@@ -160,9 +169,9 @@ export function makeAudio(volume,initialMix={}) {
     target(musicBus.gain,mix.music*.79,.12);
     target(engine.node.frequency,Math.max(16,firing*(1-.17*Number(state.shift>0))),.04);
     target(intake.node.frequency,Math.max(19,electric?firing*2.32:firing*.504),.055);
-    target(wetFilter.frequency,(electric?580+rpm*9:245+rpm*7+pull*920)*(1-wet*.79),.071);
-    target(engine.gain.gain,(.060+pull*.145)*running*(electric?.29:1)*(car.exhaust??1)*(state.shift>0?.48:1)*(1-wet)**1.54);
-    target(intake.gain.gain,(.027+pull*.081)*running*(electric?1.17:.72)*(1-wet)**1.65);
+    target(wetFilter.frequency,(electric?580+rpm*9:245+rpm*7+pull*920)*resonance*(1-wet*.79),.071);
+    target(engine.gain.gain,(.060+pull*.145)*running*(electric?.28*clamp(speed/3,0,1):1)*(car.exhaust??1)*(state.shift>0?.48:1)*(1-wet)**1.54);
+    target(intake.gain.gain,(.027+pull*.081)*running*induction*(electric?clamp(speed/4,0,1):1.37)*(1-wet)**1.65);
     target(jet.band.frequency,220+aircraft*840,.30);
     target(jet.gain.gain,aircraft*.39,.25);
     target(road.band.frequency,225+speed*8.8+(weather.rain??0)*190);

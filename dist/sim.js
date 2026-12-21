@@ -310,7 +310,7 @@ function makeLamps(scene,size) {
       head.angle=high?.31:.34;head.distance=high?142:87;
       head.target.position.y=high?.60:.025;
       head.target.position.z=high?60:27;
-      head.target.position.x=(i===0?-1:1)*(high?1.46:2.48);
+      head.target.position.x=(i===0?-1:1)*(high?1.46:2.48)+clamp(state.steer*14,-3,3);
     }
     for(const {tail,reverse} of back){
       const brake=!state.parked&&state.gear>=0?state.brake:0;
@@ -372,7 +372,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   world.setSnow(winter.amount);
   const rain=rainEffect(scene,quality.rain);
   const tyreParticles=makeTyreParticles(scene,quality);
-  const effects=makeVehicleEffects(scene,quality,visual.size.length);
+  const effects=makeVehicleEffects(scene,quality,{...visual,car});
   const lamps=makeLamps(scene,visual.size);
   const trafficRoot=new THREE.Group();scene.add(trafficRoot);
   const createTraffic=()=>makeTraffic(trafficRoot,course,quality,options.traffic,world.night,trafficModels,audio);
@@ -383,7 +383,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const vehicle=createVehicle({...car,collisionWidth:visual.size.width,collisionLength:visual.size.length},course,traffic);
   const state=vehicle.state;
   let otherVehicles;
-  const driver=driverAssistance(options);
+  const driver=driverAssistance(options,car);
   let radar=null,nextScan=0;
   state.damageEnabled=options.damageModel!=='off';
   state.driverAssist=driver.status;
@@ -854,13 +854,13 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     const bottom=state.road.y+state.road.bank*state.road.offset+.032;
     const desiredY=water>.035?state.road.y+.032+wave*Math.min(1,water/.5)-Math.min(.73,water*.82)-state.flood*Math.min(2.85,water*.81):bottom;
     // The tyres follow the road immediately. Suspension motion belongs to the sprung body.
-    shellHeight=cameraFresh?desiredY:fade(shellHeight,desiredY,water>0?4.4:wasInWater?16:23,dt);
+    shellHeight=cameraFresh||!water&&!wasInWater?desiredY:fade(shellHeight,desiredY,water>0?4.4:16,dt);
     wasInWater=water>0;
     const h=shellHeight;
     const slope=open?state.road.slopeX*fx+state.road.slopeZ*fz:state.road.slope;
     const bank=open?state.road.slopeX*fz-state.road.slopeZ*fx:state.road.bank;
-    const smoothPitch=cameraFresh?-Math.atan(slope):fade(visual.root.rotation.x,-Math.atan(slope),13,dt);
-    const smoothBank=cameraFresh?Math.atan(bank):fade(visual.root.rotation.z,Math.atan(bank),13,dt);
+    const smoothPitch=cameraFresh?-Math.atan(slope):fade(visual.root.rotation.x,-Math.atan(slope),25,dt);
+    const smoothBank=cameraFresh?Math.atan(bank):fade(visual.root.rotation.z,Math.atan(bank),25,dt);
     position.set(state.x,h,state.z);
     visual.root.position.copy(position);
     visual.root.rotation.set(smoothPitch,state.yaw,smoothBank,'YXZ');
@@ -869,7 +869,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     contact.position.y-=.012;
     contact.rotation.copy(visual.root.rotation);
     visual.body.position.y=car.rideHeight??0;
-    visual.body.rotation.set(state.pitch,0,state.roll);
+    const compliance=car.id==='c44'?.32:car.id==='lotus-77'?.52:car.profile==='super'?.64:car.profile==='commercial'?.83:1;
+    visual.body.rotation.set(state.pitch*compliance,0,state.roll*compliance);
     const lightsOn=state.flood<.94&&(lampsForced??(world.night||weather.fog>.32||weather.rain>.4));
     lamps.update(position,visual.root.rotation,state,lightsOn,highBeam);
     state.headlights=lightsOn;
@@ -984,8 +985,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
       const trip=driver.routing?readNavigation():null;
       if(!flight&&!boat&&gameTime>=nextScan){
-        radar=traffic?.scan?.(state,trip)??null;
-        nextScan=gameTime+.08;
+        radar=traffic?.scan?.(state,trip,driver.status)??null;
+        nextScan=gameTime+(driver.status.active?(driver.status.enhanced?.04:.055):.09);
       }
       const assisted=driver.update(input,state,flight||boat?null:radar,gameTime,!!flight||!!boat||countdown>0,trip);
       if(!flight&&!boat){

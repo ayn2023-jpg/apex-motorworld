@@ -3,6 +3,15 @@ export {buildConsole} from './cabin-console.js?v=32';
 
 // Trim, gauge architecture, display proportions and wheel geometry are specified per vehicle.
 const interiors={
+  'apex-van':['#303436','#4e575a','#e6ac57','utility','compact',.188,.184,4],
+  'bentley-mulliner':['#241f1b','#c88f62','#dec292','classic','wide',.173,.171,3],
+  'lotus-77':['#14140f','#58442c','#d5ab52','single','compact',.133,.133,3],
+  'mercedes-eqs':['#171c29','#c9c7bc','#7daff7','panoramic','wide',.172,.151,2],
+  'mercedes-amg-gt':['#19191c','#622927','#e66d50','sport','compact',.166,.135,3],
+  mustang:['#212227','#462829','#60bff9','classic','wide',.179,.171,3],
+  'nissan-titan':['#252629','#725441','#f09751','utility','stack',.192,.183,4],
+  'tesla-model-x':['#23272a','#dedcd5','#8bc8f2','digital','portrait',.179,.164,3],
+  'toyota-supra':['#201f20','#7c2722','#ff584f','single','wide',.158,.153,3],
   c44:['#14171a','#262a2f','#c8ef69','sport','compact',.143,.083,2],
   vesper:['#17191e','#aa501e','#ffb15c','sport','stack',.154,.122,3],
   kestrel:['#232932','#582e35','#ff9289','touring','wide',.159,.143,3],
@@ -24,7 +33,7 @@ const interiors={
 export function cabinStyle(car){
   const [base,leather,accent,face,consoleShape,radius,flat,spokes]=interiors[car.id]??interiors[car.baseId]??interiors.kestrel;
   return {base,leather,accent,face,consoleShape,radius,flat,spokes,
-    premium:['executive','limousine','summit','solstice'].includes(car.id),
+    premium:['bentley-mulliner','mercedes-eqs','executive','limousine','summit','solstice'].includes(car.id),
     starlight:car.id==='limousine',badge:car.id==='vesper'?'LAMBORGHINI':car.name??'APEX'};
 }
 

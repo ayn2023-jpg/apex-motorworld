@@ -78,6 +78,24 @@ export function facadeRelief(scene){
         transform.scale.set(b-a,h,depth);transform.updateMatrix();mesh.setMatrixAt(mesh.count,transform.matrix);
         color.setHex(tint).multiplyScalar(.74+.32*seed);mesh.setColorAt(mesh.count++,color);
       }
+      if(d<92&&e.length>4.5&&e.top-e.base>3.4&&(kind===HOUSE||kind===ROW||kind===BALCONY)){
+        const m=e.length*.5,span=Math.min(2.5,e.length*.31);
+        const clear=[-span,0,span].every(a=>{
+          const u=e.x+(m+a)*e.tx+e.nx*1.85,v=e.z+(m+a)*e.tz+e.nz*1.85;
+          return u>0&&v>0&&u<t.size&&v<t.size&&[1,3,4].includes(t.features.cell(u,v))&&!t.features.surface(u,v);
+        });
+        if(clear){
+          const y=t.height(e.x+m*e.tx,e.z+m*e.tz)+.22;
+          beam(m-span,m+span,y-.22,.48,1.68,0xab9a83);
+          beam(m-.89,m+.89,y-.125,.16,.45,0x938675,1.68);
+          beam(m-span,m+span,y+2.63,.14,1.8,0x615c58);
+          for(const side of [-1,1]){
+            const a=m+side*(span-.12);
+            beam(a-.064,a+.064,y+1.3,2.6,.13,0x514e49,1.4);
+            beam(a-.039,a+.039,y+.9,.08,1.5,0x4a4846);
+          }
+        }
+      }
       const low=Math.max(0,Math.floor((p.y-e.base-75)/floor)),high=Math.min(Math.floor((e.top-e.base)/floor),Math.ceil((p.y-e.base+100)/floor));
       const start=Math.max(0,along-95),stop=Math.min(e.length,along+95);
       const coord=e.x*e.tx+e.z*e.tz;

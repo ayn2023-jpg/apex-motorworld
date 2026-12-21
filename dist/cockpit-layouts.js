@@ -4,6 +4,8 @@ import {clamp} from './data.js';
 
 // Choose the hardware and instrument language independently of the paint or trim options.
 const layouts={
+  'apex-van':'van','bentley-mulliner':'mulliner','mercedes-eqs':'glass','mercedes-amg-gt':'amg',
+  mustang:'pony','nissan-titan':'truck','tesla-model-x':'modelX','toyota-supra':'supra','lotus-77':'historic',
   c44:'race', executive:'glass', electric:'glass',
   vesper:'fighter', apex:'track', 'flat-six':'tach',
   limousine:'coach', solstice:'grand', muscle:'muscle', retro:'heritage',
@@ -13,6 +15,13 @@ const layouts={
 export const cockpitLayout=car=>layouts[car.baseId??car.id]??(car.commercial?'fleet':'touring');
 
 const families={
+  van:{shape:[.314,.129],media:[.207,.092],dial:'twins',face:'#191e20',accent:'#fac984',chrome:0x646865},
+  mulliner:{shape:[.398,.148],media:[.324,.148],dial:'ivory',face:'#271b13',accent:'#ebce93',chrome:0xdfc696},
+  amg:{shape:[.361,.151],media:[.295,.122],dial:'twins',face:'#1d1114',accent:'#f26b4f',chrome:0xadb3b6},
+  pony:{shape:[.413,.168],media:[.244,.149],dial:'twins',face:'#111824',accent:'#68c8ff',chrome:0xb1b4b4},
+  truck:{shape:[.405,.152],media:[.252,.177],dial:'twins',face:'#201b17',accent:'#ffaf78',chrome:0x999696},
+  modelX:{shape:[.343,.121],media:[.294,.363],dial:'electric',face:'#10202a',accent:'#92cafd',chrome:0x616975},
+  supra:{shape:[.352,.137],media:[.303,.106],dial:'tach',face:'#161414',accent:'#fa5a45',chrome:0x717479},
   fighter:{shape:[.365,.138],media:[.320,.158],dial:'strip',face:'#100d17',accent:'#ff9d60',chrome:0x494a55},
   track:{shape:[.353,.115],media:[.304,.104],dial:'strip',face:'#101217',accent:'#f7d25f',chrome:0x73787b},
   tach:{shape:[.369,.143],media:[.363,.108],dial:'tach',face:'#191a1a',accent:'#c6dc9d',chrome:0xa3a39d},
@@ -86,7 +95,18 @@ function gaugeSkin(d,f,car,state,options){
   const ivory=f.dial==='ivory';
   const grad=ctx.createLinearGradient(0,0,0,H);
   grad.addColorStop(0,f.face);grad.addColorStop(1,'#090c10');fill(0,0,W,H,grad);
-  if(f.dial==='strip'){
+  if(f.dial==='electric'){
+    text(speed,112,H*.65,64,'#f3f9ff','center',170,600);
+    text(unit,112,H*.84,16,'#a6b6c0','center');
+    const active=state.driverAssist?.active;
+    text(active?'FSD ULTRA':'MODEL X',332,32,18,f.accent,'center');
+    for(const sign of [-1,1]){
+      ctx.beginPath();ctx.moveTo(332+sign*77,H-13);ctx.lineTo(332+sign*14,48);
+      ctx.strokeStyle=active?'#3cd0ff':'#617687';ctx.lineWidth=4;ctx.stroke();
+    }
+    fill(313,H*.55,38,51,'#c6d3da',10);fill(318,H*.55+9,28,16,'#203647',4);
+    text(gear,470,H*.55,24,f.accent,'center');
+  }else if(f.dial==='strip'){
     for(let i=0;i<16;i++){
       const x=21+i*29;
       fill(x,28,23,10,i/16<ratio?(i>=12?'#ff604a':f.accent):'#2d2c36',2);
@@ -194,6 +214,50 @@ function mediaSkin(d,f,state,options,page,areas){
   tabs.forEach(([id,label],i)=>button(id,label,8+i*bw,room+3,bw-5,bar-7,page===id));
 }
 
+// Individual console fittings, batched by shape. All dimensions are metres in cabin space.
+function addSwitchgear(frame,panel,layout,w,h,metal,housing,style){
+  if(layout==='modelX')return;
+  const pods=new THREE.Group();pods.position.copy(panel.position);frame.add(pods);
+  const silver=new THREE.MeshStandardMaterial({color:style.premium?0xd8bc90:0xb7bdc1,metalness:.75,roughness:.26});
+  const trim=new THREE.MeshStandardMaterial({color:style.leather,roughness:.54});
+  function piece(geo,mat,x,y,z){
+    const mesh=new THREE.Mesh(geo,mat);mesh.position.set(x,y,z);pods.add(mesh);return mesh;
+  }
+  function block(x,y,z,a,b,c,mat){return piece(new THREE.BoxGeometry(a,b,c),mat,x,y,z);}
+  function knob(x,y,r,z=-.04){
+    piece(new THREE.CylinderGeometry(r,r,.025,24).rotateX(Math.PI/2),metal,x,y,z);
+    piece(new THREE.CylinderGeometry(r*.8,r*.8,.027,24).rotateX(Math.PI/2),housing,x,y,z-.002);
+    block(x,y+r*.6,z-.017,.0018,.006,.002,silver);
+  }
+  const vintage=layout==='heritage'||layout==='van';
+  const vents=({amg:4,pony:3,mulliner:2,coach:2,grand:2,muscle:3})[layout]??0;
+  const shift=({fighter:'toggles',track:'paddles',supra:'sport',mulliner:'knurled',amg:'sport',pony:'manual',heritage:'manual',muscle:'manual',truck:'column',van:'manual'})[layout];
+  if(vintage){
+    block(0,0,.027,w+.03,h+.038,.065,trim);
+    block(0,.01,-.01,w*.64,.03,.013,housing);
+    for(let i=-6;i<=6;i++)block(i*.010,.01,-.018,.0015,i%3===0?.014:.007,.002,silver);
+    for(const side of [-1,1])knob(side*w*.405,0,.019,-.019);
+  }
+  for(let i=0;i<vents;i++){
+    const x=(i-(vents-1)*.5)*.086,y=h*.5+.058;
+    piece(new THREE.TorusGeometry(.032,.004,8,28),silver,x,y,.002);
+    piece(new THREE.CylinderGeometry(.031,.031,.015,24).rotateX(Math.PI/2),housing,x,y,.011);
+    for(const d of [-1,0,1])block(x,y+d*.011,0,.049,.0024,.008,metal);
+  }
+  if(shift==='knurled')knob(0,h*.5+.058,.023,0);
+  if(shift==='column'){block(.26,-.112,-.15,.15,.024,.026,housing).rotation.z=.42;return;}
+  if(shift==='paddles'||shift==='toggles'){
+    for(let i=-3;i<=3;i++)block(.033*i,-h*.5-.04,-.023,.012,.032,.015,i===0?trim:silver).rotation.x=-.3;
+  }else if(shift){
+    const x=shift==='sport'?.042:0,y=-h*.5-.21;
+    block(0,y-.06,-.17,.226,.063,.36,trim);
+    block(x,y-.022,-.21,.105,.015,.15,metal);
+    piece(new THREE.CylinderGeometry(.011,.027,.124,18),silver,x,y+.036,-.21).rotation.x=.12;
+    if(shift==='manual')piece(new THREE.SphereGeometry(.032,22,14),trim,x,y+.108,-.202);
+    else block(x,y+.112,-.206,.047,.056,.08,shift==='knurled'?silver:housing);
+  }
+}
+
 export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,details=true}={}){
   const layout=cockpitLayout(car);
   const f={...(families[layout]??families.touring)};
@@ -208,7 +272,17 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
   const [mw,mh]=f.media.map(n=>n*scale);
   const mediaPos=new THREE.Vector3(wheel.x*.032-.028*scale,anchor.y-(layout==='portrait'?.114:layout==='fighter'?.077:.081)*scale,anchor.z+.010);
   const gauges=makeSurface(gw,gh,gaugePos,metal,housing),media=makeSurface(mw,mh,mediaPos,metal,housing);
+  if(layout==='supra')media.panel.position.set(-.008,.883,.076);
+  if(layout==='amg')media.panel.position.set(.002,.849,.083);
+  if(layout==='modelX'){
+    media.panel.position.set(0,wheel.y-.134,wheel.z+.098);
+    media.panel.rotation.x=-.21;
+  }
   frame.add(gauges.panel,media.panel);
+  const period=layout==='heritage'||layout==='van';
+  if(period)media.panel.visible=false;
+  const factory=['supra','mulliner','amg','modelX','truck'].includes(layout);
+  if(!factory)addSwitchgear(frame,media.panel,layout,mw,mh,metal,housing,style);
   if(layout==='fleet'){
     // Extend the cluster down to the original dash pad. The sloping back forms a glare hood.
     const cowlShape=new THREE.Shape();
@@ -228,7 +302,7 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
     }
     media.panel.add(keys);
   }
-  if(details){
+  if(details&&!period&&!factory){
     const fascia=new THREE.Group();
     fascia.position.set(mediaPos.x,mediaPos.y,mediaPos.z+.036);
     fascia.rotation.y=Math.PI;frame.add(fascia);
@@ -262,10 +336,10 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
       gaugeSkin(gauges,f,car,state,options);gauges.tex.needsUpdate=true;
     }
     const page=options.consolePage??'media';
-    if(page!==lastPage||time<screenAt||time-screenAt>=.22){
+    if(!period&&(page!==lastPage||time<screenAt||time-screenAt>=.22)){
       screenAt=time;lastPage=page;area.length=0;media.ctx.setTransform(2,0,0,2,0,0);
       mediaSkin(media,f,state,options,page,area);media.tex.needsUpdate=true;
     }
   }
-  return {surface:media.surface,update};
+  return {surface:period?null:media.surface,update};
 }

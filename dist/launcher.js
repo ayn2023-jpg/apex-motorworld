@@ -221,7 +221,43 @@ function buildSettings() {
   empty.hidden=true;
   categories.before(search);
   panels.after(empty);
-  const sections = [display, driving, audio, multiplayer, content, services];
+  const pilot=panel('section','setting-panel desktop-pilot','<h2>Driver assistance</h2><p>Tap N to set cruise while driving. With a waypoint, hold N for three seconds to follow the route. Braking cancels it.</p>');
+  panels.append(pilot);
+  const status=panel('output','profile-state','Local driver profile');
+  status.setAttribute('aria-live','polite');
+  search.after(status);
+  document.addEventListener('gt-preferences',({detail})=>{
+    status.dataset.saved=String(detail.stored);
+    status.textContent=detail.stored?'Settings saved on this device':'Settings only apply to this session';
+  });
+  const mirror=(parent,id,title,hint)=>{
+    const control=byId('console-'+id);
+    const row=panel('label','profile-control','<span>'+title+'<small>'+hint+'</small></span>');
+    const copy=control.cloneNode(false);copy.id='profile-'+id;
+    const value=document.createElement('output');
+    const refresh=()=>{
+      copy.checked=control.checked;copy.value=control.value;
+      value.textContent=copy.type==='range'?copy.value+(id==='cruiseMph'?' mph':'%'):copy.checked?'On':'Off';
+    };
+    copy.oninput=()=>{
+      control.checked=copy.checked;control.value=copy.value;
+      control.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    control.addEventListener('input',refresh);
+    row.append(value,copy);parent.append(row);refresh();
+  };
+  mirror(pilot,'cruiseMph','Cruise target','Traffic, bends and red lights can reduce your speed.');
+  mirror(pilot,'laneAssist','Lane keeping','Nudge the steering to take over.');
+  mirror(pilot,'aeb','Automatic braking','Brake when the gap closes too quickly.');
+  mirror(pilot,'blindSpot','Blind spot warnings','Show nearby vehicles on either side.');
+  mirror(audio,'engineMix','Powertrain','Engine, intake and electric motor');
+  mirror(audio,'effectsMix','Road and effects','Tires, weather and impacts');
+  mirror(audio,'musicMix','Music','Local tracks and playlists');
+  for(const names of [['quality','resolution','frameLimit','adaptiveResolution','viewDistance','shadowDetail','foliageDensity','lightingStyle','ultraFx','camera'],
+    ['transmission','steeringFeel','assist','abs','repair','units','traffic','pursuit','weather','daylight']]){
+    for(const name of names){const row=byId(name).closest('label');row.parentNode.append(row);}
+  }
+  const sections = [display, driving, pilot, audio, multiplayer, content, services];
   if(window.apexUpdates){
     const updates=byId('desktop-updates');
     updates.classList.add('setting-panel');
@@ -231,6 +267,9 @@ function buildSettings() {
   let selected=sections[0];
   function showCategory(section){
     selected=section;
+    section.dataset.index=String(sections.indexOf(section)+1).padStart(2,'0');
+    const title=section.querySelector('h2');
+    if(title)title.dataset.index=section.dataset.index+'   ';
     search.lastElementChild.value='';
     empty.hidden=true;
     for(const [index,candidate] of sections.entries()){

@@ -45,6 +45,17 @@ export function openAtlas(data,player,actions){
       }
     }
     for(const [k,t] of resident)if(!visible.has(k)){t.controller.abort();t.img?.close();resident.delete(k);}
+    function trace(points,color,width){
+      if(!points?.length)return;
+      g.save();g.lineJoin='round';g.lineCap='round';g.beginPath();
+      for(const p of points){
+        const q=data.uv(p.x??p[0],p.z??p[1]);
+        g.lineTo(w/2+(q.u-center.u)*n*256,h/2+(q.v-center.v)*n*256);
+      }
+      g.lineWidth=width+3;g.strokeStyle='#102237';g.stroke();g.strokeStyle=color;g.lineWidth=width;g.stroke();g.restore();
+    }
+    trace(actions.route,'#57b6ff',4);
+    if(player?.driverAssist?.active)trace([player,...player.driverAssist.preview],'#57ffcc',3);
     function mark(p,color,r){if(!p)return;g.beginPath();g.arc(w/2+(p.u-center.u)*n*256,h/2+(p.v-center.v)*n*256,r,0,Math.PI*2);g.fillStyle=color;g.fill();g.strokeStyle='white';g.lineWidth=2;g.stroke();}
     mark(data.uv(player?.x??0,player?.z??0),'#008fbd',5);mark(pin,'#d96736',7);
   }

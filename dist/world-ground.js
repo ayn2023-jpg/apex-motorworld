@@ -19,10 +19,26 @@ export function groundDetail(material,wet,semantic){
   };
 }
 
+export function updateShoreline(coast,cell,size){
+  for(let j=0;j<256;j++)for(let i=0;i<256;i++)coast[j*256+i]=cell((i+.5)*size/256,(j+.5)*size/256)===10?255:0;
+  // Encode shore distance in texels without treating every tile border as a beach.
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+    const i=y*256+x;
+    if(x)coast[i]=Math.min(coast[i],coast[i-1]+1);
+    if(y)coast[i]=Math.min(coast[i],coast[i-256]+1);
+  }
+  for(let y=255;y>=0;y--)for(let x=255;x>=0;x--){
+    const i=y*256+x;
+    if(x<255)coast[i]=Math.min(coast[i],coast[i+1]+1);
+    if(y<255)coast[i]=Math.min(coast[i],coast[i+256]+1);
+  }
+  for(let i=0;i<coast.length;i++)coast[i]=Math.min(255,Math.round(coast[i]*size/256*255/45));
+}
+
 export function semanticGround(features,size){
   const side=128,pixels=new Uint8Array(side*side*4);
   const colors={1:[137,137,114],2:[78,81,83],3:[165,164,146],4:[109,135,78],5:[139,134,118],
-    6:[160,149,117],8:[94,95,93],10:[177,154,115]};
+    6:[205,183,137],8:[94,95,93],10:[177,154,115]};
   for(let row=0;row<side;row++)for(let col=0;col<side;col++){
     const kind=features.cell((col+.5)*size/side,(row+.5)*size/side);
     const color=colors[kind]??colors[1];
@@ -74,7 +90,7 @@ export async function enrichLandscape(c,materials,onChange){
     return wetCells[j*96+i]?10:k;};
   if(water.length){
     const shore=c.coast.image.data;
-    for(let j=0;j<256;j++)for(let i=0;i<256;i++)shore[j*256+i]=c.features.cell((i+.5)*c.size/256,(j+.5)*c.size/256)===10?255:0;
+    updateShoreline(shore,c.features.cell,c.size);
     c.coast.needsUpdate=true;
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(water,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();c.group.add(new T.Mesh(g,c.waterMaterial));
   }onChange();

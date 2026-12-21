@@ -1,7 +1,11 @@
+import {exhaustSockets} from './powertrain.js';
 import * as THREE from './vendor/three.module.js';
 import { clamp, random } from './data.js';
 
-export function makeVehicleEffects(scene,quality,length) {
+export function makeVehicleEffects(scene,quality,visual) {
+  const length=visual.size.length;
+  const sockets=exhaustSockets(visual),mount=visual.body??visual.root,tip=new THREE.Vector3();
+  let firing=0;
   const capacity=Math.round(320*quality.scenery);
   const particles=[];
   const pos=new Float32Array(capacity*3),alpha=new Float32Array(capacity),radius=new Float32Array(capacity),kind=new Float32Array(capacity);
@@ -86,12 +90,13 @@ export function makeVehicleEffects(scene,quality,length) {
         remainder--;
       }
       const electric=environment.electric;
-      exhaust+=electric||state.flood>.51||state.rpm<400?0:dt*(4+torque*17)*(wet>.24?1.21:.75);
+      exhaust+=!sockets.length||electric||state.flood>.51||state.rpm<400?0:dt*(4+torque*17)*(wet>.24?1.21:.75);
       while(exhaust>=1) {
-        const v=1.1+torque*3.1+rng()*1.2,side=rng()>.5?.37:-.37;
-        const rear=length*.49;
-        add({x:position.x-fx*rear+fz*side,y:position.y+.32+rng()*.06,z:position.z-fz*rear-fx*side,
-          vx:-fx*v+fz*(rng()-.5)*.40,vy:.06+rng()*.12,vz:-fz*v,life:.44+rng()*.56,size:.085+rng()*.086,type:0});
+        const v=1.1+torque*3.1+rng()*1.2;
+        mount.updateWorldMatrix(true,false);
+        tip.copy(sockets[firing++%sockets.length]).applyMatrix4(mount.matrixWorld);
+        add({x:tip.x,y:tip.y,z:tip.z,
+          vx:fx*(state.v*.74-v)+fz*(rng()-.5)*.22,vy:.08+rng()*.12,vz:fz*(state.v*.74-v),life:.35+rng()*.36,size:.041+rng()*.033,type:0});
         exhaust--;
       }
       if(state.waterDepth>0&&state.flood<.87) splash+=dt*Math.min(88,Math.abs(state.v)*18*clamp(state.waterDepth*2,0,1));
@@ -108,8 +113,9 @@ export function makeVehicleEffects(scene,quality,length) {
       p.age+=dt;
       if(p.age>p.life) continue;
       if(p.type>=2&&p.type<5)p.vy-=dt*10.3;
+      if(p.type===0){const drag=Math.exp(-dt*4.8);p.vx*=drag;p.vz*=drag;p.vy+=dt*.43;}
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
-      pos[n*3]=p.x;pos[n*3+1]=p.y;pos[n*3+2]=p.z;
+      pos[n*3]=p.x-position.x;pos[n*3+1]=p.y-position.y;pos[n*3+2]=p.z-position.z;
       const t=p.age/p.life;
       alpha[n]=(p.type===5?.42:p.type>=2?(p.type===3?.48:.96):p.type===1?.36:.16)*(1-t);
       radius[n]=p.size+(p.type===2?0:p.type===5?p.size*2.4:p.type===1?p.size*3.8:.50)*t;
@@ -117,7 +123,7 @@ export function makeVehicleEffects(scene,quality,length) {
       particles[n++]=p;
     }
     particles.length=n;
-    mesh.visible=n>0;
+    mesh.position.copy(position);mesh.visible=n>0;
     geom.setDrawRange(0,n);
     for(const attr of Object.values(geom.attributes))attr.needsUpdate=true;
   }

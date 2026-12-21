@@ -1,3 +1,4 @@
+import {crossSection} from './road-rules.js';
 import {clamp,wrapAngle} from './data.js';
 
 const roadIndex=new WeakMap(),size=160;
@@ -9,12 +10,12 @@ const heading=(a,b)=>Math.atan2(b.x-a.x,b.z-a.z);
 function engine(graph){
   if(roadIndex.has(graph))return roadIndex.get(graph);
   const points=graph.points.map(([x,z],id)=>({x,z,id})),adjacent=Array.from(points,()=>[]),buckets=new Map();
-  for(const [a,b,mode] of graph.edges){
+  for(const [a,b,mode,width,limit,priority,level,lanes] of graph.edges){
     const p=points[a],q=points[b],length=distance(p,q);
     if(length<.4)continue;
     if(mode!==2)adjacent[a].push([b,length]);
     if(mode!==1)adjacent[b].push([a,length]);
-    const edge={a,b,mode,length};
+    const edge={a,b,mode,length,width,limit,priority,level,lanes};
     for(let x=Math.floor(Math.min(p.x,q.x)/size);x<=Math.floor(Math.max(p.x,q.x)/size);x++)
       for(let z=Math.floor(Math.min(p.z,q.z)/size);z<=Math.floor(Math.max(p.z,q.z)/size);z++){
         const id=x*131072+z;
@@ -62,10 +63,15 @@ export function orientRoadSpawn(data,point){
   const graph=data.traffic;
   if(!graph?.edges?.length)return point;
   const net=engine(graph),nearest=snap(net,point)[0];
-  if(!nearest||nearest.gap>3.3||!nearest.edge.mode)return point;
-  const {a,b,mode}=nearest.edge;
-  const yaw=heading(net.points[mode===1?a:b],net.points[mode===1?b:a]);
-  return Math.abs(wrapAngle(yaw-point.heading))>2.4?{...point,heading:yaw}:point;
+  if(!nearest||nearest.gap>4.6||point.marina)return point;
+  const {a,b,mode,width,limit,priority,lanes}=nearest.edge;
+  const forward=heading(net.points[a],net.points[b]);
+  const reverse=mode===2||!mode&&Math.abs(wrapAngle(forward-point.heading))>Math.PI*.5;
+  const yaw=reverse?wrapAngle(forward+Math.PI):forward;
+  const section=crossSection(width??6.8,!mode,priority===undefined?limit>=17.95:priority>=4,lanes,data.leftHandTraffic);
+  const x=nearest.pin.x-Math.cos(yaw)*section.offset,z=nearest.pin.z+Math.sin(yaw)*section.offset;
+  const canPlace=data.roadSurface?.(x,z,undefined,yaw)||[2,7].includes(data.getCell?.(x,z));
+  return canPlace?{...point,x,z,heading:yaw}:{...point,heading:yaw};
 }
 
 function heap(){

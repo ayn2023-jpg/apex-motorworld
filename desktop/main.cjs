@@ -12,7 +12,12 @@ const smoke = process.argv.includes('--smoke-test');
 let gameWindow;
 app.setName('GT 1-1');
 const previousProfile=join(app.getPath('appData'),'Apex Motorworld');
-if(smoke)app.setPath('userData',mkdtempSync(join(app.getPath('temp'),'gt11-smoke-')));
+if(smoke){
+  const fixture=process.argv.includes('--seed-profile')||process.argv.includes('--check-profile');
+  if(fixture&&!/^[a-f0-9]{32}$/i.test(process.env.GT_PROFILE_RUN||''))throw new Error('Invalid test profile ID.');
+  app.setPath('userData',fixture?join(app.getPath('temp'),'gt11-smoke-'+process.env.GT_PROFILE_RUN):
+    mkdtempSync(join(app.getPath('temp'),'gt11-smoke-')));
+}
 else if(existsSync(previousProfile))app.setPath('userData',previousProfile);
 function reportRendererFailure(reason,code){
   try{
@@ -101,6 +106,25 @@ async function openGame() {
   });
   await window.loadURL(origin + '/');
   if (smoke) {
+    if(process.argv.includes('--seed-profile')){
+      await window.webContents.executeJavaScript(`
+        for(const [id,value] of [['units','mph'],['volume','39'],['profile-cruiseMph','87']]){
+          const field=document.getElementById(id);
+          field.value=value;
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+      `);
+      await window.webContents.session.flushStorageData();
+      app.quit();return;
+    }
+    if(process.argv.includes('--check-profile')){
+      const restored=await window.webContents.executeJavaScript(`
+        document.getElementById('units').value==='mph' &&
+        document.getElementById('volume').value==='39' &&
+        document.getElementById('profile-cruiseMph').value==='87'
+      `);
+      if(!restored)throw new Error('Driver profile lost during installation.');
+    }
     const result = await window.webContents.executeJavaScript(`
       Promise.all([
         fetch('/assets/manhattan/world.json.gz').then(r => r.arrayBuffer()),
@@ -133,6 +157,9 @@ async function openGame() {
         }
         for (const car of ids) {
           const visual = await visuals.loadVehicleVisual(car, { cockpit: true });
+          if(visual.size.width>2.75||visual.size.height>2.6)throw new Error('Oversized vehicle envelope on '+car.id);
+          if(car.id!=='mustang'&&!visual.root.getObjectByName('Original steering assembly')?.children.length)
+            throw new Error('Missing original steering geometry on '+car.id);
           const wheel = visual.root.getObjectByName('Wheel_FL');
           const spinner = wheel?.parent;
           if (!spinner || ['FL', 'FR', 'RL', 'RR'].some(side => !visual.root.getObjectByName('Wheel_' + side))) {
@@ -152,6 +179,9 @@ async function openGame() {
             throw new Error('Wheel animation or geometry failed on ' + car.id);
           }
           if(car.id==='tesla-model-x'){
+            const wheelGroup=visual.root.getObjectByName('Original steering assembly');
+            if(!wheelGroup||Math.abs(wheelGroup.quaternion.w)>.999999||visual.driver.x*wheelGroup.position.x<=0)
+              throw new Error('Model X steering or driver position failed.');
             const trim=await import('/vehicle-trim.js');
             const door=visual.root.getObjectByName('Door_RL');
             const height=()=>{

@@ -2,14 +2,16 @@ import {clamp,wrapAngle} from './data.js';
 
 const mph=.44704;
 const roadSurface=surface=>surface==='road'||surface==='concrete'||surface==='bridge';
-const routeLimit=lane=>(lane.highway?70:lane.connector?60:40)*mph;
+const routeLimit=lane=>lane.limit??(lane.highway?65:lane.connector?35:25)*mph;
 
-export function driverAssistance(settings){
+export function driverAssistance(settings,car={}){
+  const enhanced=car.id==='tesla-model-x';
+  let command=0;
   let cruiseSpeed=0,routeActive=false,laneSuspend=0,brakeHold=0,speedTrim=0,lastTime=0,lostLane=0;
-  const status={cruise:'Off',lane:'Off',aeb:'Ready',left:false,right:false,target:0,gap:null,route:false,event:''};
+  const status={enhanced,active:false,preview:[],reason:'',cruise:'Off',lane:'Off',aeb:'Ready',left:false,right:false,target:0,gap:null,route:false,event:''};
   function clear(){
     cruiseSpeed=0;routeActive=false;laneSuspend=brakeHold=speedTrim=lostLane=0;
-    status.target=0;status.gap=null;status.route=false;
+    command=0;status.active=false;status.preview=[];status.reason='';status.target=0;status.gap=null;status.route=false;
   }
   function setCruise(state){
     if(cruiseSpeed||routeActive){clear();return 'Cruise canceled';}
@@ -67,17 +69,21 @@ export function driverAssistance(settings){
     }
     status.route=routeActive;
     status.target=target;
+    status.active=!!(cruiseSpeed||routeActive);
+    status.preview=status.active?lane?.preview??[]:[];
+    status.reason=lane?.passing?'Passing':'';
+    status.limit=lane?.limit;
     if(!target&&!routeActive||throttle>.16)speedTrim=0;
     if((cruiseSpeed||routeActive)&&throttle<.16){
       const curve=(lane?.curveSpeed??Infinity)*Math.sqrt(winterGrip);
-      const limit=!routeActive&&lane&&!lane.highway?Math.max(8,lane.limit*1.22):Infinity;
       const fallback=scan&&!lane&&!routeActive?Math.min(target,Math.max(0,speed-.8)):Infinity;
       const following=lead?Math.max(0,Math.min(lead.speed+Math.sqrt(Math.max(0,lead.gap-(lead.signal?1.6:3.8))*5.0*winterGrip),
         lead.speed+(lead.gap-(lead.signal?1.7:4.3)-speed*(lead.signal?.45:1.02)/winterGrip)*.63)):Infinity;
       const destination=routeActive&&trip?Math.sqrt(Math.max(0,trip.meters-3.2)*5.0*winterGrip):Infinity;
-      const goal=Math.min(target,following,curve,limit,destination,fallback);
+      const goal=Math.min(target,following,curve,destination,fallback);
+      if(goal<target-.5)status.reason=goal===following?(lead?.signal?'Signal':'Traffic'):goal===curve?'Bend':goal===destination?'Arriving':'Lane lost';
       const error=goal-speed;
-      const demand=error*.18+.13+speedTrim;
+      const demand=error*.20+.13+speedTrim;
       if((demand<.96||error<0)&&(demand>0||error>0))speedTrim=clamp(speedTrim+error*.087*dt,-.24,.70);
       const excess=clamp((speed-target-.10)*.24,0,.44);
       brake=Math.max(brake,clamp(-demand*.82,0,.74),excess);
@@ -94,17 +100,23 @@ export function driverAssistance(settings){
 
     if(Math.abs(steer)>.12||state.signal||hand)laneSuspend=now+1.18;
     if((cruiseSpeed||routeActive||settings.laneAssist==='on')&&usable&&(onRoad||routeActive)&&lane&&
-      now>=laneSuspend&&speed>(routeActive?.55:3.7)&&speed<55&&!state.signal&&state.slip<.30){
+      now>=laneSuspend&&(status.active||speed>3.7)&&speed<66&&!state.signal&&state.slip<.30){
       const delta=wrapAngle((lane.aim??lane.yaw)-state.yaw);
       if(Math.abs(delta)<(routeActive?2.15:1.03)){
-        const centering=lane.aim===undefined?lane.offset*.16:0;
-        const damping=(state.rotation??0)*(speed>28?4.2:routeActive&&speed<11?1.7:2.1);
-        const slip=(state.lateral??0)/Math.max(10,speed)*.58;
-        const cap=routeActive&&speed<12?.96:.74;
-        steer=clamp(delta*(speed>28?3.6:2.6)-centering-damping-slip,-cap,cap);
+        const wheelbase=state.bodyWheelbase??2.75;
+        const look=clamp(5+speed*.63,6.7,48);
+        const lock=Math.min(.61,Math.atan(wheelbase*11.8/(speed*speed+9))+.006);
+        const pursuit=Math.atan2(2*wheelbase*Math.sin(delta),look)/lock;
+        const correction=lane.aim===undefined?lane.offset*.16:0;
+        const slip=(state.lateral??0)/Math.max(10,speed);
+        const desired=clamp(pursuit*1.19-correction-slip*.46-(state.rotation??0)*.14,-.98,.98);
+        // Keep the current steering angle while queued instead of recentering each frame.
+        if(speed>.32||Math.abs(command)<.015)command+=clamp((desired-command)*(1-Math.exp(-dt*10)),-dt*2.8,dt*2.8);
+        steer=command;
         status.lane='Holding';
       }
     }
+    if(status.lane!=='Holding')command=steer;
     return {steer,throttle,brake,hand,assistedBrake:brake>input.brake};
   }
   return {status,update,setCruise,setRoute,clear,get routing(){return routeActive;},

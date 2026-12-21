@@ -90,7 +90,7 @@ export async function importedCommercial(car,cockpit){
   }
   const wheels=wheelParts(body,lookup,truck?dafWheels:zedoneWheels);
   if(wheels.filter(wheel=>wheel.front).length!==2)throw new Error('Imported front wheel geometry is incomplete');
-  const wheelRig=wheelContactRig(root,wheels);
+  const wheelRig=wheelContactRig(root,wheels,false,car);
   const damage=makeBodyDamage(body,size);
   const paint=[],cloth=[],brakes=[],headlights=[],glass=[],seen=new Set();
   model.traverse(node=>{
@@ -166,7 +166,6 @@ export async function importedCommercial(car,cockpit){
 
     }
     wheelRig.update(camera,state,options.groundHeight,dt);
-    for(const wheel of wheels)wheel.spin.rotation.x+=state.v/wheel.radius*dt;
     if(steering){
       steeringAngle=smoothSteeringWheel(steeringAngle,state.steer*7.8,dt);
       steering.quaternion.copy(steeringTurn.setFromAxisAngle(steeringAxis,steeringAngle)).multiply(steeringRest);

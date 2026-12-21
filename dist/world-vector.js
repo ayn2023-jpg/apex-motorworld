@@ -1,3 +1,6 @@
+import {updateShoreline} from './world-ground.js';
+import {speedLimit,crossSection} from './road-rules.js';
+import {geographic} from './world-sources.js';
 import {architecture,wallEdges,HOUSE,STONE} from './us-architecture.js';
 import * as T from './vendor/three.module.js';
 import Pbf from './vendor/pbf.js';
@@ -31,6 +34,7 @@ export async function vectors(t,signal){
 }
 export function buildVectorTile(tile,layers,materials){
   const {size,group,height}=tile,dimension=1024;
+  const location=geographic((tile.x+.5)/16384,(tile.y+.5)/16384);
   const ctx=new OffscreenCanvas(dimension,dimension).getContext('2d',{willReadFrequently:true});
   ctx.fillStyle='rgb(1,0,0)';ctx.fillRect(0,0,dimension,dimension);
   ctx.scale(dimension/size,dimension/size);
@@ -72,11 +76,27 @@ export function buildVectorTile(tile,layers,materials){
       for(const polygon of classifyRings(f.loadGeometry())){
         // Clip MVT buffer coordinates to this tile before drawing its neighbour.
         const clipped=polygon.map(r=>clip(r.map(p=>[p.x*size/f.extent,p.y*size/f.extent]),size));
-        if(clipped[0]?.length>=3)visit(clipped.filter(r=>r.length>=3),f.properties,f.id);
+        // Clipping can duplicate corners and produce zero-area slivers.
+        const clean=clipped.map(path=>{
+          const ring=[];
+          for(const p of path){
+            if(!p.every(Number.isFinite))return [];
+            const last=ring.at(-1);
+            if(!last||Math.hypot(p[0]-last[0],p[1]-last[1])>.015)ring.push(p);
+          }
+          if(ring.length<3)return [];
+          if(Math.hypot(ring[0][0]-ring.at(-1)[0],ring[0][1]-ring.at(-1)[1])>.015)ring.push(ring[0]);
+          else ring[ring.length-1]=ring[0];
+          let area=0;
+          for(let j=1;j<ring.length;j++)area+=ring[j-1][0]*ring[j][1]-ring[j][0]*ring[j-1][1];
+          return Math.abs(area)>.45?ring:[];
+        });
+        if(clean[0]?.length>=4)visit(clean.filter(r=>r.length>=4),f.properties,f.id);
       }
     }
   }
   polygons(layers.landcover??layers.land??layers.landuse,(rings,p)=>{
+    if(/beach|sand/.test([p.class,p.kind,p.subclass].join(' '))){paint(rings,6);return;}
     if(!/wood|forest|grass|park|scrub|meadow/.test(p.class??p.kind))return;
     paint(rings,4);
   });
@@ -92,15 +112,30 @@ export function buildVectorTile(tile,layers,materials){
     for(let j=0;j<pos.count;j++)pos.setY(j,level);
     batch(water,geom);
   });
-  polygons(layers.building??layers.buildings,(rings,p,id)=>{
+  function buildingMesh(rings,p,id){
     const outer=rings[0],cx=outer.reduce((v,a)=>v+a[0],0)/outer.length,cz=outer.reduce((v,a)=>v+a[1],0)/outer.length;
     const levels=Number(p['building:levels']??p.levels);
-    const measured=Number.parseFloat(p.render_height??p.height);
+    const rawHeight=p.render_height??p.height;
+    const measured=Number.parseFloat(rawHeight)*(/ft|feet|'/i.test(String(rawHeight))?.3048:1);
     const top=Math.min(700,measured>1?measured:levels>0?levels*3.15:9);
     const bottom=Math.max(0,Number(p.render_min_height??p.min_height)||0);
     if(bottom>=top)return;
+    // Ignore at-grade footprint conflicts before either extrusion or collision rasterization.
+    if(bottom<3.5){
+      for(let i=1;i<outer.length;i++){
+        const a=outer[i-1],b=outer[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/3));
+        for(let k=0;k<n;k++){
+          const hit=surface(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n,undefined,undefined,0);
+          if(hit?.publicWay&&hit.inside>.55)return;
+        }
+      }
+    }
     if(bottom<2.8){paint(rings,5,top);paint(rings,255,top,buildings);}
-    const base=Math.min(...outer.map(a=>height(...a)))-(tile.source?1.5:.15),roof=height(cx,cz)+top;
+    let low=Infinity,high=-Infinity;
+    for(const [x,z] of outer){const h=height(x,z);low=Math.min(low,h);high=Math.max(high,h);}
+    if(!Number.isFinite(low+high))return;
+    const base=bottom>0?height(cx,cz):low-(tile.source?1.5:.4);
+    const roof=Math.max(height(cx,cz)+top,high+Math.min(top,3.5)+bottom);
     const profile=architecture(p,id,outer,tile,top),seed=profile.seed;
     const unique=outer.filter((a,i)=>!i||a[0]!==outer[i-1][0]||a[1]!==outer[i-1][1]);
     if(unique.length>1&&unique[0][0]===unique.at(-1)[0]&&unique[0][1]===unique.at(-1)[1])unique.pop();
@@ -178,7 +213,7 @@ export function buildVectorTile(tile,layers,materials){
         }
       }
     }
-  });
+  }
   function ribbon(points,width,offset,raise,material,ground,dashed=false){
     // Share each cross-section between segments so curved curbs and markings have no wedge gaps.
     const pos=[],uv=[];let previous=null,distance=0;
@@ -253,19 +288,27 @@ export function buildVectorTile(tile,layers,materials){
           ribbon(profile,w+.32,0,lift-.16,materials.trim,ground);
           ribbon(profile,w+.28,0,lift-.60,materials.trim,ground);
         }
-        if(air||mode===0||lanes>=2)ribbon(profile,air?.42:.12,0,lift+.032,air||mode!==0?materials.white:materials.yellow,ground,!air);
+        if(air)ribbon(profile,.42,0,lift+.032,materials.white,ground);
+        else{
+          const section=crossSection(w,!mode,highway,lanes);
+          const yellow=location.lon< -52&&location.lon> -172&&location.lat>13&&location.lat<74;
+          if(!mode&&w>=5.8){
+            const double=yellow&&(/primary|secondary|trunk|motorway/.test(kind)||section.count>1);
+            for(const offset of double?[-.115,.115]:[0])ribbon(profile,.114,offset,lift+.032,yellow?materials.yellow:materials.white,ground,!double);
+          }
+          for(let j=1;j<section.count;j++)for(const center of mode?[0]:[-w/4,w/4])
+            ribbon(profile,.117,center+(j-section.count/2)*section.pitch,lift+.032,materials.white,ground,true);
+        }
         if(!air){
           const priority=ramp?0:highway?4:/primary|secondary/.test(kind)?3:/tertiary/.test(kind)?2:1;
-          const speedTag=String(p.maxspeed??'');
-          const signed=Number.parseFloat(speedTag)*(speedTag.includes('mph')?.44704:1/3.6);
-          const speed=signed>=3&&signed<=42?signed:[14,10,13,15,28][priority];
+          const speed=speedLimit(p,priority,location);
           const restricted=p.access==='no'||p.access==='private'||/^(driveway|parking_aisle)$/.test(p.service);
           const taggedSurface=String(p.surface??'').toLowerCase();
           const surface=/gravel|dirt|ground|unpaved|compacted/.test(taggedSurface)?'gravel':
             /cobblestone|sett|paving_stones/.test(taggedSurface)?'cobbles':'road';
-          roads.push({points,profile,drivePoints:restricted?null:way,width:w,mode,speed,priority,level,surface});
+          roads.push({points,profile,drivePoints:restricted?null:way,width:w,mode,speed,priority,level,surface,lanes,publicWay:!restricted&&kind!=='service'});
           for(const side of [-1,1]){
-            ribbon(profile,.12,side*(w*.5-.18),lift+.028,materials.white,ground);
+            if(w>5||highway||bridge)ribbon(profile,.12,side*(w*.5-.18),lift+.028,mode&&highway&&side===(mode===1?-1:1)&&location.lon< -52&&location.lat>13?materials.yellow:materials.white,ground);
             if(bridge){
               ribbon(profile,.52,side*w*.5,lift+.76,materials.trim,ground);
               for(let j=1;j<profile.length;j++){
@@ -302,6 +345,8 @@ export function buildVectorTile(tile,layers,materials){
       }
     }
   }
+  const surface=roadSurfaces(roads,size);
+  polygons(layers.building??layers.buildings,buildingMesh);
   if(tile.source){
     const places=layers.places??layers.poi;
     for(let i=0;i<(places?.length??0);i++){
@@ -348,30 +393,17 @@ export function buildVectorTile(tile,layers,materials){
   });
   const mask=ctx.getImageData(0,0,dimension,dimension).data;
   const footprint=buildings.getImageData(0,0,dimension,dimension).data;
-  const surface=roadSurfaces(roads,size);
   const index=(x,z)=>4*(Math.min(dimension-1,Math.max(0,Math.floor(z/size*dimension)))*dimension+Math.min(dimension-1,Math.max(0,Math.floor(x/size*dimension))));
   const cell=(x,z)=>mask[index(x,z)];
   const coast=new Uint8Array(256*256);
-  for(let j=0;j<256;j++)for(let i=0;i<256;i++)coast[j*256+i]=cell((i+.5)*size/256,(j+.5)*size/256)===10?255:0;
-  // Encode shore distance in texels without treating every tile border as a beach.
-  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
-    const i=y*256+x;
-    if(x)coast[i]=Math.min(coast[i],coast[i-1]+1);
-    if(y)coast[i]=Math.min(coast[i],coast[i-256]+1);
-  }
-  for(let y=255;y>=0;y--)for(let x=255;x>=0;x--){
-    const i=y*256+x;
-    if(x<255)coast[i]=Math.min(coast[i],coast[i+1]+1);
-    if(y<255)coast[i]=Math.min(coast[i],coast[i+256]+1);
-  }
-  for(let i=0;i<coast.length;i++)coast[i]=Math.min(255,Math.round(coast[i]*size/256*255/45));
+  updateShoreline(coast,cell,size);
   const shore=(x,z)=>coast[Math.max(0,Math.min(255,Math.floor(z/size*256)))*256+Math.max(0,Math.min(255,Math.floor(x/size*256)))]/255;
   const borders=[];
   const tex=new T.DataTexture(coast,256,256,T.RedFormat);tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearFilter;tex.needsUpdate=true;
   water.uniforms.coast={value:tex};tile.coast=tex;
   for(let z=4;z<size;z+=8)for(let x=4;x<size;x+=8)if(cell(x,z)===4){
     const seed=Math.sin(x*4.75+z*11.13)*43758.5,u=x+(seed-Math.floor(seed)-.5)*7,v=z+Math.sin(seed)*3;
-    if(cell(u,v)===4)trees.push({x:u,z:v,seed:Math.abs(Math.sin(seed))});
+    if(cell(u,v)===4&&!surface(u,v))trees.push({x:u,z:v,seed:Math.abs(Math.sin(seed))});
   }
   for(const [material,list] of batches){
     const geometry=mergeGeometries(list);for(const g of list)g.dispose();

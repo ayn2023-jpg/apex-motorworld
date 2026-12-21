@@ -43,7 +43,14 @@ export function liveData(start=destinations[0],initialSurvey=null,surveyStart=nu
     const c=lookup(x,z);return c?.features?.cell(x-c.ox,z-c.oz)??1;}
   function surface(x,z,previous,heading,level){
     const c=lookup(x,z);
-    return c?.features?.surface(x-c.ox,z-c.oz,previous,heading,level)??null;
+    const hit=c?.features?.surface(x-c.ox,z-c.oz,previous,heading,level);
+    if(!hit||hit.level>0)return hit??null;
+    // The mesh drapes across the hill as well as along it. Match both derivatives.
+    const u=x-c.ox,v=z-c.oz;
+    hit.y=c.height(u,v);
+    hit.slopeX=(c.height(u+1,v)-c.height(u-1,v))*.5;
+    hit.slopeZ=(c.height(u,v+1)-c.height(u,v-1))*.5;
+    return hit;
   }
   function waterLevelAt(x,z){
     const c=lookup(x,z);
@@ -327,7 +334,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
         const a=r.points[i-1],b=r.points[i],dx=b.x-a.x,dz=b.z-a.z;
         const f=clamp(((p.x-c.ox-a.x)*dx+(p.z-c.oz-a.z)*dz)/(dx*dx+dz*dz||1),0,1);
         const x=c.ox+a.x+dx*f,z=c.oz+a.z+dz*f,gap=Math.hypot(x-p.x,z-p.z);
-        if(gap<best){best=gap;c.spawn={x,z,heading:Math.atan2(dx,dz)};}
+        if(gap<best){best=gap;c.spawn={x,z,heading:r.mode===2?Math.atan2(-dx,-dz):Math.atan2(dx,dz)};}
       }if(best<180&&!p.marina)Object.assign(p,c.spawn);
     }
   }

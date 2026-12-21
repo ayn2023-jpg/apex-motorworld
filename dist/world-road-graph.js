@@ -56,7 +56,7 @@ export function buildRoadGraph(tiles){
     const id=Math.min(start,end)+'/'+Math.max(start,end)+'/'+mode;
     if(written.has(id))return;
     written.add(id);
-    edges.push([start,end,road.mode,road.width,road.speed,road.priority,road.level]);
+    edges.push([start,end,road.mode,road.width,road.speed,road.priority,road.level,road.lanes]);
   }
   for(const {start,end,road} of segments){
     const [x,z]=points[start],[ex,ez]=points[end],dx=ex-x,dz=ez-z,len2=dx*dx+dz*dz;

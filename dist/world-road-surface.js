@@ -16,7 +16,9 @@ export function roadProfile(points,terrain,bridge,level,size){
     const h=terrain(p.x,p.z);
     // Keep the bridge deck from following short DEM bumps while matching
     // the same terrain height and clearance at clipped tile edges.
-    const grade=bridge?Math.max(h+.35,start+(end-start)*run/Math.max(length,.01)+clearance):h;
+    const line=start+(end-start)*run/Math.max(length,.01);
+    const seam=clamp(Math.min(openStart?run:80,openEnd?length-run:80)/65,0,1);
+    const grade=bridge?Math.max(h+.35,h+(line-h)*seam+clearance):h;
     return {x:p.x,z:p.z,y:h+(grade-h)*blend};
   });
 }
@@ -31,7 +33,7 @@ export function roadSurfaces(roads,size){
     for(let i=1;i<path.length;i++){
       const a=path[i-1],b=path[i],dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
       if(length<.02)continue;
-      const segment={a,b,fx:dx/length,fz:dz/length,length,width,level:road.level,surface:road.surface??'road',slope:(b.y-a.y)/length};
+      const segment={a,b,publicWay:road.publicWay,fx:dx/length,fz:dz/length,length,width,level:road.level,surface:road.surface??'road',slope:(b.y-a.y)/length};
       for(let z=Math.max(-1,Math.floor((Math.min(a.z,b.z)-width)/bucketSize));z<=Math.min(columns-2,Math.floor((Math.max(a.z,b.z)+width)/bucketSize));z++){
         for(let x=Math.max(-1,Math.floor((Math.min(a.x,b.x)-width)/bucketSize));x<=Math.min(columns-2,Math.floor((Math.max(a.x,b.x)+width)/bucketSize));x++){
           const id=(z+1)*columns+x+1;
@@ -55,7 +57,7 @@ export function roadSurfaces(roads,size){
       const alignment=heading===undefined?1:Math.abs(Math.sin(heading)*s.fx+Math.cos(heading)*s.fz);
       const cost=rise*2.8+edge*4+(1-alignment)*2.3+Math.abs(across)/s.width;
       if(cost>=best)continue;
-      best=cost;result={y,level:s.level,surface:s.surface,slopeX:s.slope*s.fx,slopeZ:s.slope*s.fz};
+      best=cost;result={y,inside:s.width-Math.abs(across),publicWay:s.publicWay,level:s.level,surface:s.surface,slopeX:s.slope*s.fx,slopeZ:s.slope*s.fz};
     }
     return result;
   };

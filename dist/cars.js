@@ -1,5 +1,6 @@
 import {finishVehicleMaterial} from './vehicle-surfaces.js';
 import * as THREE from './vendor/three.module.js';
+import {splitFactoryWheel} from './steering-parts.js';
 import { makeMirrors } from './mirrors.js?v=19';
 import { integrateSignals } from './model-surfaces.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
@@ -103,13 +104,18 @@ function seatTeslaTrim(model) {
   for(const [corner,side] of [['FL',1],['FR',-1]]){
     place('Mirror_Top_'+corner,side*.768,.92,-.18);
     place('Mirror_glass_'+corner,side*.768,.91,-.225);
-    place('Door_Glass_'+corner,side*.625,1.00,-.53);
-    place('Door_Glass_Frame_'+corner,side*.65,.87,-.50);
-    place('Door_FixedGlass_'+corner,side*.625,.91,-.14);
+    place('Door_Glass_'+corner,side*.610,.963,-.622);
+    place('Door_Glass_Frame_'+corner,side*.633,.793,-.626);
+    place('Door_FixedGlass_'+corner,side*.616,.886,-.253);
     place('Interior_Door_'+corner,side*.57,.55,-.63);
     place('doorhandle00'+(side===1?2:3),side*.682,.744,-.88);
   }
-  for(const [corner,side] of [['RL',1],['RR',-1]])place('Door_Handle_'+corner,side*.665,.72,-1.20);
+  for(const [corner,side] of [['RL',1],['RR',-1]]){
+    place('Door_Handle_'+corner,side*.665,.72,-1.20);
+    place('Door_Glass_'+corner,side*.588,.992,-1.477);
+    place('Door_Glass_Frame_'+corner,side*.588,.992,-1.477);
+    place('Door_Glass_Roof_'+corner,side*.312,1.185,-1.46);
+  }
 }
 
 function addCabinTrim(mount,wheel,size,style){
@@ -295,7 +301,7 @@ function loadCommercialVisual(car,cockpit){
     const hubCentre=new THREE.Mesh(new THREE.CylinderGeometry(asset.radius*.245,asset.radius*.245,.035,10).rotateZ(Math.PI/2),rubber);
     hubCentre.position.x=side*.19;spin.add(hubCentre);wheels.push({pivot:steering,spin,front:z===axle,side});
   }
-  const wheelRig=wheelContactRig(root,wheels,cockpit);
+  const wheelRig=wheelContactRig(root,wheels,cockpit,car);
   const cabin=new THREE.Group();cabin.visible=false;body.add(cabin);
   const eyeY=car.commercial==='bus'?2.35:car.commercial==='semi'?2.65:2.15;
   const eyeZ=length*.5-1.45;
@@ -353,7 +359,6 @@ function loadCommercialVisual(car,cockpit){
     }
     damage.apply(state);
     wheelRig.update(camera,state,options.groundHeight,dt);
-    for(const {spin} of wheels)spin.rotation.x+=state.v/car.radius*dt;
     if(!cabin.visible)return;
     wheel.rotation.z=smoothSteeringWheel(wheel.rotation.z,-8.2*state.steer,dt);
     panel.update(time,true,state,options);
@@ -382,9 +387,18 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   const remove=[];
   outer.traverse(item=>{
     if(item.isCamera||item.isLight)remove.push(item);
+    // The supplied scenes include a 15 m studio cube and a 104-unit floor.
+    // Neither should size the chassis, wheelbase, collision box or headlight spacing.
+    if(car.id==='nissan-titan'&&/^Cube_Cube[._]?001$/i.test(item.name)||
+       car.id==='toyota-supra'&&/^Plane[._]?028$/i.test(item.name))remove.push(item);
     if(imported&&/(?:^|_)Controller(?:_|$)/i.test(item.name))item.visible=false;
   });
   for(const item of remove)item.removeFromParent();
+  if(car.id==='lotus-77'){
+    const names={FL:'RR',FR:'RL',RL:'FR',RR:'FL'};
+    const nodes=Object.keys(names).map(key=>outer.getObjectByName('Wheel_'+key));
+    nodes.forEach((node,i)=>{node.name='Wheel_'+Object.values(names)[i];});
+  }
   if(car.id==='tesla-model-x')seatTeslaTrim(outer);
   if(imported)finishImportedTrim(outer,car);
   const doors=car.id==='tesla-model-x'?modelXDoors(outer):[];
@@ -393,7 +407,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
     const transformed=new THREE.Group();
     transformed.add(outer);
     outer=transformed;
-    asset.scene.rotation.y=({'+z':0,'-z':Math.PI,'+x':-Math.PI/2,'-x':Math.PI/2})[car.localFront??'+z'];
+    asset.scene.rotation.y=car.id==='lotus-77'?Math.PI:({'+z':0,'-z':Math.PI,'+x':-Math.PI/2,'-x':Math.PI/2})[car.localFront??'+z'];
     const initial=fitCar(outer);
     if(!Number.isFinite(initial.length)||initial.length<=0||initial.width<=0||initial.height<=0)throw new Error('The car model needs visible 3D geometry');
     asset.scene.scale.multiplyScalar((car.importedLength??car.localLength??(formula?5.62:4.55))/initial.length);
@@ -405,21 +419,37 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   const size=fitCar(outer);
   if(custom) outer.position.y=.01368;
   body.add(outer);
-  const wheelRig=wheelContactRig(root,wheels,!!donor);
+  const wheelRig=wheelContactRig(root,wheels,!!donor,car);
   if(imported)attachImportedBrakes(outer,wheels);
   const impactSurface=makeBodyDamage(body,size);
   const interior=donor?.scene||outer;
+  interior.updateWorldMatrix(true,true);
   const drivingWheel=interior.getObjectByName('Steering_Wheel');
+  const nativeParts=[];
+  if(drivingWheel)interior.traverse(o=>{
+    if(o===drivingWheel||/^Steering_Wheel[._]?\d+$/i.test(o.name)||o.name==='Logo_Steeringwheel'||o.name==='steeringwheel_Cylinder014_1')nativeParts.push(o);
+  });
   let detailedWheel;
-  const wheelPoint=drivingWheel?(formula?new THREE.Box3().setFromObject(drivingWheel).getCenter(new THREE.Vector3()):drivingWheel.getWorldPosition(new THREE.Vector3())):
-    new THREE.Vector3(formula?0:.39,formula?.66:.63,formula?.60:.37);
-  wheelPoint.x=formula?0:Math.max(.28,Math.abs(wheelPoint.x));
+  const measured=cockpit&&splitFactoryWheel(interior,car.id,nativeParts);
+  const anchorPart=car.id==='mercedes-eqs'?nativeParts.at(-1):drivingWheel;
+  const seat={
+    'apex-van':[.418,1.123,1.313],'bentley-mulliner':[.391,.73,.44],
+    'mercedes-amg-gt':[.384,.667,.17],mustang:[.405,.721,.405],
+    'nissan-titan':[.442,1.013,.73],'toyota-supra':[.364,.665,.215]
+  }[car.id];
+  const wheelPoint=measured|| (anchorPart?new THREE.Box3().setFromObject(anchorPart).getCenter(new THREE.Vector3()):
+    new THREE.Vector3(...(seat??(formula?[0,.66,.6]:[.39,.63,.37]))));
+  if(!Number.isFinite(wheelPoint.y)||wheelPoint.y<.15)wheelPoint.set(formula?0:.39,formula?.66:.63,formula?.60:.37);
   const interiorSize=donor?fitCar(interior):size;
   const cabin=new THREE.Group();
-  const style=Object.assign(cabinStyle(formula?{...car,id:'c44'}:car),{formula});
+  const style=Object.assign(cabinStyle(car),{formula:formula&&car.id!=='lotus-77'});
   const scale=donor?new THREE.Vector3(1.07,1.05,1.09):new THREE.Vector3(1,1,1);
   const driver=new THREE.Vector3(wheelPoint.x,Math.min(interiorSize.height-.13,wheelPoint.y+(formula?.265:.34)),wheelPoint.z-.60);
-  const mirrors=cockpit&&!formula?makeMirrors(body,interior,driver,interiorSize,scale):null;
+  if(car.id==='mercedes-eqs')driver.set(.396,1.371,-.115);
+  if(car.id==='toyota-supra')driver.y=1.081;
+  if(car.id==='nissan-titan')driver.z=.406;
+  if(car.id==='apex-van')driver.set(.417,1.365,.737);
+  const mirrors=cockpit&&!formula?makeMirrors(body,interior,driver,interiorSize,scale,{rear:!imported}):null;
   const hood=new THREE.Vector3(0,Math.max(.67,interiorSize.height*.61),size.length*.355);
   const wipers=cockpit&&!formula?windshield(interior,driver,interiorSize.height,interiorSize):null;
   const signals=cockpit&&!formula?integrateSignals(outer,size):null;
@@ -429,6 +459,24 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
       if(!o.isMesh) return;
       o.castShadow=true;
       o.receiveShadow=true;
+      if(imported&&!formula){
+        const mapped=[].concat(o.material).map(m=>{
+          if(!m?.emissive)return m;
+          const label=o.name+' '+m.name;
+          if(!/head.?light|front.?light|frntlight|head.?lamp|^light(?:cup|_|frnot)|_light_|tail.?light|back.?light|rear.?light|^lights?\b/i.test(label)||/turn|signal|orange|fog|interior|brake|side.?light/i.test(label))return m;
+          const bounds=new THREE.Box3().setFromObject(o);
+          const center=bounds.getCenter(new THREE.Vector3());
+          if(Math.abs(center.z)<size.length*.285||bounds.max.z-bounds.min.z>size.length*.26)return m;
+          const light=m.clone(),front=center.z>0;
+          light.emissive.setHex(front?0xe0efff:0xb70d08);
+          light.emissiveIntensity=front?.36:.22;
+          light.roughness=.16;light.metalness=.22;
+          light.name=front?'Projector_Original':'LED_Red_Original';
+          if(front)light.color.lerp(new THREE.Color(0xcbd8e0),.40);
+          return light;
+        });
+        o.material=Array.isArray(o.material)?mapped:mapped[0];
+      }
       const mats=[].concat(o.material);
       for(const m of mats){
         if(!m) continue;
@@ -437,7 +485,10 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
           if(!glass.some(g=>g[0]===m))glass.push([m,m.opacity,m.color.clone()]);
         }
         if(/^LED_Red|^Lamp_Red/i.test(m.name)) brakeLights.push([m,m.emissiveIntensity]);
-        if(/^LED$|^Projector/i.test(m.name)) headlights.push([m,m.emissiveIntensity]);
+        if(/^LED$|^Projector/i.test(m.name)){
+          if(m.emissive&&m.emissive.getHex()===0)m.emissive.setHex(0xe6f1ff);
+          headlights.push([m,m.emissiveIntensity]);
+        }
         if(/^Wiper$/i.test(m.name)&&wipers) o.visible=false;
       }
     });
@@ -462,9 +513,27 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   let cabinTrim;
   if(cockpit) {
     finishCabin(interior,style);
-    if(drivingWheel)drivingWheel.visible=false;
     const mount=donor?cabin:body;
-    detailedWheel=steeringWheel(mount,wheelPoint,style,custom);
+    if(nativeParts.length){
+      detailedWheel=new THREE.Group();detailedWheel.name='Original steering assembly';
+      detailedWheel.position.copy(wheelPoint);
+      interior.parent.updateWorldMatrix(true,true);
+      // Preserve source transforms including the signed driver position.
+      mount.add(detailedWheel);
+      for(const part of nativeParts)detailedWheel.attach(part);
+    }else detailedWheel=steeringWheel(mount,wheelPoint,style,custom);
+    if(car.id==='c44'){
+      const rubber=new THREE.MeshStandardMaterial({color:0x191e22,roughness:.71});
+      for(const side of [-1,1]){
+        const grip=new THREE.Mesh(new THREE.CapsuleGeometry(.019,.096,5,12),rubber);
+        grip.position.set(.118*side,0,-.023);grip.rotation.z=-side*.09;detailedWheel.add(grip);
+        for(let j=0;j<4;j++){
+          const key=new THREE.Mesh(new THREE.CylinderGeometry(.007,.008,.006,12),
+            new THREE.MeshStandardMaterial({color:[0xf74431,0x48cfff,0xffde35,0x68d084][j]}));
+          key.rotation.x=Math.PI/2;key.position.set(side*(.086-j*.019),-.053,-.048);detailedWheel.add(key);
+        }
+      }
+    }
     if(!formula)cabinTrim=addCabinTrim(mount,wheelPoint,interiorSize,style);
     const hidden=new THREE.MeshBasicMaterial({visible:false});
     let used=false,nearestBezel=Infinity;
@@ -478,7 +547,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
       node.material=Array.isArray(node.material)?next:next[0];used=true;
     });
     if(!used)hidden.dispose();
-    if(!formula)removeLegacyCowl(interior,wheelPoint,nearestBezel);
+    if(!formula&&!imported)removeLegacyCowl(interior,wheelPoint,nearestBezel);
     const anchor=wheelPoint.clone();
     if(formula)anchor.set(0,.009,-.043);
     else {
@@ -486,10 +555,17 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
       anchor.z=Math.min(anchor.z+.169,nearestBezel-.031);
     }
     const layout=cockpitLayout(car);
-    consoleDisplay=formula||layout==='glass'?createPanoramicDash(formula?detailedWheel:mount,anchor,style,car,{
-      formula,width:formula?.176:style.premium?.88:clamp(interiorSize.width*.46,.86,1.02),
+    // Calibrated fronts of the instrument binnacles, clear of the rotating rim.
+    const face={
+      'mercedes-eqs':[.153,1.087,.495],'toyota-supra':[.371,.887,.115],
+      'mercedes-amg-gt':[.418,.851,.126],'bentley-mulliner':[.391,.981,.556],
+      'nissan-titan':[.425,1.366,1.024]
+    }[car.id];
+    if(face)anchor.set(...face);
+    consoleDisplay=layout==='historic'||layout==='van'?{update(){}}:formula||layout==='glass'?createPanoramicDash(formula?detailedWheel:mount,anchor,style,car,{
+      formula,width:formula?.145:car.id==='mercedes-eqs'?.77:style.premium?.88:clamp(interiorSize.width*.46,.86,1.02),
     }):createSeparateDash(mount,wheelPoint,anchor,style,car);
-    consoleSurfaces.push(consoleDisplay.surface);
+    if(consoleDisplay.surface)consoleSurfaces.push(consoleDisplay.surface);
     if(wipers)mount.add(wipers.group);
   }
   outer.traverse(mesh=>{
@@ -509,6 +585,8 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   }
   setTune(selection);
   const steeringAxis=new THREE.Vector3(0,0,1);
+  if(drivingWheel&&!formula&&!imported)steeringAxis.applyQuaternion(drivingWheel.quaternion);
+  else if((drivingWheel||measured)&&!formula)steeringAxis.set(0,car.id==='apex-van'?-.65:-.29,.957).normalize();
   let steeringAngle=0;
   let view=-1;
   function update(state,camera,dt,gameTime,options) {
@@ -522,12 +600,8 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
       for(const [m,opacity] of glass) m.opacity=camera===1?Math.min(opacity,.23):opacity;
     }
     wheelRig.update(camera,state,options.groundHeight,dt);
-    for(const {spin,front,clearance} of wheels) {
-      const driven=car.type.endsWith('AWD')||front===car.type.endsWith('FWD');
-      spin.rotation.x+=(state.v+(driven?(state.burnout||0)*21:0))/Math.max(.15,clearance||car.radius)*dt;
-    }
     if(detailedWheel){
-      steeringAngle=smoothSteeringWheel(steeringAngle,-state.steer*3.2,dt);
+      steeringAngle=smoothSteeringWheel(steeringAngle,-state.steer*(formula?3.2:car.id==='nissan-titan'?12:car.profile==='super'?8.1:10.4),dt);
       detailedWheel.quaternion.setFromAxisAngle(steeringAxis,steeringAngle);
     }
     if(cockpit){
