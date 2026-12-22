@@ -1,0 +1,20 @@
+name: Publish verified native preview
+on:
+  push:
+    branches: [windows-installer]
+    paths: [.github/workflows/native-preview-publish.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          file=Grand-Touring-Windows-DX11-DX12.zip
+          gh api repos/$GH_REPO/actions/artifacts/17591423890/zip > "$file"
+          echo "ef992a8fb3c212789595aa2d39ad5f72349827d37961ae7e92b7fbb8fc2365ef  $file" | sha256sum -c -
+          gh release create native-v1.9.33-preview "$file" --target 26689c7115df860616a44231aa4430529f2926d6 --prerelease --latest=false --title "GT 1:1 v1.9.33 Native Preview" --notes "Extract the full ZIP and run GrandTouring.exe. Choose DirectX 11 or 12 in Settings. This standalone preview includes World, Japan, circuits, traffic and flight. Some features of the installed edition are still being migrated. Keep your current installation."
