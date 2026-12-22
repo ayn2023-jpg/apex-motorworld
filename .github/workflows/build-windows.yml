@@ -31,6 +31,12 @@ jobs:
           if ($LASTEXITCODE) { throw 'Physics check failed' }
           node native-win/prepare.mjs host BabylonNative
           if ($LASTEXITCODE) { throw 'Native host failed' }
+          node native-win/modules.mjs
+          if ($LASTEXITCODE) { throw 'Adapter generation failed' }
+          npm install --ignore-scripts --no-save --prefix build fflate@0.8.2
+          Copy-Item build/node_modules/fflate/esm/browser.js build/fflate.mjs
+          node native-win/check-world.mjs
+          if ($LASTEXITCODE) { throw 'Map simulation failed' }
           npx --yes esbuild@0.25.12 native-win/main.js --bundle --format=iife --target=es2022 --outfile=build/experience.js
       - name: Configure Babylon Native
         run: cmake -S BabylonNative -B out -A x64 -DGRAPHICS_API=${{ matrix.api }} -DNAPI_JAVASCRIPT_ENGINE=V8 -DBABYLON_NATIVE_PLUGIN_NATIVEWEBGPU=OFF -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
@@ -41,17 +47,52 @@ jobs:
           $src = 'out/Apps/Playground/Release'
           New-Item -ItemType Directory -Path package
           Copy-Item "$src/*" package -Recurse -Exclude *.pdb,*.ilk,*.lib,*.exp
-          Rename-Item package/Playground.exe GrandTouring.exe
+          Rename-Item package/Playground.exe GT-${{ matrix.api }}.exe
           Copy-Item build/experience.js package/Scripts/experience.js -Force
-          Copy-Item native-win/water.js, native-win/README.md, LICENSE, NOTICE package
-          Copy-Item BabylonNative/LICENSE* package/BabylonNative-LICENSE.txt
-          node native-win/prepare.mjs pack package
-          if ($LASTEXITCODE) { throw 'Asset check failed' }
-          if (!(Test-Path package/Scripts/babylon.es5.js)) { throw 'Runtime scripts missing' }
+          Copy-Item build/places.txt,build/cars.txt package
+          Copy-Item BabylonNative/LICENSE.md package/BabylonNative-LICENSE.txt
+          Copy-Item build/node_modules/fflate/LICENSE package/fflate-LICENSE.txt
+          if (!(Test-Path package/Scripts/babylon.es5.js)) { throw 'Missing scripts' }
           if (Get-ChildItem package -Recurse -Include electron.exe,libEGL.dll,libGLESv2.dll,chrome_elf.dll) { throw 'Browser dependency detected' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Grand-Touring-Windows-${{ matrix.api }}
+          name: runtime-${{ matrix.api }}
+          path: package/
+          retention-days: 1
+  bundle:
+    needs: native
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: runtime-*
+          path: runtimes
+      - name: Compile launcher and verify shared assets
+        run: |
+          Copy-Item runtimes/runtime-D3D11 package -Recurse
+          Copy-Item runtimes/runtime-D3D12/GT-D3D12.exe package
+          Get-ChildItem runtimes/runtime-D3D12 -File -Filter *.dll | ForEach-Object {
+            $path = Join-Path package $_.Name
+            if (!(Test-Path $path)) { Copy-Item -LiteralPath $_.FullName -Destination $path }
+          }
+          Copy-Item native-win/water.js,native-win/README.md,LICENSE,NOTICE package
+          node native-win/prepare.mjs pack package
+          if ($LASTEXITCODE) { throw 'Asset pack failed' }
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /win32icon:dist\assets\gt11.ico /out:package\GrandTouring.exe native-win\Launcher.cs
+          if ($LASTEXITCODE) { throw 'Launcher compile failed' }
+          $check = Start-Process package/GrandTouring.exe -ArgumentList '--check' -WindowStyle Hidden -Wait -PassThru
+          if ($check.ExitCode -ne 0 -or !(Test-Path package/check-2.png)) { throw 'Launcher check failed' }
+          foreach ($n in 0..2) { Remove-Item -LiteralPath "package/check-$n.png" }
+          foreach ($file in 'GT-D3D11.exe','GT-D3D12.exe','GrandTouring.exe','Scripts/experience.js','assets/aircraft/airliner.glb') {
+            if (!(Test-Path "package/$file")) { throw "Missing $file" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Grand-Touring-Windows-DX11-DX12
           path: package/
           compression-level: 3
           retention-days: 14
