@@ -1,6 +1,7 @@
 import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
 import {cycleLight} from './winter.js';
 import {orientRoadSpawn} from './road-navigation.js?v=30';
+import {ocean,seaCode} from './ocean.js';
 import {dusk,lampPool} from './dusk.js';
 import * as THREE from './vendor/three.module.js';
 import { clamp, manhattan, mix, random, viewDistances } from './data.js?v=16';
@@ -1268,7 +1269,7 @@ function makeRiver(mood,env,data) {
   const shore=data.shore?new THREE.TextureLoader().load(data.shore):null;
   const m=data.meta;
   const shader=new THREE.ShaderMaterial({
-    uniforms:{waterSun:{value:new THREE.Vector3()},clock:{value:0},horizon:{value:new THREE.Color(mood.sky[1])},
+    uniforms:{...ocean,waterSun:{value:new THREE.Vector3()},clock:{value:0},horizon:{value:new THREE.Color(mood.sky[1])},
       wetness:env.wet,nightAmount:env.night,shoreMap:{value:shore},shoreFrame:{value:new THREE.Vector4(m.minX,m.minZ,m.width,m.depth)},
       wakeCenter:{value:new THREE.Vector2()},travel:{value:new THREE.Vector2(0,1)},wakePower:{value:0},
       boatSize:{value:0},onBoat:{value:0},waveScale:{value:0},nearPatch:{value:0},patchActive:{value:0},
@@ -1293,6 +1294,7 @@ function makeRiver(mood,env,data) {
         gl_Position=projectionMatrix*viewMatrix*vec4(vRiver,1.);
       }`,
     fragmentShader:`varying vec3 vRiver;
+      ${seaCode}
       uniform vec3 waterSun;
       uniform float clock;
       uniform vec3 horizon;
@@ -1337,6 +1339,7 @@ function makeRiver(mood,env,data) {
         vec3 salt=harborColor(depth);
         float faces=clamp(.98+dot(slope,vec2(1.24,.84))+wide,.67,1.30);
         vec3 viewDir=normalize(cameraPosition-vRiver);
+        slope+=swellSlope(p);
         vec3 normalWave=normalize(vec3(-slope.x,1.,-slope.y));
         float nv=clamp(dot(normalWave,viewDir),0.,1.);
         vec3 reflected=reflect(-viewDir,normalWave);
@@ -1344,7 +1347,7 @@ function makeRiver(mood,env,data) {
         vec3 passLight=exp(-vec3(.39,.15,.09)*pathLength);
         vec3 volume=mix(mix(salt,vec3(.014,.11,.18),.52),salt,passLight);
         vec3 skyLight=mix(horizon,vec3(.06,.29,.67),sqrt(clamp(reflected.y,0.,1.)));
-        vec3 color=mix(volume*faces,skyLight,.024+.976*pow(1.-nv,5.));
+        vec3 color=mix(volume*faces,coastalSky(skyLight,reflected,range),.024+.976*pow(1.-nv,5.));
         color+=vec3(1.,.78,.46)*pow(clamp(dot(reflected,waterSun),0.,1.),155.)*2.4*(1.-wetness)*(1.-nightAmount);
         float ripple=sin(depth*.92-clock*1.15+sin(p.x*.095+p.y*.103)*1.32);
         float shoreFoam=exp(-depth*.23)*smoothstep(.72,1.,ripple)*smoothstep(-.29,.74,crosswind)*.47;

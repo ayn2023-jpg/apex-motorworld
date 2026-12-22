@@ -1,3 +1,4 @@
+import {ocean,spectrum} from './ocean.js';
 import * as T from './vendor/three.module.js';
 
 const vertexShader='varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}';
@@ -49,8 +50,22 @@ varying vec2 uv0;uniform sampler2D colorBuffer,effectBuffer;uniform vec2 size;un
 void main(){vec2 p=uv0;vec3 col=texture2D(colorBuffer,p).rgb;
  vec2 blur=(p-.5)*min(speed*.000013,.0024);col=col*.65+texture2D(colorBuffer,p-blur).rgb*.35;
  vec4 fx=texture2D(effectBuffer,p);col=col*(1.-fx.a)+fx.rgb;
- for(int i=-3;i<=3;i++){vec3 glow=texture2D(colorBuffer,p+vec2(float(i)*4./size.x,0.)).rgb;
- col+=max(glow-vec3(1.12),0.)*.012;}
+ // Luminance-only edge enhancement and a soft highlight halo.
+ vec3 weights=vec3(.2126,.7152,.0722);
+ vec3 avg=vec3(0.),halo=vec3(0.);
+ for(int i=0;i<8;i++){
+   float angle=float(i)*2.399963;
+   vec2 stepUV=vec2(cos(angle),sin(angle))/size;
+   vec3 sampleCol=texture2D(colorBuffer,p+stepUV*(2.+float(i)*1.65)).rgb;
+   float lum=dot(sampleCol,weights);
+   halo+=min(sampleCol,vec3(6.))*smoothstep(.86,2.6,lum);
+   if(i<4)avg+=texture2D(colorBuffer,p+stepUV*1.35).rgb*.25;
+ }
+ float luma=dot(col,weights);
+ float edge=dot(texture2D(colorBuffer,p).rgb-avg,weights);
+ col*=1.+clamp(.30*edge/(luma+.08),-.09,.09);
+ col*=mix(.96,1.09,smoothstep(.04,.86,luma));
+ col+=halo*.014;
  gl_FragColor=vec4(col*texture2D(adapted,vec2(.5)).r,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -78,11 +93,11 @@ export function cinema(renderer,scene,car){
       float target=clamp(.28/exp(sum/16.),.7,1.7);
       gl_FragColor=vec4(mix(texture2D(adapted,vec2(.5)).r,target,fresh>.5?1.:.10),0.,0.,1.);
     }`);
-    return {buffer,half,cube,capture,u,effect,finish,quad,paints,adapt,meter,meterIndex:0,lastProbe:-Infinity,probePosition:new T.Vector3(),economical};
+    return {fft:spectrum(),buffer,half,cube,capture,u,effect,finish,quad,paints,adapt,meter,meterIndex:0,lastProbe:-Infinity,probePosition:new T.Vector3(),economical};
   }
   function clear(){if(!config)return;const c=config;
     for(const [m,original] of c.paints){m.envMap=original;m.needsUpdate=true;}
-    c.quad.removeFromParent();c.quad.geometry.dispose();c.meter.dispose();for(const rt of c.adapt)rt.dispose();c.effect.dispose();c.finish.dispose();c.buffer.dispose();c.half.dispose();c.cube.dispose();config=null;
+    c.fft.dispose();c.quad.removeFromParent();c.quad.geometry.dispose();c.meter.dispose();for(const rt of c.adapt)rt.dispose();c.effect.dispose();c.finish.dispose();c.buffer.dispose();c.half.dispose();c.cube.dispose();config=null;
   }
   return {render(camera,enabled,t,weather,dark,speed){
     if(!enabled){clear();renderer.render(scene,camera);return;}
@@ -91,6 +106,8 @@ export function cinema(renderer,scene,car){
     camera.updateMatrixWorld();u.invProj.value.copy(camera.projectionMatrixInverse);u.proj.value.copy(camera.projectionMatrix);u.cameraBasis.value.setFromMatrix4(camera.matrixWorld);
     u.clock.value=t;u.wet.value=weather.rain;u.dark.value=Number(dark);u.speed.value=Math.abs(speed);
     frame++;
+    c.fft.update(renderer,t);
+    ocean.seaFx.value=1;ocean.coastalProbe.value=null;
     const elapsed=t-c.lastProbe;
     if(car.visible && frame%3===1 && camera.position.distanceTo(car.getWorldPosition(c.capture.position))<60 &&
        (elapsed<0 || elapsed>(c.economical?.55:.20) && (elapsed>2.5 || c.probePosition.distanceToSquared(c.capture.position)>16))){
@@ -99,6 +116,7 @@ export function cinema(renderer,scene,car){
       try{c.capture.update(renderer,scene);}finally{car.visible=visible;}
       for(const [m] of c.paints)if(m.envMap!==c.cube.texture){m.envMap=c.cube.texture;m.needsUpdate=true;}
     }
+    if(Number.isFinite(c.lastProbe)){ocean.coastalProbe.value=c.cube.texture;ocean.seaFx.value=2;}
     const original=renderer.toneMapping;
     try{renderer.toneMapping=T.NoToneMapping;renderer.setRenderTarget(c.buffer);renderer.render(scene,camera);
       if(frame%4===1||u.fresh.value){c.meterIndex=1-c.meterIndex;const dst=c.adapt[c.meterIndex];

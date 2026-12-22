@@ -1,11 +1,12 @@
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
+import {ocean,seaCode} from './ocean.js';
 import {dusk,lampPool} from './dusk.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 
 export function worldMaterials(roofs,edition,options){
   const time={value:0},wet={value:0},night={value:0},wake={value:new T.Vector4()},heading={value:0};
-  const common={sunDir:{value:new T.Vector3()},time,wet,night,wake,heading,origin:{value:new T.Vector2()},trail:{value:Array.from({length:12},()=>new T.Vector4(0,0,-1e5,0))}};
+  const common={...ocean,sunDir:{value:new T.Vector3()},time,wet,night,wake,heading,origin:{value:new T.Vector2()},trail:{value:Array.from({length:12},()=>new T.Vector4(0,0,-1e5,0))}};
   const standard=(color,roughness)=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide});
   const building=standard(0xe3ded2,.77);
   const loader=new T.TextureLoader();
@@ -183,6 +184,7 @@ export function worldMaterials(roofs,edition,options){
     fragmentShader:`
     #include <logdepthbuf_pars_fragment>
     varying vec3 sea;varying vec2 localWater;varying float crest;
+    ${seaCode}
     uniform vec3 sunDir;uniform sampler2D coast;uniform float tileSize;uniform vec4 trail[12];uniform float time,night,wet,heading;uniform vec4 wake;uniform vec2 origin;
     void main(){
     #include <logdepthbuf_fragment>
@@ -205,6 +207,7 @@ export function worldMaterials(roofs,edition,options){
     foam+=smoothstep(.24,.44,crest)*(.09+wet*.22);
     float ripple=sin(dot(d,forward)*1.6-time*3.8)*exp(-abs(dot(d,vec2(forward.y,-forward.x)))*.21);
     n+=forward*ripple*wake.z*.12*smoothstep(0.,5.,behind)*(1.-smoothstep(4.,55.,behind));
+    n+=swellSlope(p);
     N=normalize(vec3(n.x,1.,n.y));
     float incidence=clamp(dot(N,V),0.,1.);
     fres=.022+.978*pow(1.-incidence,5.);
@@ -215,7 +218,7 @@ export function worldMaterials(roofs,edition,options){
     vec3 body=vec3(.34,.52,.43)*transmission+scatter*(1.-transmission);
     vec3 sky=mix(vec3(.63,.79,.97),vec3(.065,.28,.72),sqrt(clamp(R.y,0.,1.)));
     float sunHit=clamp(dot(R,sunDir),0.,1.);
-    vec3 color=mix(body,mix(sky,vec3(.35,.44,.54),wet),fres)
+    vec3 color=mix(body,mix(coastalSky(sky,R,length(cameraPosition-sea)),vec3(.35,.44,.54),wet),fres)
       +vec3(1.,.79,.46)*(pow(sunHit,170.)*2.7+pow(sunHit,18.)*.18)*(1.-wet)*(1.-night);
     float opacity=mix(.38,.982,smoothstep(0.,.93,deep));
     opacity=mix(opacity,1.,clamp(fres+foam*.56,0.,1.));

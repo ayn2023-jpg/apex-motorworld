@@ -1,4 +1,10 @@
-## GT 1:1 | Dusk and daylight
+## GT 1:1 | Cinematic water
+
+Press **F10** to toggle cinematic effects. This adds GPU FFT wave detail, nearby scenery reflections, soft bloom and luminance sharpening. The reflection uses the vehicle's local environment capture, so its perspective is approximate. Turn effects off for lower GPU load.
+
+The shaders run inside the game. No ReShade installation is required. Ocean references include [Jerry Tessendorf's course notes](https://people.computing.clemson.edu/~jtessen/reports/papers_files/coursenotes2004.pdf) and [Rastertek's DirectX 11 water tutorial](https://www.rastertek.com/dx11win10tut31.html).
+
+### Included from the previous update
 
 - Warmer sunlight and cooler sky light bring out paint, pavement and building detail. Nearby streetlamps brighten at dusk and the closest traffic signal casts light in its current color.
 - Live World now samples clouds through a layer of moving air. Waves reflect the sky and sun, with water color changing by depth and viewing angle. Reflections do not include surrounding scenery.
