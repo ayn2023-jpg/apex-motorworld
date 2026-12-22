@@ -1,0 +1,57 @@
+name: GT native DirectX preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-installer]
+    paths: ['native-win/**', '.github/workflows/build-windows.yml', 'dist/physics.js', 'dist/course.js', 'dist/assets/**']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [D3D11, D3D12]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: BabylonJS/BabylonNative
+          ref: b1b72555320bb7021e97e87d936274cbc8669d6a
+          path: BabylonNative
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check game physics and prepare the native host
+        run: |
+          node native-win/check.mjs
+          if ($LASTEXITCODE) { throw 'Physics check failed' }
+          node native-win/prepare.mjs host BabylonNative
+          if ($LASTEXITCODE) { throw 'Native host failed' }
+          npx --yes esbuild@0.25.12 native-win/main.js --bundle --format=iife --target=es2022 --outfile=build/experience.js
+      - name: Configure Babylon Native
+        run: cmake -S BabylonNative -B out -A x64 -DGRAPHICS_API=${{ matrix.api }} -DNAPI_JAVASCRIPT_ENGINE=V8 -DBABYLON_NATIVE_PLUGIN_NATIVEWEBGPU=OFF -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+      - name: Compile Windows application
+        run: cmake --build out --config Release --target Playground --parallel 4
+      - name: Stage standalone executable, runtime libraries and assets
+        run: |
+          $src = 'out/Apps/Playground/Release'
+          New-Item -ItemType Directory -Path package
+          Copy-Item "$src/*" package -Recurse -Exclude *.pdb,*.ilk,*.lib,*.exp
+          Rename-Item package/Playground.exe GrandTouring.exe
+          Copy-Item build/experience.js package/Scripts/experience.js -Force
+          Copy-Item native-win/water.js, native-win/README.md, LICENSE, NOTICE package
+          Copy-Item BabylonNative/LICENSE* package/BabylonNative-LICENSE.txt
+          node native-win/prepare.mjs pack package
+          if ($LASTEXITCODE) { throw 'Asset check failed' }
+          if (!(Test-Path package/Scripts/babylon.es5.js)) { throw 'Runtime scripts missing' }
+          if (Get-ChildItem package -Recurse -Include electron.exe,libEGL.dll,libGLESv2.dll,chrome_elf.dll) { throw 'Browser dependency detected' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Grand-Touring-Windows-${{ matrix.api }}
+          path: package/
+          compression-level: 3
+          retention-days: 14
