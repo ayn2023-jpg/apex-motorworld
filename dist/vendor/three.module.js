@@ -16096,7 +16096,18 @@ class WebGLRenderer {
 
 			} else {
 
-				renderer.render( drawStart, drawCount );
+				// GT scenery uses non-indexed opaque triangle lists only. Keep the
+				// standard path for partial draws and drivers without multi-draw.
+				if ( object.drawSceneryRanges && ! index && drawStart === 0 &&
+					drawCount === position.count && extensions.has( 'WEBGL_multi_draw' ) ) {
+
+					object.drawSceneryRanges( renderer, camera );
+
+				} else {
+
+					renderer.render( drawStart, drawCount );
+
+				}
 
 			}
 

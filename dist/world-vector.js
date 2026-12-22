@@ -1,3 +1,4 @@
+import {clusterScenery,sceneryDrawRanges} from './scenery-ranges.js';
 import {updateShoreline} from './world-ground.js';
 import {speedLimit,crossSection} from './road-rules.js';
 import {geographic} from './world-sources.js';
@@ -486,11 +487,13 @@ export function buildVectorTile(tile,layers,materials){
     }
   }
   for(const [material,list,local] of renderGroups()){
-    const geometry=mergeGeometries(list);for(const g of list)g.dispose();
+    const cluster=!local&&material!==water&&!material.transparent&&clusterScenery(list,size);
+    const geometry=mergeGeometries(cluster?.ordered??list);for(const g of list)g.dispose();
     if(geometry){
       geometry.computeBoundingSphere();
       const mesh=new T.Mesh(geometry,material);mesh.castShadow=material===building;
       mesh.receiveShadow=material!==water;group.add(mesh);
+      if(cluster)mesh.drawSceneryRanges=sceneryDrawRanges(cluster.ranges);
       if(local)(tile.scenery??=[]).push(mesh);
       if(material===building||material===water)continue;
       const p=geometry.attributes.position,vertices=[];

@@ -204,4 +204,10 @@ stopBehindTraffic(true);
 import {frameBudget} from '../dist/frame-budget.js';
 const budget=frameBudget(60,true);
 for(let i=0;i<6;i++)budget.observe(.65);
-assert.ok(budget.scale<1,'A series of long frames must trigger adaptive scaling');
+assert.equal(budget.scale,.67,'Severe stalls should require only one render target resize');
+const fixed=frameBudget(60,false),stable=frameBudget(60,true);
+for(let i=0;i<300;i++){fixed.observe(.08);stable.observe(1/60);}
+assert.equal(fixed.scale,1);
+assert.equal(stable.scale,1);
+for(let i=0;i<500;i++)budget.observe(1/60);
+assert.ok(budget.scale>.67,'Sustained headroom should restore quality');

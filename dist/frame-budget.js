@@ -30,7 +30,10 @@ export function frameBudget(limit, adaptive) {
       fast = delivered >= target * .975 ? fast + 1 : 0;
       const previous = scale;
       if (slow >= 2) {
-        scale = Math.max(.67, scale - .11);
+        // Pixel cost scales with area. On a sustained large miss, resize the
+        // render targets once instead of allocating several intermediate sizes.
+        const suggested = scale * Math.sqrt(delivered / target);
+        scale = Math.max(.67, Math.min(scale - .055, suggested));
         slow = 0;
       } else if (fast >= 5) {
         scale = Math.min(1, scale + .055);

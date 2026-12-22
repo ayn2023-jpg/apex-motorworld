@@ -24,7 +24,7 @@ export function streamSky(scene,edition,options) {
     uniforms.starMap={value:stars};uniforms.skymotion={value:new T.Vector2()};
     uniforms.cameraAltitude={value:0};uniforms.premiumClouds={value:options.gtAsset?1:0};
   }
-  const material=new T.ShaderMaterial({side:T.BackSide,depthTest:false,depthWrite:false,uniforms,
+  const material=new T.ShaderMaterial({side:T.BackSide,depthTest:true,depthFunc:T.LessEqualDepth,depthWrite:false,uniforms,
     vertexShader:'varying vec3 direction;void main(){direction=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}',
     fragmentShader:`varying vec3 direction;uniform sampler2D noiseMap;uniform vec2 wind;
     uniform float clock,night,rain,mist,sunset,cloudLayer,skyBlue;uniform vec3 sunDir;
@@ -92,7 +92,9 @@ export function streamSky(scene,edition,options) {
       #include <colorspace_fragment>
     }`});
   const mesh=new T.Mesh(new T.SphereGeometry(900,24,12),material);
-  mesh.frustumCulled=false;mesh.renderOrder=-100;scene.add(mesh);
+  // xyww puts the dome at far depth. Let opaque geometry reject hidden
+  // cloud pixels before shading, then draw transparent glass and rain.
+  mesh.frustumCulled=false;mesh.renderOrder=100;scene.add(mesh);
   return {update(camera,t,night,rain,fog,sunset,sun,cinematic,gps){
     mesh.position.copy(camera.position);uniforms.clock.value=t;uniforms.night.value=night;
     uniforms.rain.value=rain;uniforms.mist.value=fog;uniforms.sunset.value=sunset;

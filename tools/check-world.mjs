@@ -26,7 +26,7 @@ try {
     const page=await context.newPage();
     await page.goto(url);
     const stats=await checkBridges(page,city);
-    console.log(city,stats.results.length,'bridges,',stats.props,'fixture samples,',stats.intrusions,'intrusions');
+    console.log(city,stats.saved,'triangles skipped across two matching views,',stats.results.length,'bridges,',stats.props,'fixture samples,',stats.intrusions,'intrusions');
     assert.ok(stats.props>0 && stats.intrusions===0,'Obstruction check failed in '+city);
     assert.ok(stats.results.length>=minimum,'Too few crossings in '+city);
     for(const c of stats.results)assert.ok(c.entered&&c.exited&&!c.failed,JSON.stringify(c));
@@ -81,6 +81,36 @@ async function checkBridges(page,city){
   try{
    world.update(new T.PerspectiveCamera(),data.startPoint,2,0,0,{});
    await Promise.all([...data.chunks.values()].map(c=>c.task));
+   // Compare the same frozen scene with and without visibility filtering.
+   // Do not advance animation, traffic or lighting between captures.
+   const filtered=[];
+   scene.traverse(o=>{if(o.drawSceneryRanges)filtered.push([o,o.drawSceneryRanges]);});
+   if(!filtered.length)throw Error('No clustered scenery for '+city);
+   const gl=renderer.getContext();
+   renderer.setSize(320,180,false);
+   const camera=new T.PerspectiveCamera(61,320/180,.15,140000);
+   const {x,z}=data.startPoint;
+   const ground=data.getHeight(x,z);
+   function capture(){
+     world.render(camera,()=>renderer.render(scene,camera));
+     const pixels=new Uint8Array(320*180*4);
+     gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+     if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR||!pixels.some(v=>v!==pixels[0]))
+       throw Error('Invalid test frame in '+city);
+     return [pixels,renderer.info.render.triangles];
+   }
+   let saved=0;
+   for(const [height,dx,dz] of [[2,31,65],[135,-58,-31]]){
+     camera.position.set(x,ground+height,z);
+     camera.lookAt(x+dx,ground+1,z+dz);
+     const [actual,visible]=capture();
+     for(const [o] of filtered)o.drawSceneryRanges=null;
+     const [expected,total]=capture();
+     for(const [o,draw] of filtered)o.drawSceneryRanges=draw;
+     if(actual.some((v,i)=>v!==expected[i]))throw Error('Visibility changed rendered pixels in '+city);
+     saved+=total-visible;
+   }
+   if(gl.getExtension('WEBGL_multi_draw')&&saved<=0)throw Error('No triangles culled in '+city);
    const roads=[...data.chunks.values()].flatMap(c=>(c.features?.roads??[]).filter(r=>r.drivePoints).map(r=>({
     width:r.width,level:r.level,points:r.profile.map(p=>({x:p.x+c.ox,z:p.z+c.oz,y:p.y})),
    })));
@@ -168,7 +198,7 @@ async function checkBridges(page,city){
     }
     cases.push({coord,entered,exited,distance:Math.round(distances.at(-1)),bridgeTravel:Math.round(distances[segment]-span),maxDelta:+maxDelta.toFixed(3),maxGap:+maxGap.toFixed(2),failed});
    }
-   return {city,roads:roads.length,props,intrusions,results:cases};
+   return {city,roads:roads.length,props,intrusions,saved,results:cases};
   }finally{world.airports.dispose();world.dispose();renderer.dispose();}
  },city);
 }

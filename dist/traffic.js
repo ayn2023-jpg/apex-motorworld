@@ -55,6 +55,14 @@ const roadAxles={
 };
 
 const wheelGeometry=new WeakMap();
+// Only the populated prefix is referenced by this frame's instanced draw.
+function uploadInstances(attribute,count){
+  if(!attribute||!count)return;
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0,count*attribute.itemSize);
+  attribute.needsUpdate=true;
+}
+
 function setWheelAttributes(geometry,asset,capacity){
   geometry.setAttribute('motion',new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2).setUsage(THREE.DynamicDrawUsage));
   const cached=wheelGeometry.get(asset);
@@ -197,8 +205,11 @@ function drawPool(scene,capacity,night,assets) {
         }
       }
     }
-    for(const shell of shells)if(shell.count)shell.geometry.attributes.motion.needsUpdate=true;
-    for(const mesh of instances){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+    for(const shell of shells)uploadInstances(shell.geometry.attributes.motion,shell.count);
+    for(const mesh of instances){
+      uploadInstances(mesh.instanceMatrix,mesh.count);
+      uploadInstances(mesh.instanceColor,mesh.count);
+    }
   }
   return render;
 }
@@ -273,7 +284,11 @@ function drawSignals(scene,course,nearSignal) {
         }
       }
     }
-    for(const mesh of meshes){mesh.count=heads;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+    for(const mesh of meshes){
+      mesh.count=heads;
+      uploadInstances(mesh.instanceMatrix,heads);
+      uploadInstances(mesh.instanceColor,heads);
+    }
     poles.count=arms.count=supports;
     visors.count=heads*3;
   };
