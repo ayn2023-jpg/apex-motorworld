@@ -239,7 +239,9 @@ function drawSignals(scene,course,nearSignal) {
   const meshes=[body,plates,poles,arms,visors,stripes,...dots],o=new THREE.Object3D(),color=new THREE.Color();
   for(const mesh of meshes){mesh.frustumCulled=false;mesh.count=0;anchor.add(mesh);}
   let rendered=-Infinity,lastX=Infinity,lastZ=Infinity;
-  return (player,time)=>{
+  const glow=new THREE.PointLight(0xffffff,0,14,2);
+  anchor.add(glow);
+  return (player,time,dark=0)=>{
     if(time>=rendered&&time-rendered<.12&&Math.hypot(player.x-lastX,player.z-lastZ)<3.5)return;
     rendered=time;lastX=player.x;lastZ=player.z;
     anchor.position.set(Math.floor(player.x/256)*256,0,Math.floor(player.z/256)*256);
@@ -248,6 +250,10 @@ function drawSignals(scene,course,nearSignal) {
     const visible=all.filter(s=>Math.hypot(s.x-player.x,s.z-player.z)<285).sort((a,b)=>
       (a.x-player.x)**2+(a.z-player.z)**2-(b.x-player.x)**2-(b.z-player.z)**2).slice(0,maximum);
     let heads=0,supports=0;
+    const dusk=THREE.MathUtils.smoothstep(dark,.36,.78);
+    glow.visible=dusk>0;
+    glow.intensity=0;
+    for(const dot of dots)dot.material.emissiveIntensity=1.36+dusk*1.7;
     for(const s of visible){
       if(heads+s.route.section.count>maximum)break;
       const i=supports++;
@@ -264,6 +270,11 @@ function drawSignals(scene,course,nearSignal) {
       o.position.set((s.x+x)*.5-ax,armY,(s.z+z)*.5-az);o.scale.set(Math.hypot(x-s.x,z-s.z)+.21,1,1);
       o.updateMatrix();arms.setMatrixAt(i,o.matrix);
       const lit=signalColor(r,time);
+      if(i===0&&lit>=0&&lit<3){
+        glow.position.set(x-ax-r.fx*.42,armY-1.1,z-az-r.fz*.42);
+        glow.color.setHex(lampColors[lit]);
+        glow.intensity=36*dusk;
+      }
       for(let k=0;k<lanes;k++){
         const i=heads++,delta=k*r.section.pitch;
         const hx=x-r.fz*delta,hz=z+r.fx*delta;
@@ -1194,7 +1205,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};
     return {lead,left,right,lane};
   }
-  return {update,crossedRed,inSight,scan,render(player,dark,camera){renderPool(npcs,player,Math.min(1,acc/interval),dark,camera);renderSignals(player,clock);},contact,
+  return {update,crossedRed,inSight,scan,render(player,dark,camera){renderPool(npcs,player,Math.min(1,acc/interval),dark,camera);renderSignals(player,clock,dark);},contact,
     transferTo(next){next.restore?.(npcs,serial,passing);},
     restore(previous,nextSerial,priorPass){
       passing=priorPass;

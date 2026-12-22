@@ -1,6 +1,7 @@
 import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
 import {cycleLight} from './winter.js';
 import {orientRoadSpawn} from './road-navigation.js?v=30';
+import {dusk,lampPool} from './dusk.js';
 import * as THREE from './vendor/three.module.js';
 import { clamp, manhattan, mix, random, viewDistances } from './data.js?v=16';
 import { makeSky } from './atmosphere.js?v=27';
@@ -1182,7 +1183,8 @@ function makeStreetProps(tile,data,structures,course,debris) {
     }}});
     releases.push(release);
   }
-  group.userData.removeSolids=()=>releases.forEach(fn=>fn());
+  structures.lamps.sites.add(bulbs);
+  group.userData.removeSolids=()=>{structures.lamps.sites.delete(bulbs);releases.forEach(fn=>fn());};
   for(const [i,point] of crossings.entries()){
     move(point,.05);paint.setMatrixAt(i,temp.matrix);
   }
@@ -1266,7 +1268,7 @@ function makeRiver(mood,env,data) {
   const shore=data.shore?new THREE.TextureLoader().load(data.shore):null;
   const m=data.meta;
   const shader=new THREE.ShaderMaterial({
-    uniforms:{clock:{value:0},horizon:{value:new THREE.Color(mood.sky[1])},
+    uniforms:{waterSun:{value:new THREE.Vector3()},clock:{value:0},horizon:{value:new THREE.Color(mood.sky[1])},
       wetness:env.wet,nightAmount:env.night,shoreMap:{value:shore},shoreFrame:{value:new THREE.Vector4(m.minX,m.minZ,m.width,m.depth)},
       wakeCenter:{value:new THREE.Vector2()},travel:{value:new THREE.Vector2(0,1)},wakePower:{value:0},
       boatSize:{value:0},onBoat:{value:0},waveScale:{value:0},nearPatch:{value:0},patchActive:{value:0},
@@ -1291,6 +1293,7 @@ function makeRiver(mood,env,data) {
         gl_Position=projectionMatrix*viewMatrix*vec4(vRiver,1.);
       }`,
     fragmentShader:`varying vec3 vRiver;
+      uniform vec3 waterSun;
       uniform float clock;
       uniform vec3 horizon;
       uniform float wetness;
@@ -1333,7 +1336,16 @@ function makeRiver(mood,env,data) {
         float wide=(current*.036+crosswind*.022)*(1.-smoothstep(900.,4200.,range));
         vec3 salt=harborColor(depth);
         float faces=clamp(.98+dot(slope,vec2(1.24,.84))+wide,.67,1.30);
-        vec3 color=salt*faces;
+        vec3 viewDir=normalize(cameraPosition-vRiver);
+        vec3 normalWave=normalize(vec3(-slope.x,1.,-slope.y));
+        float nv=clamp(dot(normalWave,viewDir),0.,1.);
+        vec3 reflected=reflect(-viewDir,normalWave);
+        float pathLength=max(.0,depth)/sqrt(.44+.56*nv*nv);
+        vec3 passLight=exp(-vec3(.39,.15,.09)*pathLength);
+        vec3 volume=mix(mix(salt,vec3(.014,.11,.18),.52),salt,passLight);
+        vec3 skyLight=mix(horizon,vec3(.06,.29,.67),sqrt(clamp(reflected.y,0.,1.)));
+        vec3 color=mix(volume*faces,skyLight,.024+.976*pow(1.-nv,5.));
+        color+=vec3(1.,.78,.46)*pow(clamp(dot(reflected,waterSun),0.,1.),155.)*2.4*(1.-wetness)*(1.-nightAmount);
         float ripple=sin(depth*.92-clock*1.15+sin(p.x*.095+p.y*.103)*1.32);
         float shoreFoam=exp(-depth*.23)*smoothstep(.72,1.,ripple)*smoothstep(-.29,.74,crosswind)*.47;
         float breaking=smoothstep(.10,.25,dot(slope,vec2(.87,.49)))*smoothstep(.37,.91,current)*(.15+wetness*.17);
@@ -1520,7 +1532,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   sun.shadow.mapSize.set(quality.shadow,quality.shadow);
   Object.assign(sun.shadow.camera,{left:-91,right:91,top:91,bottom:-91,near:8,far:995});
   sun.shadow.normalBias=.21;sun.shadow.bias=-.00017;
-  const fill=new THREE.HemisphereLight(night?0x9bb3ea:0xe8f2fc,night?0x302a37:0x8b7666,night?.76:1.65);
+  const fill=new THREE.HemisphereLight(night?0x9bb3ea:0xc7e3ff,night?0x302a37:0x8b7666,night?.76:1.65);
   const coverage=!data.leftHandTraffic&&aerial?{
     columns:Math.ceil(meta.width/meta.tileSize),rows:Math.ceil(meta.depth/meta.tileSize),
     x:Math.floor(meta.minX/meta.tileSize),z:Math.floor(meta.minZ/meta.tileSize),
@@ -1548,6 +1560,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     new THREE.BoxGeometry(.45,.115,.24).translate(1.75,6.88,0),
   ];
   const structures={
+    lamps:lampPool(scene),
     pole:mergeGeometries(postParts),
     bulb:new THREE.BoxGeometry(.30,.026,.13).translate(1.78,6.817,0),
     stripe:new THREE.PlaneGeometry(.45,2.8).rotateX(-Math.PI/2),
@@ -1557,6 +1570,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     paint:new THREE.MeshStandardMaterial({color:0xc4c4bd,roughness:.76,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),
     iron:new THREE.MeshStandardMaterial({color:0x3c3b38,metalness:.66,roughness:.67}),
   };
+  structures.bulb.computeBoundingSphere();
   for(const geometry of postParts)geometry.dispose();
   const controller=new AbortController();
   let failedTiles=0,active=0,isDisposed=false,pumpTime=-1,lastTime=0,lastFlightMode=false,lastCoarseFlight=false;
@@ -1733,9 +1747,11 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     if(surveyView){scene.fog.near=camera.position.y*.96;scene.fog.far=camera.far*1.46;}
     scene.fog.color.copy(uni.horizon.value);
     const darkness=environment.night.value;
-    sun.intensity=mix(day||cycling?3.25:2.77,.49,darkness)*(1-rain*.69-fog*.23);
-    fill.intensity=mix(1.27,.60,darkness)*(1-rain*.29);
-    structures.light.emissiveIntensity=mix(.05,1.55,darkness);
+    sun.intensity=mix(day||cycling?3.96:3.48,.52,darkness)*(1-rain*.69-fog*.23);
+    fill.intensity=mix(1.62,.63,darkness)*(1-rain*.29);
+    structures.light.emissiveIntensity=.05+4*dusk(darkness);
+    structures.lamps.update(carPosition,clock,darkness);
+    river.userData.materials[0].uniforms.waterSun.value.copy(sunlight).normalize();
     sun.target.position.copy(carPosition);
     sun.position.copy(carPosition).add(sunlight);
     river.update(camera.position,carPosition,clock,uni.horizon.value,vehicle,scene.fog.far);

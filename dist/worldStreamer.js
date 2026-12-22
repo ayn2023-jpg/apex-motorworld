@@ -129,7 +129,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
   const data=course.data,source=data.tileSource,tiles=data.chunks,images=data.images,roofs=roofImagery(),
     materials=worldMaterials(roofs,source,options),bubble=detailBubble(scene,source,options),relief=facadeRelief(scene);
   const signs=source?gtSigns(scene):null;
-  const ambient=new T.HemisphereLight(0xd4e4f6,0x897c67,1.7),sun=new T.DirectionalLight(0xffe0ba,2.8);
+  const ambient=new T.HemisphereLight(0xc6e3ff,0x97897b,1.7),sun=new T.DirectionalLight(0xffe0ba,2.8);
   const shadowSize=source&&options.gtAsset&&!quality.performance?4096:quality.shadow;
   sun.castShadow=true;sun.shadow.mapSize.set(shadowSize,shadowSize);
   Object.assign(sun.shadow.camera,{left:-112,right:112,top:112,bottom:-112,near:5,far:1350});
@@ -365,14 +365,15 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       if(!source&&(Math.floor(u*262144)!==roofs.center.x||Math.floor(v*262144)!==roofs.center.y||key!==roofRetryKey)){roofs.update(u,v);roofRetryKey=key;}
       if(graphDirty&&t-graphTime>2){roads();graphTime=t;}
       rain=wet;dark=options.daylight==='night'?1:options.daylight==='cycle'?(1-Math.cos(t*.006))*.5:0;
-      ambient.intensity=1.27-dark*.98;sun.intensity=(3.15-dark*2.86)*(1-.46*wet);
+      ambient.intensity=1.69-dark*1.21;sun.intensity=(3.96-dark*3.6)*(1-.46*wet);
       const palette=options.lightingStyle;
       const sunset=options.daylight==='golden'?(palette==='blue'?.33:1):
         options.daylight==='cycle'?Math.pow(Math.sin(t*.006),2)*.85:palette==='warm'?.28:0;
       const angle=options.daylight==='cycle'?t*.006:0;
       sunDirection.set(-.62*Math.cos(angle)+.4*Math.sin(angle),.66-sunset*.54,.43).normalize();
       sun.target.position.copy(p);sun.position.copy(p).addScaledVector(sunDirection,850);
-      sun.color.setRGB(1,.97-.24*sunset,(palette==='blue'?.93:.85)-.39*sunset);
+      sun.color.setRGB(1,.89-.26*sunset,(palette==='blue'?.78:.71)-.39*sunset).lerp(ambient.color,dark);
+      materials.common.sunDir.value.copy(sunDirection);
       scene.environmentIntensity=(.9-.77*dark)*(1-.27*wet);
       sky.update(camera,t,dark,wet,fog,sunset,sunDirection,options.ultraFx==='on',source?data.toGPS(p.x,p.z):null);
       scene.background.setRGB(.39-dark*.36,.56-dark*.51,.68-dark*.60);scene.fog.color.copy(scene.background);

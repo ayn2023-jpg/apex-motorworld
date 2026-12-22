@@ -1,4 +1,8 @@
-## GT 1:1 graphics update
+## GT 1:1 | Dusk and daylight
+
+- Warmer sunlight and cooler sky light bring out paint, pavement and building detail. Nearby streetlamps brighten at dusk and the closest traffic signal casts light in its current color.
+- Live World now samples clouds through a layer of moving air. Waves reflect the sky and sun, with water color changing by depth and viewing angle. Reflections do not include surrounding scenery.
+- The renderer skips hidden scenery and groups compatible draws. Street lighting is limited to three nearby lamps and one signal to keep the cost predictable.
 
 - **Settings → Graphics API** lets you switch between DirectX 11 and DirectX 12 (11On12) on Windows. Restart the app to apply a change. The label reports the active driver. DirectX 11 remains the default.
 - **Graphics quality → Performance** reduces distant scenery detail, uses lighter shadows and disables multisample antialiasing during driving. It keeps the original car meshes and driving physics. Choose Balanced, High or Ultra to restore the previous rendering options.

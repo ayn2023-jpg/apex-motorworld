@@ -22,30 +22,30 @@ export function streamSky(scene,edition,options) {
     });
     stars.colorSpace=T.SRGBColorSpace;stars.wrapS=T.RepeatWrapping;
     uniforms.starMap={value:stars};uniforms.skymotion={value:new T.Vector2()};
-    uniforms.cameraAltitude={value:0};uniforms.premiumClouds={value:options.gtAsset?1:0};
   }
+  uniforms.cameraAltitude={value:0};uniforms.premiumClouds={value:options.quality==='ultra'||options.gtAsset?1:0};
   const material=new T.ShaderMaterial({side:T.BackSide,depthTest:true,depthFunc:T.LessEqualDepth,depthWrite:false,uniforms,
     vertexShader:'varying vec3 direction;void main(){direction=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}',
     fragmentShader:`varying vec3 direction;uniform sampler2D noiseMap;uniform vec2 wind;
     uniform float clock,night,rain,mist,sunset,cloudLayer,skyBlue;uniform vec3 sunDir;
-    ${edition?`uniform sampler2D starMap;uniform vec2 skymotion;uniform float cameraAltitude,premiumClouds;
+    ${edition?`uniform sampler2D starMap;uniform vec2 skymotion;`:''}
+    uniform float cameraAltitude,premiumClouds;
     float cloudDensity(vec3 at){
-      vec2 p=at.xz*.00052+wind+vec2(clock*.00035,clock*.00014);
-      p+=vec2(texture2D(noiseMap,p*.42).r,texture2D(noiseMap,p*.51+.33).r)*.14;
-      float y=at.y*.003;
+      vec2 p=at.xz*.000014+wind+vec2(clock*.00013,clock*.00005);
+      p+=vec2(texture2D(noiseMap,p*.42).r,texture2D(noiseMap,p*.51+.33).r)*.006;
+      float y=(at.y-1500.)*.00042;
       float detail=texture2D(noiseMap,p+vec2(y*.013,y*.023)).r*.75+
         texture2D(noiseMap,p*3.3-vec2(y*.017,y*.009)).r*.25;
-      return smoothstep(.47-rain*.12,.71-rain*.08,detail)*
+      return smoothstep(.52-rain*.16,.79-rain*.11,detail)*
         smoothstep(1150.,1370.,at.y)*(1.-smoothstep(1700.,1850.,at.y));
     }
     float phase(float g,float mu){
       return (1.-g*g)/pow(max(.06,1.+g*g-2.*g*mu),1.5);
     }
-    `:''}
     void main(){
       vec3 ray=normalize(direction);float h=max(0.,ray.y), facing=max(0.,dot(ray,sunDir));
       vec3 horizon=mix(mix(vec3(.52,.67,.78),vec3(.53,.78,.98),skyBlue),vec3(.82,.44,.26),sunset*(.3+.7*facing));
-      vec3 zenith=mix(mix(vec3(.095,.29,.53),vec3(.067,.34,.80),skyBlue),vec3(.22,.21,.34),sunset);
+      vec3 zenith=mix(mix(vec3(.068,.31,.72),vec3(.067,.34,.80),skyBlue),vec3(.22,.21,.34),sunset);
       vec3 sky=mix(horizon,zenith,sqrt(h));sky=mix(sky,vec3(.012,.024,.052)+.024*(1.-h),night);
       sky+=vec3(1.,.74,.48)*(pow(facing,9000.)*3.+pow(facing,33.)*.16)*(1.-night)*(1.-rain);
       ${edition?`if(night>.01&&h>.01){
@@ -56,7 +56,7 @@ export function streamSky(scene,edition,options) {
         vec3 star=texture2D(starMap,starUV).rgb;
         sky+=star*night*smoothstep(.015,.19,h)*(1.-mist)*(1.-rain*.74)*1.65;
       }`:''}
-      ${edition?`if(cloudLayer>.5&&abs(ray.y)>.008){
+      if(cloudLayer>.5&&abs(ray.y)>.008){
         float a=(1150.-cameraAltitude)/ray.y,b=(1850.-cameraAltitude)/ray.y;
         float start=max(0.,min(a,b)),stop=min(12500.,max(a,b));
         float samples=mix(6.,11.,premiumClouds);
@@ -69,23 +69,16 @@ export function streamSky(scene,edition,options) {
             float wave=start+(float(i)+.5)*stepSize;
             vec3 p=vec3(0.,cameraAltitude,0.)+ray*wave;
             float density=cloudDensity(p)*smoothstep(0.,40.,wave);
-            float extinction=exp(-density*stepSize*.0042);
-            float shadow=exp(-cloudDensity(p+sunDir*155.)*.95-cloudDensity(p+sunDir*310.)*.55);
-            vec3 daylight=mix(vec3(.55,.64,.75),vec3(.97,.94,.86),shadow);
+            if(density<.001)continue;
+            float extinction=exp(-density*min(240.,stepSize)*.0042);
+            float shadow=night>.995?0.:exp(-cloudDensity(p+sunDir*155.)*.95-cloudDensity(p+sunDir*310.)*.55);
+            vec3 daylight=mix(vec3(.42,.59,.83),mix(vec3(1.16,1.10,.98),vec3(1.36,.74,.39),sunset),shadow);
             vec3 lit=mix(daylight*(.78+.085*scatter),vec3(.025,.039,.063),night);
             light+=trans*(1.-extinction)*lit;trans*=extinction;
           }
-          sky=sky*trans+light;
+          sky=mix(sky,sky*trans+light,1.-smoothstep(3600.,9600.,start));
         }
-      }`:`if(h>.015&&cloudLayer>.5){
-        vec2 p=ray.xz/(h+.16)*.019+wind+vec2(clock*.00013,clock*.000048);
-        float shape=texture2D(noiseMap,p).r*.60+texture2D(noiseMap,p*2.13).r*.28+texture2D(noiseMap,p*5.03).r*.12;
-        float shadow=smoothstep(.48,.82,shape);
-        float cover=smoothstep(.50-.17*rain,.70-.12*rain,shape)*smoothstep(.015,.14,h);
-        vec3 cloud=mix(vec3(.95,.93,.87),vec3(.45,.55,.64),shadow);
-        cloud=mix(cloud,vec3(.40,.46,.52),rain*.74)*(1.-night*.93);
-        sky=mix(sky,cloud,cover);
-      }`}
+      }
       sky=mix(sky,mix(horizon,vec3(.052,.065,.084),night),mist*.72*(1.-h*.6));
       gl_FragColor=vec4(sky,1.);
       #include <tonemapping_fragment>
@@ -100,9 +93,9 @@ export function streamSky(scene,edition,options) {
     uniforms.rain.value=rain;uniforms.mist.value=fog;uniforms.sunset.value=sunset;
     uniforms.skyBlue.value=options.lightingStyle==='blue'?1:0;
     uniforms.sunDir.value.copy(sun);uniforms.cloudLayer.value=cinematic&&!edition?0:1;
-    uniforms.wind.value.set(camera.position.x*.000002,camera.position.z*.000002);
+    uniforms.wind.value.set(camera.position.x*.000014,camera.position.z*.000014);
+    uniforms.cameraAltitude.value=camera.position.y;
     if(gps&&stars){
-      uniforms.cameraAltitude.value=camera.position.y;
       const sinceJ2000=Date.now()/86400000-10957.5;
       const angle=((280.46061837+360.98564736629*sinceJ2000+gps.lon)%360)*Math.PI/180;
       uniforms.skymotion.value.set(gps.lat*Math.PI/180,angle);

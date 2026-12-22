@@ -1,10 +1,11 @@
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
+import {dusk,lampPool} from './dusk.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 
 export function worldMaterials(roofs,edition,options){
   const time={value:0},wet={value:0},night={value:0},wake={value:new T.Vector4()},heading={value:0};
-  const common={time,wet,night,wake,heading,origin:{value:new T.Vector2()},trail:{value:Array.from({length:12},()=>new T.Vector4(0,0,-1e5,0))}};
+  const common={sunDir:{value:new T.Vector3()},time,wet,night,wake,heading,origin:{value:new T.Vector2()},trail:{value:Array.from({length:12},()=>new T.Vector4(0,0,-1e5,0))}};
   const standard=(color,roughness)=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide});
   const building=standard(0xe3ded2,.77);
   const loader=new T.TextureLoader();
@@ -182,7 +183,7 @@ export function worldMaterials(roofs,edition,options){
     fragmentShader:`
     #include <logdepthbuf_pars_fragment>
     varying vec3 sea;varying vec2 localWater;varying float crest;
-    uniform sampler2D coast;uniform float tileSize;uniform vec4 trail[12];uniform float time,night,wet,heading;uniform vec4 wake;uniform vec2 origin;
+    uniform vec3 sunDir;uniform sampler2D coast;uniform float tileSize;uniform vec4 trail[12];uniform float time,night,wet,heading;uniform vec4 wake;uniform vec2 origin;
     void main(){
     #include <logdepthbuf_fragment>
     vec2 p=mod(sea.xz+origin,32768.),worldXZ=sea.xz+origin,wind=normalize(vec2(.8,.45));vec2 n=vec2(0.);
@@ -205,9 +206,17 @@ export function worldMaterials(roofs,edition,options){
     float ripple=sin(dot(d,forward)*1.6-time*3.8)*exp(-abs(dot(d,vec2(forward.y,-forward.x)))*.21);
     n+=forward*ripple*wake.z*.12*smoothstep(0.,5.,behind)*(1.-smoothstep(4.,55.,behind));
     N=normalize(vec3(n.x,1.,n.y));
-    float absorb=1.-exp(-2.4*deep);
-    vec3 teal=mix(vec3(.20,.46,.38),vec3(.043,.30,.31),absorb);
-    vec3 color=mix(mix(teal,vec3(.014,.066,.13),deep*deep),vec3(.32,.50,.62),fres)+vec3(pow(max(.0,dot(reflect(-V,N),normalize(vec3(-.4,.61,.7)))),82.))*.85;
+    float incidence=clamp(dot(N,V),0.,1.);
+    fres=.022+.978*pow(1.-incidence,5.);
+    vec3 R=reflect(-V,N);
+    float path=(.25+deep*13.)/sqrt(.44+.56*incidence*incidence);
+    vec3 transmission=exp(-path*vec3(.54,.19,.105));
+    vec3 scatter=mix(vec3(.024,.32,.32),vec3(.008,.068,.155),smoothstep(.5,12.,path));
+    vec3 body=vec3(.34,.52,.43)*transmission+scatter*(1.-transmission);
+    vec3 sky=mix(vec3(.63,.79,.97),vec3(.065,.28,.72),sqrt(clamp(R.y,0.,1.)));
+    float sunHit=clamp(dot(R,sunDir),0.,1.);
+    vec3 color=mix(body,mix(sky,vec3(.35,.44,.54),wet),fres)
+      +vec3(1.,.79,.46)*(pow(sunHit,170.)*2.7+pow(sunHit,18.)*.18)*(1.-wet)*(1.-night);
     float opacity=mix(.38,.982,smoothstep(0.,.93,deep));
     opacity=mix(opacity,1.,clamp(fres+foam*.56,0.,1.));
     gl_FragColor=vec4(mix(color,vec3(.65,.77,.78),clamp(foam*.8,0.,1.))*(1.-night*.79),opacity);
@@ -268,7 +277,7 @@ export function detailBubble(scene,edition,options){
     new T.CylinderGeometry(.086,.089,.045,8).rotateZ(Math.PI/2).translate(-.174,0,0),
   ]),0xa64130,60);
   const rails=pool(new T.BoxGeometry(1,.32,.15),0xa8adb0,400);
-  const light=new T.PointLight(0xffdfa3,0,35);root.add(light);
+  const lamps=lampPool(scene);bulbs.geometry.computeBoundingSphere();lamps.sites.add(bulbs);
   const transform=new T.Object3D();let lastX=Infinity,lastZ=Infinity,lastVersion=-1;
   const detailedTrees=[],treeTextures=new Set();
   let disposed=false,lastDensity=null;
@@ -301,12 +310,12 @@ export function detailBubble(scene,edition,options){
     transform.rotation.y=yaw;transform.position.set(x,y,z);transform.scale.set(a,b,c);transform.updateMatrix();mesh.setMatrixAt(mesh.count++,transform.matrix);
   }
   return {update(pos,tiles,version,t,dark){
-    wind.value=t;bulbs.material.emissive.setHex(0xffc97a);bulbs.material.emissiveIntensity=dark*2;
-    light.intensity=dark*42;
+    wind.value=t;bulbs.material.emissive.setHex(0xffc97a);bulbs.material.emissiveIntensity=.06+4*dusk(dark);
+    lamps.update(pos,t,dark);
     const density=options?.foliageDensity??'normal';
     if(Math.hypot(lastX-pos.x,lastZ-pos.z)<10&&version===lastVersion&&density===lastDensity)return;
     lastX=pos.x;lastZ=pos.z;lastVersion=version;lastDensity=density;root.position.set(pos.x,0,pos.z);
-    for(const part of parts)part.count=0;let nearest=Infinity;
+    for(const part of parts)part.count=0;
     const chunks=edition?[...tiles]:tiles;
     for(const tile of chunks){if(!tile.features||pos.x<tile.ox-80||pos.z<tile.oz-80||pos.x>tile.ox+tile.size+80||pos.z>tile.oz+tile.size+80)continue;
       for(const p of [...tile.features.trees,...tile.features.fixtures]){
@@ -327,7 +336,7 @@ export function detailBubble(scene,edition,options){
           place(poles,x,y+3.5,z,1,1,1,yaw);
           place(bulbs,x+1.36*Math.cos(yaw),y+7.04,z-1.36*Math.sin(yaw));
           if(p.hydrant)place(hydrants,x+Math.cos(p.angle)*1.3,y+.25,z+Math.sin(p.angle)*1.3,1,1,1,yaw);
-          if(r<nearest){nearest=r;light.position.set(x,y+6.7,z);}}
+          }
       }
     }
     if(grass.count<6500){
@@ -346,6 +355,6 @@ export function detailBubble(scene,edition,options){
         }
       }
     }
-    light.visible=Number.isFinite(nearest);for(const m of parts)m.instanceMatrix.needsUpdate=true;
-  },dispose(){disposed=true;scene.remove(root);for(const m of parts){m.geometry.dispose();m.material.dispose();m.dispose();}for(const texture of treeTextures)texture.dispose();treeTextures.clear();}};
+    for(const m of parts)m.instanceMatrix.needsUpdate=true;
+  },dispose(){disposed=true;lamps.dispose();scene.remove(root);for(const m of parts){m.geometry.dispose();m.material.dispose();m.dispose();}for(const texture of treeTextures)texture.dispose();treeTextures.clear();}};
 }
