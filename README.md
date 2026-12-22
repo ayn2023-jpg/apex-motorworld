@@ -1,8 +1,12 @@
-# GT 1:1
+# Grand Touring 1:1
 
-A Windows driving and flight app with a streamed world, a full-detail garage, a bundled New York City survey, and seven offline regions in Japan.
+Drive and fly on Windows. Explore live maps in World or choose one of seven bundled regions in Japan for offline play.
 
-[Windows installer](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) · [All releases and checksums](https://github.com/ayn2023-jpg/apex-motorworld/releases) · [Project website](https://ayn2023-jpg.github.io/apex-motorworld/) · [Report an issue](https://github.com/ayn2023-jpg/apex-motorworld/issues)
+[**Download Windows Setup**](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) · [All releases and checksums](https://github.com/ayn2023-jpg/apex-motorworld/releases) · [Project website](https://ayn2023-jpg.github.io/apex-motorworld/) · [Report an issue](https://github.com/ayn2023-jpg/apex-motorworld/issues)
+
+**Returning players** can open **Settings → Windows updates → Update and restart**. Your driver profile carries over.
+
+**Lighting update** · Try a night drive in Miami for warm pools of streetlight, or head to the waterfront for wave reflections. Use Balanced graphics and adaptive resolution as a starting point.
 
 ![GT 1:1 World launcher](site/screenshots/gt11-world-launcher.png)
 
