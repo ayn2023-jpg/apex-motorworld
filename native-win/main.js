@@ -46,6 +46,21 @@ function landscape(scene,map,road){
    }
  });
 }
+// Some GLBs share a vertex buffer between body and wheels. Only referenced
+// vertices describe a wheel's actual axle, even if the bounds cover the car.
+function wheelBounds(node){
+ const min=new V(Infinity,Infinity,Infinity),max=new V(-Infinity,-Infinity,-Infinity),p=new V();
+ for(const m of [node,...node.getChildMeshes()]){
+   const v=m.getVerticesData?.('position');if(!v)continue;
+   const matrix=m.computeWorldMatrix(true),idx=m.getIndices();
+   for(let k=0;k<(idx?.length||v.length/3);k++){
+     const i=(idx?.length?idx[k]:k)*3;
+     V.TransformCoordinatesFromFloatsToRef(v[i],v[i+1],v[i+2],matrix,p);
+     min.minimizeInPlace(p);max.maximizeInPlace(p);
+   }
+ }
+ return {min,max};
+}
 async function model(scene,car,root,wheels){
  if(car.commercial){
    const a=commercialTraffic({separateWheels:true}).find(x=>x.kind===car.commercial);
@@ -63,6 +78,11 @@ async function model(scene,car,root,wheels){
  }
  const asset=await B.SceneLoader.ImportMeshAsync('','app:///assets/cars/',car.model+'.glb',scene);
  const body=asset.meshes[0];
+ for(const node of body.getDescendants()){
+   if((car.id==='nissan-titan'&&/^Cube_Cube[._]?001$/i.test(node.name))||
+      (car.id==='toyota-supra'&&/^Plane[._]?028$/i.test(node.name)))node.dispose();
+   else if(/(?:^|_)Controller(?:_|$)/i.test(node.name))node.setEnabled(false);
+ }
  const bounds=body.getHierarchyBoundingVectors(true);
  const size=bounds.max.subtract(bounds.min);
  const scale=(car.importedLength??(car.model==='c44'?5.62:4.55))/size.z;
@@ -75,10 +95,10 @@ async function model(scene,car,root,wheels){
  root.computeWorldMatrix(true);
  for(const obj of root.getDescendants())obj.computeWorldMatrix(true);
  for(const node of root.getDescendants().filter(n=>/Wheel_(FL|FR|RL|RR)$/i.test(n.name))){
-   const box=node.getHierarchyBoundingVectors(true);
+   const box=wheelBounds(node);
    if(!Number.isFinite(box.min.y+box.max.y))continue;
    const pivot=new B.TransformNode('hub',scene);
-   pivot.position.copyFrom(car.model==='c44'?node.getAbsolutePosition():box.min.add(box.max).scale(.5));
+   pivot.position.copyFrom(box.min.add(box.max).scale(.5));
    pivot.setParent(root);
    pivot.rotationQuaternion=null;pivot.rotation.setAll(0);
    const spin=new B.TransformNode('rotation',scene);spin.parent=pivot;
