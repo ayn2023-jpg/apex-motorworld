@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   native:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[reuse native]')
     runs-on: windows-latest
     timeout-minutes: 95
     strategy:

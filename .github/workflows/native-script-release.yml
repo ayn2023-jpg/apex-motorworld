@@ -1,0 +1,43 @@
+name: Publish native gameplay update
+on:
+  push:
+    tags: ['native-v1.9.35-preview']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Reuse verified native runtimes and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip=Grand-Touring-Windows-DX11-DX12.zip
+          gh release download native-v1.9.34-preview -p "$zip"
+          echo "ac6f5a9ce12f2bbd92cd6ceae32b9a1f02d0f73dd58baa73613bc1c4343120bf  $zip" | sha256sum -c -
+      - name: Bundle gameplay and check archive
+        run: |
+          node native-win/check.mjs
+          node native-win/modules.mjs
+          npm install --no-save --prefix build fflate@0.8.2 esbuild@0.25.12
+          cp build/node_modules/fflate/esm/browser.js build/fflate.mjs
+          build/node_modules/.bin/esbuild native-win/main.js --bundle --format=iife --target=es2022 --outfile=Scripts/experience.js
+          cp native-win/README.md build/README.md
+          zip=Grand-Touring-Windows-DX11-DX12.zip
+          zip -q "$zip" Scripts/experience.js
+          zip -qj "$zip" build/README.md
+          unzip -p "$zip" Scripts/experience.js | cmp - Scripts/experience.js
+          unzip -tq "$zip"
+          test "$(unzip -Z -t "$zip" | awk '{print $3}')" -le 4000000000
+      - name: Publish downloadable ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Grand-Touring-Windows-DX11-DX12.zip --verify-tag --prerelease --latest=false --title "GT 1:1 | NYC street life 1.9.35" --notes-file native-win/README.md

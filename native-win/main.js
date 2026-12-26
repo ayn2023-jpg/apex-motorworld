@@ -127,7 +127,7 @@ async function start(){
    const driver=new B.TransformNode('vehicle',scene),body=new B.TransformNode('body',scene),wheels=[];
    body.parent=driver;
    await model(scene,car,body,wheels);
-   const world=cfg.kind==='track'?null:await openMap(scene,cfg,geometry);
+   const world=cfg.kind==='track'?null:await openMap(scene,cfg,geometry,driver,car);
    const track=world?{name:world.course.spawn().name}:tracks[ti];
    let course=world?.course;
    if(!world){const gen=generate(track);course=gen.course;landscape(scene,gen.map,gen.road)}
@@ -172,7 +172,7 @@ engine.runRenderLoop(()=>{
  if(tap(80)&&!flight)vehicle.togglePark();
  if(tap(67))current.cam=1-current.cam;
  if(tap(76)&&flight)flight.toggleGear();
- if(tap(70)&&flight)flight.changeFlaps(1);
+ if(flight&&tap(70))flight.changeFlaps(1);
  if(tap(86)&&flight)flight.changeFlaps(-1);
  const input=flight?{pitch:+key(40)-key(38),roll:+key(37)-key(39),rudder:+key(65)-key(68),throttle:+key(87)-key(83),brake:+key(32)}:
  {steer:Number(key(65)||key(37))-Number(key(68)||key(39)),throttle:Number(key(87)||key(38)),brake:Number(key(83)||key(40)),hand:key(32)};
@@ -180,12 +180,12 @@ engine.runRenderLoop(()=>{
  if(!loading)acc+=dt;
  while(acc>=1/120){
    if(flight)flight.update(1/120,input);
-   else{world?.step(1/120,vehicle.state,elapsed-acc);vehicle.update(1/120,world?.walk?.person?{steer:0,throttle:0,brake:0,hand:true}:input,wet,false,true)}
+   else{world?.step(1/120,vehicle.state,elapsed-acc,wet);vehicle.update(1/120,world?.walk?.person?{steer:0,throttle:0,brake:0,hand:true}:input,wet,false,true)}
    acc-=1/120;
  }
  const s=(flight||vehicle).state,p=s.road,fx=Math.sin(s.yaw),fz=Math.cos(s.yaw);
  const x=s.x-(world?.ox??0),z=s.z-(world?.oz??0);
- world?.update(world.walk?.person||s,elapsed);
+ world?.update(world.walk?.person?.x!==undefined?world.walk.person:s,elapsed);
  world?.finish?.update(elapsed,wet);
  const walking=!flight&&world?.walk?.update(s,dt,tap,camera);
  if(flight){
@@ -205,7 +205,7 @@ engine.runRenderLoop(()=>{
  }
  water?.setFloat('clock',elapsed);
  if(!loading&&elapsed-last>.25){
-   gtCaption(walking?'GT 1:1 | '+walking:'GT 1:1 | '+(world?.walk?'X walk | ':'')+track.name+' | '+(flight?'Flight '+Math.round(s.y)+' m':car.name)+' | '+Math.round(Math.abs(s.v)*2.237)+' mph | '+Math.round(engine.getFps())+' FPS | '+(world?'G flight | ':'')+'C view | R reset | Esc menu');
+   gtCaption(walking?'GT 1:1 | '+walking:'GT 1:1 | '+(world?.walk?'F / X walk | ':'')+track.name+' | '+(flight?'Flight '+Math.round(s.y)+' m':car.name)+' | '+Math.round(Math.abs(s.v)*2.237)+' mph | '+Math.round(engine.getFps())+' FPS | '+(world?'G flight | ':'')+'C view | R reset | Esc menu');
    last=elapsed;
  }
  scene.render();

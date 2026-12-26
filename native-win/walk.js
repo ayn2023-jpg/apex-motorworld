@@ -1,5 +1,5 @@
 // First-person exploration, in the local frame of the closest street entrance.
-export function walking(scene,data,ox,oz,tiles){
+export function walking(scene,data,ox,oz,tiles,board,locals){
  const B=BABYLON, V=B.Vector3, key=globalThis.gtKey;
  const palette=new Map(),near=new Map();
  let person,inside,chair,heading,speed=0,floor=1,target=1,lift='IDLE',clock=0,hint='';
@@ -40,6 +40,7 @@ export function walking(scene,data,ox,oz,tiles){
    r.light=new B.PointLight('light_socket',new V(0,2.35,-3),scene);
    r.light.parent=group;r.light.range=5;r.light.intensity=1.2;
    const side=seed%2?1:-1;
+   if(n>1||seed%3===0)locals.attendant(group,side);
    r.seat=box(group,.8,.48,1.55,side*1.8,.24,-2.8,'#323F48');
    box(group,.18,.96,1.55,side*2.16,.48,-2.8,'#323F48');
    box(group,.8,.92,2,-side*1.8,.46,-3,'#805039');
@@ -54,10 +55,9 @@ export function walking(scene,data,ox,oz,tiles){
    person.x=a.x+u*a.nz+v*a.nx;person.z=a.z-u*a.nx+v*a.nz;
  }
  function update(s,dt,tap,camera){
-   if(tap(88)&&!inside&&Math.abs(s.v)<1){
-     if(person&&Math.hypot(person.x-s.x,person.z-s.z)<6)person=null;
-     else if(!person){person={x:s.x+2*Math.cos(s.yaw),z:s.z-2*Math.sin(s.yaw)};heading=s.yaw;speed=0}
-   }
+   const transition=board.update(s,person,heading,dt,tap,camera,inside);
+   if(transition?.done){person=transition.person;heading=s.yaw;speed=0}
+   if(board.busy)return transition.message;
    const p=person||s;
    let closest,dist=Infinity;
    for(const tile of tiles.values())for(const a of tile.doors||[]){
@@ -77,7 +77,7 @@ export function walking(scene,data,ox,oz,tiles){
    const fx=Math.sin(heading),fz=Math.cos(heading);
    let u=0,v=0;
    if(a)[u,v]=local(a,p.x,p.z);
-   hint='WASD walk | arrows turn | X by car';
+   hint=transition?.message||'WASD walk | arrows turn | F / X by car';
    if(inside){
      hint=(a.name||a.shop||a.amenity||a.office||'Lobby')+' | Floor '+floor;
      if(chair||Math.hypot(u-r.seat.position.x,v+2.8)<1.45){
@@ -120,5 +120,5 @@ export function walking(scene,data,ox,oz,tiles){
    camera.setTarget(camera.position.add(new V(fx,-.12,fz)));
    return hint;
  }
- return {update,get person(){return person}};
+ return {update,get person(){return person||board.busy}};
 }

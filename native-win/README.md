@@ -2,6 +2,12 @@
 
 Download **Grand-Touring-Windows-DX11-DX12** from the release below. Extract the entire ZIP, then open **GrandTouring.exe**. The two GT-D3D executables are the rendering engines. Leave the DLLs, Scripts and assets folders beside them.
 
+## NYC street life • 1.9.35
+
+Stop on a clear road in Midtown. Press **F** or **X** to step out. Walk back near either front door and press again to board. A blocked exit or speed above 5 mph prevents entry or exit. The camera and arm follow estimated sockets. The Model X has named front door parts for hinge animation. Other vehicles retain fixed panels. Aircraft use G as before.
+
+This experimental update adds local sidewalk walkers, some lobby attendants, predictive pedestrian braking and rear light indicators. Crowd movement uses terrain cells and separation steering. It does not implement full ORCA, crossing schedules, carjacking, ragdolls or full-body IK. The existing road graph still drives traffic.
+
 ## NYC street preview
 
 Select World and Midtown. Stop the car and press **X** to walk. Move with WASD, turn with the arrow keys, hold Shift to run. Return within six meters of the car and press X to drive. Approach a sliding glass entrance on foot. Use E by the bench or the rear lift, Up/Down to select a floor, E to confirm.

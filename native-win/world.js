@@ -6,11 +6,13 @@ import {makeTraffic,loadTrafficModels} from '../build/traffic.mjs';
 import {qualityLevels} from '../dist/data.js';
 import {createPlaneFlight} from '../dist/flight.js';
 
+import {crowd} from './crowd.js';
+import {boarding} from './boarding.js';
 import {entrances} from './streets.js';
 import {walking} from './walk.js';
 import {finishes} from './finish.js';
 const groundColors=[0x23546f,0x969384,0x34383e,0xaaa9a3,0x557e41,0x79736a,0xd6bd85,0x404246,0x353a40,0x55555b,0x28647a];
-export async function openMap(scene,config,geometry){
+export async function openMap(scene,config,geometry,driver,car){
  const B=BABYLON, V=B.Vector3, place=Number(config.place);
  const data=config.kind==='japan'?await loadJapan(config.place):place<3?await loadCityData():await online(place);
  const {meta}=data, size=meta.tileSize,live=data.live;
@@ -21,7 +23,9 @@ export async function openMap(scene,config,geometry){
  const nyc=config.kind==='world'&&!live;
  const replacements=new Set(nyc?JSON.parse(decode(await bytes('blocks/index.json').catch(()=>new Uint8Array([91,93])))):[]);
  const finish=nyc?finishes(scene):null;
- const walk=nyc?walking(scene,data,ox,oz,loaded):null;
+ const locals=nyc?crowd(scene,data,ox,oz):null;
+ const board=nyc?boarding(scene,driver,car,data,()=>traffic?.npcs||[],ox,oz):null;
+ const walk=nyc?walking(scene,data,ox,oz,loaded,board,locals):null;
  const tiles=new Map(meta.tiles?.map(t=>[t.x+'/'+t.z,t]));
  const origin=(x,z)=>new V(x-ox,0,z-oz);
  const cache=new Map();
@@ -110,6 +114,11 @@ export async function openMap(scene,config,geometry){
  }
  const models=config.traffic==='off'?[]:await loadTrafficModels();
  let traffic,vehicle;
+ const lamps=['#FF2210','#FFAA0E'].map(color=>{
+   const bulb=B.MeshBuilder.CreateBox('rear lamp',{width:.26,height:.11,depth:.055},scene);
+   bulb.material=new B.StandardMaterial('lens',scene);
+   bulb.material.emissiveColor=B.Color3.FromHexString(color);bulb.isVisible=false;return bulb;
+ });
  const actors=new Map(),templates=models.map(a=>{
    const m=geometry(scene,'traffic',a.position,Float32Array.from(a.normal,v=>v/127),a.index,Float32Array.from(a.color,v=>v/255));
    m.material=material(0xffffff);m.isVisible=false;return m;
@@ -118,6 +127,7 @@ export async function openMap(scene,config,geometry){
    if(!models.length)return;
    const old=traffic;
    traffic=makeTraffic(null,course,qualityLevels.high,config.traffic,false,models);
+   if(locals)traffic.pedestrians=locals.people;
    old?.transferTo?.(traffic);
  }
  const [a,b]=coords(start);
@@ -126,12 +136,22 @@ export async function openMap(scene,config,geometry){
  const proxy={contact:(...args)=>traffic?.contact(...args)??null};
  function update(p,t){
    stream(p,t);
+   locals?.update(p,t,traffic?.npcs||[]);
    const visible=new Set();
    for(const n of traffic?.npcs??[]){
      if(Math.hypot(n.x-p.x,n.z-p.z)>300)continue;
      let obj=actors.get(n);
      if(!obj){obj=templates[n.model].createInstance('NPC');obj.isVisible=true;actors.set(n,obj)}
      visible.add(n);
+     const close=locals&&Math.hypot(n.x-p.x,n.z-p.z)<85;
+     if(close&&!obj.lights){
+       obj.lights=[-1,1].flatMap(side=>lamps.map((src,i)=>{
+         const lens=src.createInstance('lamp');lens.parent=obj;
+         lens.position.set(side*n.bodyWidth*(i?.42:.29),n.kind?1:.69,-n.bodyLength/2-.014);
+         lens.side=side;return lens;
+       }));
+     }
+     obj.lights?.forEach((m,i)=>m.setEnabled(!!(close&&(i%2?n.indicatorOn&&n.indicator===m.side:n.braking))));
      obj.position.set(n.x-ox,n.y+.025,n.z-oz);obj.rotation.set(n.pitch,n.yaw,n.bank);
    }
    for(const [n,obj] of actors)if(!visible.has(n)){obj.dispose();actors.delete(n)}
@@ -141,5 +161,5 @@ export async function openMap(scene,config,geometry){
    Object.assign(plane.state,{x:p.x,z:p.z,y:data.getHeight(p.x,p.z)+520,yaw:p.yaw});
    return plane;
  }
- return {walk,finish,course,ox,oz,proxy,update,flight,step(dt,p,t){traffic?.update(dt,p,t)}};
+ return {walk,finish,course,ox,oz,proxy,update,flight,step(dt,p,t,wet){traffic?.update(dt,p,t,0,wet)}};
 }
