@@ -17,5 +17,6 @@ jobs:
           file=Grand-Touring-Windows-DX11-DX12.zip
           gh api repos/$GH_REPO/actions/artifacts/17919136745/zip > "$file"
           echo "ac6f5a9ce12f2bbd92cd6ceae32b9a1f02d0f73dd58baa73613bc1c4343120bf  $file" | sha256sum -c -
-          gh release create native-v1.9.34-preview "$file" --target 4d90f9297df13f428f1b89dbc98d14917a7f654e --prerelease --latest=false --title "GT 1:1 v1.9.34 Native Preview" --notes "Extract the full ZIP and run GrandTouring.exe. Choose DirectX 11 or 12 in Settings. This standalone preview includes World, Japan, circuits, traffic and flight. In Midtown stop and press X to walk, WASD to move, arrow keys to turn, E by seats and lifts. Experimental entrances and 2K materials. Some features of the installed edition are still being migrated. Keep your current installation."
+          gh release create native-v1.9.34-preview "$file" --verify-tag --prerelease --latest=false --title "GT 1:1 v1.9.34 Native Preview" --notes "Extract the full ZIP and run GrandTouring.exe. Choose DirectX 11 or 12 in Settings. This standalone preview includes World, Japan, circuits, traffic and flight. In Midtown stop and press X to walk, WASD to move, arrow keys to turn, E by seats and lifts. Experimental entrances and 2K materials. Some features of the installed edition are still being migrated. Keep your current installation."
+
 
