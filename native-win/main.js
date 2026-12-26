@@ -162,13 +162,13 @@ engine.runRenderLoop(()=>{
  if(!loading){
    if(tap(78)){ci=(ci+1)%cars.length;start()}
    else if(tap(84)){cfg.kind='track';ti=(ti+1)%tracks.length;start()}
-   else if(current&&tap(71))fly(current);
+   else if(current&&!current.world?.walk?.person&&tap(71))fly(current);
  }
  if(!current)return;
  const {vehicle,camera,scene,driver,water,track,car,world,wheels,flight,plane}=current;
  const dt=Math.min(.1,engine.getDeltaTime()/1000);
  elapsed+=dt;
- if(tap(82))(flight||vehicle).reset();
+ if(!world?.walk?.person&&tap(82))(flight||vehicle).reset();
  if(tap(80)&&!flight)vehicle.togglePark();
  if(tap(67))current.cam=1-current.cam;
  if(tap(76)&&flight)flight.toggleGear();
@@ -180,12 +180,14 @@ engine.runRenderLoop(()=>{
  if(!loading)acc+=dt;
  while(acc>=1/120){
    if(flight)flight.update(1/120,input);
-   else{world?.step(1/120,vehicle.state,elapsed-acc);vehicle.update(1/120,input,wet,false,true)}
+   else{world?.step(1/120,vehicle.state,elapsed-acc);vehicle.update(1/120,world?.walk?.person?{steer:0,throttle:0,brake:0,hand:true}:input,wet,false,true)}
    acc-=1/120;
  }
  const s=(flight||vehicle).state,p=s.road,fx=Math.sin(s.yaw),fz=Math.cos(s.yaw);
  const x=s.x-(world?.ox??0),z=s.z-(world?.oz??0);
- world?.update(s,elapsed);
+ world?.update(world.walk?.person||s,elapsed);
+ world?.finish?.update(elapsed,wet);
+ const walking=!flight&&world?.walk?.update(s,dt,tap,camera);
  if(flight){
    plane.position.set(x,s.y,z);plane.rotation.set(-s.pitch,s.yaw,s.bank);
    const d=current.cam?52:100;
@@ -198,12 +200,12 @@ engine.runRenderLoop(()=>{
    driver.position.set(x,p.y+.025,z);driver.rotation.set(-Math.atan(slope)+s.pitch,s.yaw,s.roll+Math.atan(bank||0));
    for(const w of wheels){w.spin.rotation.x+=s.v*dt/w.radius;if(w.front)w.pivot.rotation.y=s.steer}
    const dist=(car.commercial?16:7)*(current.cam?1.65:1);
-   camera.position.set(x-fx*dist,p.y+dist*(.39-slope),z-fz*dist);
-   camera.setTarget(new V(x+fx*4,p.y+1.1+4*slope,z+fz*4));
+   if(!walking)camera.position.set(x-fx*dist,p.y+dist*(.39-slope),z-fz*dist);
+   if(!walking)camera.setTarget(new V(x+fx*4,p.y+1.1+4*slope,z+fz*4));
  }
  water?.setFloat('clock',elapsed);
  if(!loading&&elapsed-last>.25){
-   gtCaption('GT 1:1 | '+track.name+' | '+(flight?'Flight '+Math.round(s.y)+' m':car.name)+' | '+Math.round(Math.abs(s.v)*2.237)+' mph | '+Math.round(engine.getFps())+' FPS | '+(world?'G flight | ':'')+'C view | R reset | Esc menu');
+   gtCaption(walking?'GT 1:1 | '+walking:'GT 1:1 | '+(world?.walk?'X walk | ':'')+track.name+' | '+(flight?'Flight '+Math.round(s.y)+' m':car.name)+' | '+Math.round(Math.abs(s.v)*2.237)+' mph | '+Math.round(engine.getFps())+' FPS | '+(world?'G flight | ':'')+'C view | R reset | Esc menu');
    last=elapsed;
  }
  scene.render();

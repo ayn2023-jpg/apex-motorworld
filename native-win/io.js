@@ -4,6 +4,10 @@ export async function bytes(file){
  const raw=globalThis.testRead?await globalThis.testRead(file):await new Promise((ok,fail)=>{
    const xhr=new XMLHttpRequest();
    xhr.open('GET',file.startsWith('https://')?file:'app:///assets/'+file,true);
+   if(file.startsWith('https://')&&xhr.setRequestHeader){
+     xhr.setRequestHeader('User-Agent','GrandTouring/1.9.34 (+https://github.com/ayn2023-jpg/apex-motorworld)');
+     xhr.setRequestHeader('Referer','https://github.com/ayn2023-jpg/apex-motorworld');
+   }
    xhr.responseType='arraybuffer';
    xhr.addEventListener('readystatechange',()=>{
      if(xhr.readyState!==4)return;

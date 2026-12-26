@@ -60,6 +60,8 @@ jobs:
           path: package/
           retention-days: 1
   bundle:
+    permissions:
+      contents: write
     needs: native
     runs-on: windows-latest
     steps:
@@ -96,3 +98,16 @@ jobs:
           path: package/
           compression-level: 3
           retention-days: 14
+      - name: Publish native NYC preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = 'Grand-Touring-Windows-DX11-DX12.zip'
+          $size = (Get-ChildItem package -Recurse -File | Measure-Object Length -Sum).Sum
+          if ($size -gt 4000000000) { throw 'Package exceeds 4 GB' }
+          Push-Location package
+          7z a -tzip -mx=3 "../$zip" ".\*" | Out-Null
+          if ($LASTEXITCODE) { throw 'ZIP failed' }
+          Pop-Location
+          $tag = "native-v1.9.34-preview-$env:GITHUB_RUN_NUMBER"
+          gh release create $tag $zip --target $env:GITHUB_SHA --prerelease --latest=false --title "GT 1:1 | NYC native preview 1.9.34 ($env:GITHUB_RUN_NUMBER)" --notes-file native-win/README.md

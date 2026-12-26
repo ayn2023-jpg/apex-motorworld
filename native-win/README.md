@@ -1,6 +1,12 @@
 # GT 1:1 • Native Windows preview
 
-Download **Grand-Touring-Windows-DX11-DX12** from the Actions run. Extract the entire ZIP, then open **GrandTouring.exe**. The two GT-D3D executables are the rendering engines. Leave the DLLs, Scripts and assets folders beside them.
+Download **Grand-Touring-Windows-DX11-DX12** from the release below. Extract the entire ZIP, then open **GrandTouring.exe**. The two GT-D3D executables are the rendering engines. Leave the DLLs, Scripts and assets folders beside them.
+
+## NYC street preview
+
+Select World and Midtown. Stop the car and press **X** to walk. Move with WASD, turn with the arrow keys, hold Shift to run. Return within six meters of the car and press X to drive. Approach a sliding glass entrance on foot. Use E by the bench or the rear lift, Up/Down to select a floor, E to confirm.
+
+The offline survey uses ambientCG Bricks074 and Asphalt031 2K JPG maps (CC0), procedural parallax windows and cycling sunlight. Only qualifying street-facing wall pairs get cut. Experimental first-person rooms can overlap neighboring geometry. The lift changes floors without a modeled cab. This build has no citywide OSM business import, full-body character or IK. No measured FPS guarantee.
 
 ## Start driving
 

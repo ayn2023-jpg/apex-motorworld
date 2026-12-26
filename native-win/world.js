@@ -1,11 +1,14 @@
 import {loadCityData,cityCourse,decodeSurveyTile} from '../build/survey.mjs';
 import {loadJapan} from '../build/japan.mjs';
 import {online} from './online.js';
-import {bytes} from './io.js';
+import {bytes,decode} from './io.js';
 import {makeTraffic,loadTrafficModels} from '../build/traffic.mjs';
 import {qualityLevels} from '../dist/data.js';
 import {createPlaneFlight} from '../dist/flight.js';
 
+import {entrances} from './streets.js';
+import {walking} from './walk.js';
+import {finishes} from './finish.js';
 const groundColors=[0x23546f,0x969384,0x34383e,0xaaa9a3,0x557e41,0x79736a,0xd6bd85,0x404246,0x353a40,0x55555b,0x28647a];
 export async function openMap(scene,config,geometry){
  const B=BABYLON, V=B.Vector3, place=Number(config.place);
@@ -15,6 +18,10 @@ export async function openMap(scene,config,geometry){
  const course=cityCourse(data,destination?.id);
  const start=course.spawn(),ox=start.x,oz=start.z;
  const loaded=new Map(),pending=new Set(),failed=new Set();
+ const nyc=config.kind==='world'&&!live;
+ const replacements=new Set(nyc?JSON.parse(decode(await bytes('blocks/index.json').catch(()=>new Uint8Array([91,93])))):[]);
+ const finish=nyc?finishes(scene):null;
+ const walk=nyc?walking(scene,data,ox,oz,loaded):null;
  const tiles=new Map(meta.tiles?.map(t=>[t.x+'/'+t.z,t]));
  const origin=(x,z)=>new V(x-ox,0,z-oz);
  const cache=new Map();
@@ -48,7 +55,7 @@ export async function openMap(scene,config,geometry){
      c.toArray(colors,3*i);
      if(x<n&&z<n)idx.push(i,i+n+1,i+1,i+1,i+n+1,i+n+2);
    }
-   mesh(parent,p,new Uint16Array(idx),material(0xffffff),null,colors);
+   mesh(parent,p,new Uint16Array(idx),finish?.ground??material(0xffffff),null,colors);
  }
  async function add(x,z,key){
    const tile=live?(data.chunks.get(key)??await data.load(x,z)):{...tiles.get(key),ox:x*size,oz:z*size};
@@ -63,16 +70,23 @@ export async function openMap(scene,config,geometry){
      }
      tile.group.clear();data.refresh();resetTraffic();return;
    }
-   if(tile.faces){
-     const p=data.readBuildings?await data.readBuildings(tile):decodeSurveyTile(await bytes('manhattan/b'+x+'_'+z+'.bin.gz'),tile,data);
+   const file=x+'_'+z+'.gz';
+   if(tile.faces||replacements.has(file)){
+     const patch=replacements.has(file)?JSON.parse(decode(await bytes('blocks/'+file))):null;
+     if(patch)tile.tags=patch.tags;
+     let p=patch?new Float32Array(patch.positions):data.readBuildings?await data.readBuildings(tile):decodeSurveyTile(await bytes('manhattan/b'+x+'_'+z+'.bin.gz'),tile,data);
      if(scene.isDisposed||parent.isDisposed())return;
+     if(nyc){
+       const result=entrances(p,tile,data);
+       loaded.get(key).doors=result.doors;p=result.p;
+     }
      const c=new Float32Array(p.length);
      for(let i=0;i<p.length;i+=3){
        p[i]-=tile.ox;p[i+2]-=tile.oz;
        const t=.62+.28*Math.sin(Math.floor((p[i+1]+.2)/3.3)*.19);
        c.set([t,t*.97,t*.94],i);
      }
-     mesh(parent,p,null,material(0xd4cebf),null,c);
+     mesh(parent,p,null,finish?.wall??material(0xd4cebf),null,c);
    }
  }
  function coords(p){return live?data.tileAt(p.x,p.z):[Math.floor(p.x/size),Math.floor(p.z/size)]}
@@ -127,5 +141,5 @@ export async function openMap(scene,config,geometry){
    Object.assign(plane.state,{x:p.x,z:p.z,y:data.getHeight(p.x,p.z)+520,yaw:p.yaw});
    return plane;
  }
- return {course,ox,oz,proxy,update,flight,step(dt,p,t){traffic?.update(dt,p,t)}};
+ return {walk,finish,course,ox,oz,proxy,update,flight,step(dt,p,t){traffic?.update(dt,p,t)}};
 }
