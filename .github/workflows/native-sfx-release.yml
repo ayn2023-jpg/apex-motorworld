@@ -1,0 +1,56 @@
+name: Publish single-file native installer
+
+on:
+  push:
+    tags: ['native-v1.9.40-preview']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download the verified native package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path input -Force | Out-Null
+          gh release download native-v1.9.39-preview --repo $env:GITHUB_REPOSITORY --pattern 'Grand-Touring-Windows-DX11-DX12.zip' --dir input
+          Expand-Archive input/Grand-Touring-Windows-DX11-DX12.zip -DestinationPath package -Force
+
+      - name: Build a solid self-extracting installer
+        shell: pwsh
+        run: |
+          $required = @('GrandTouring.exe','GT-D3D11.exe','GT-D3D12.exe','Scripts/experience.js','assets/aircraft/airliner.glb')
+          foreach ($file in $required) {
+            if (!(Test-Path (Join-Path package $file))) { throw "Missing $file" }
+          }
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          $sfx = Join-Path $env:ProgramFiles '7-Zip/7z.sfx'
+          if (!(Test-Path $sevenZip) -or !(Test-Path $sfx)) { throw '7-Zip SFX module is unavailable' }
+          Push-Location package
+          & $sevenZip a -t7z -mx=7 -ms=on -mmt=on '..\Sierra.7z' '.\*' | Out-Null
+          Pop-Location
+          if ($LASTEXITCODE) { throw 'Solid archive creation failed' }
+          & $sevenZip t Sierra.7z | Out-Null
+          if ($LASTEXITCODE) { throw 'Solid archive verification failed' }
+          $config = ";!@Install@!UTF-8!`nTitle=\"GT 1:1 Sierra 1.9.40\"`nBeginPrompt=\"Install GT 1:1 Sierra 1.9.40?\"`nRunProgram=\"GrandTouring.exe\"`n;!@InstallEnd@!"
+          $configBytes = [Text.UTF8Encoding]::new($false).GetBytes($config)
+          $sfxBytes = [IO.File]::ReadAllBytes($sfx)
+          $archiveBytes = [IO.File]::ReadAllBytes('Sierra.7z')
+          $output = [byte[]]::new($sfxBytes.Length + $configBytes.Length + $archiveBytes.Length)
+          [Array]::Copy($sfxBytes,0,$output,0,$sfxBytes.Length)
+          [Array]::Copy($configBytes,0,$output,$sfxBytes.Length,$configBytes.Length)
+          [Array]::Copy($archiveBytes,0,$output,$sfxBytes.Length+$configBytes.Length,$archiveBytes.Length)
+          [IO.File]::WriteAllBytes('Grand-Touring-Sierra-1.9.40-Setup.exe',$output)
+          Copy-Item Sierra.7z 'Grand-Touring-Sierra-1.9.40.7z'
+          Get-FileHash 'Grand-Touring-Sierra-1.9.40-Setup.exe' -Algorithm SHA256 | Format-List
+          Get-FileHash 'Grand-Touring-Sierra-1.9.40.7z' -Algorithm SHA256 | Format-List
+
+      - name: Publish single-file downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME Grand-Touring-Sierra-1.9.40-Setup.exe Grand-Touring-Sierra-1.9.40.7z --repo $env:GITHUB_REPOSITORY --verify-tag --prerelease --latest=false --title 'GT 1:1 | Sierra 1.9.40' --notes 'Solid single-file installer. It retains the complete native package and starts GrandTouring.exe after extraction. The ZIP remains available for users who prefer it.'
