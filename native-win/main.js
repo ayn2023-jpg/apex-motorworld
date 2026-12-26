@@ -189,12 +189,12 @@ engine.runRenderLoop(()=>{
  world?.finish?.update(elapsed,wet);
  const walking=!flight&&world?.walk?.update(s,dt,tap,camera);
  if(flight){
-   plane.position.set(x,s.y,z);plane.rotation.set(-s.pitch,s.yaw,s.bank);
+   camera.minZ=1.2;plane.position.set(x,s.y,z);plane.rotation.set(-s.pitch,s.yaw,s.bank);
    const d=current.cam?52:100;
    camera.position.set(x-fx*d,s.y+22,z-fz*d);
    camera.setTarget(new V(x,s.y+4,z));scene.fogEnd=2350;
  }else{
-   scene.fogEnd=760-220*wet;
+   camera.minZ=.12;scene.fogEnd=760-220*wet;
    const slope=world?(p.slopeX||0)*fx+(p.slopeZ||0)*fz:p.slope;
    const bank=world?(p.slopeX||0)*fz-(p.slopeZ||0)*fx:p.bank;
    driver.position.set(x,p.y+.025,z);driver.rotation.set(-Math.atan(slope)+s.pitch,s.yaw,s.roll+Math.atan(bank||0));

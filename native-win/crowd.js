@@ -41,9 +41,28 @@ export function crowd(scene,data,ox,oz){
    }
    return cells.get(k);
  }
+ const blood=globalThis.gtConfig?.split('|')[6]==='1';
+ const drops=[];
+ function strike(p,fx,fz,kick){
+   let hit,range=kick?2.05:1.55;
+   for(const a of people){
+     const dx=a.x-p.x,dz=a.z-p.z,d=Math.hypot(dx,dz);
+     if(d<range&&dx*fx+dz*fz>d*.72){hit=a;range=d}
+   }
+   if(!hit)return;
+   hit.impact={fx,fz,t:0,kick};hit.wait=1;
+   if(blood)for(let i=0;i<7;i++){
+     const m=part(null,'#891D24',hit.root.position.x,hit.root.position.y+(kick?1:1.45),hit.root.position.z,.032,.032,.032,true);
+     drops.push({m,v:new V(random()-.5,random()*1.4,random()-.5),life:.32});
+   }
+ }
  function update(p,t,cars){
    if(t<next)return;
    const dt=Math.min(.1,t-next+.05);next=t+.05;
+   for(let i=drops.length-1;i>=0;i--){
+     const d=drops[i];d.v.y-=9.8*dt;d.m.position.addInPlace(d.v.scale(dt));
+     if((d.life-=dt)<=0){d.m.dispose();drops.splice(i,1)}
+   }
    for(let i=people.length-1;i>=0;i--){
      const a=people[i];if(Math.hypot(a.x-p.x,a.z-p.z)>76){a.root.dispose();people.splice(i,1)}
    }
@@ -63,6 +82,13 @@ export function crowd(scene,data,ox,oz){
      a.wait-=dt;
      if(random()<.001)a.wait=1+random()*3;
      if(a.wait>0)vx=vz=0;
+     if(a.impact){
+       const h=a.impact;h.t+=dt;
+       const push=Math.max(0,1-3*h.t)*(h.kick?4:2);
+       vx=h.fx*push;vz=h.fz*push;
+       a.root.rotation.x=-Math.sin(Math.min(1,h.t/.7)*Math.PI)*(h.kick?.61:.34);
+       if(h.t>=.7){a.root.rotation.x=0;a.impact=null}
+     }
      const scale=Math.max(1,Math.hypot(vx,vz)/2.4);vx/=scale;vz/=scale;
      if(!valid(a.x+vx*.55,a.z+vz*.55)||!valid(a.x+vx*dt,a.z+vz*dt)){
        a.angle+=(random()<.5?-1:1)*(1+random());vx=vz=0;
@@ -86,5 +112,5 @@ export function crowd(scene,data,ox,oz){
    });
    group.onDisposeObservable.add(()=>scene.onBeforeRenderObservable.remove(observer));
  }
- return {people,update,attendant};
+ return {people,update,attendant,strike};
 }

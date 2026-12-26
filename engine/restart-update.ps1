@@ -23,11 +23,12 @@ try {
         throw 'The staged installer failed checksum verification.'
     }
     $setupArgs = @('/SP-','/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/NORESTARTAPPLICATIONS',
+        ('/DIR="{0}"' -f ([IO.Path]::GetDirectoryName($config.current))),
         ('/LOG="{0}"' -f $log))
     $setup = Start-Process -FilePath $config.staged -ArgumentList $setupArgs -Wait -PassThru
     if ($setup.ExitCode -ne 0) { throw "Setup returned $($setup.ExitCode)." }
-    $location = (Get-ItemProperty -LiteralPath $registry).InstallDir
-    $candidate = Join-Path $location 'Grand.Touring.exe'
+    $location = [IO.Path]::GetDirectoryName($config.current)
+    $candidate = $config.current
     $gameVersion = (Get-Content -LiteralPath (Join-Path $location '_internal\VERSION') -Raw).Trim()
     if ($gameVersion -ne $config.version -or !(Test-Path -LiteralPath $candidate)) {
         throw 'Setup did not produce the expected version.'
@@ -35,12 +36,14 @@ try {
     $launch = $candidate
     Set-Content -LiteralPath $notice -Value "Version $gameVersion installed successfully."
 } catch {
+    $launch = $null
     $detail = '{0:u} {1}' -f [DateTime]::UtcNow, $_.Exception.Message
     Add-Content -LiteralPath $log -Value $detail -ErrorAction SilentlyContinue
     Set-Content -LiteralPath $notice -Value "Update could not be completed. See installer-update.log or run Setup again."
 } finally {
     Remove-Item -LiteralPath $config.staged -Force -ErrorAction SilentlyContinue
 }
+if (!$launch) { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($detail,'Grand Touring update failed'); exit 1 }
 if ($config.relaunch -and (Test-Path -LiteralPath $launch)) {
     Start-Process -FilePath $launch -WorkingDirectory ([IO.Path]::GetDirectoryName($launch))
 }

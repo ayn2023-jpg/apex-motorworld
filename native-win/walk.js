@@ -6,6 +6,7 @@ export function walking(scene,data,ox,oz,tiles,board,locals){
  const fill=furniture(scene,box);
  let stairs=null,preview=null,sitting=0;
  const palette=new Map(),near=new Map();
+ let swing=null;
  let person,inside,chair,heading,speed=0,floor=1,target=1,lift='IDLE',clock=0,hint='';
  function box(parent,w,h,d,x,y,z,color){
    const b=B.MeshBuilder.CreateBox('fixture',{width:w,height:h,depth:d},scene);
@@ -78,7 +79,7 @@ export function walking(scene,data,ox,oz,tiles,board,locals){
  function update(s,dt,tap,camera){
    const transition=board.update(s,person,heading,dt,tap,camera,inside);
    if(transition?.done){person=transition.person;heading=s.yaw;speed=0}
-   if(board.busy)return transition.message;
+   if(board.busy){if(swing){swing.m.dispose();swing=null}return transition.message;}
    const p=person||s;
    let closest,dist=Infinity;
    for(const tile of tiles.values())for(const a of tile.doors||[]){
@@ -165,6 +166,17 @@ export function walking(scene,data,ox,oz,tiles,board,locals){
      else if(![0,5,10].includes(data.getCell(x,z))&&!(r&&Math.abs(u)<2.5&&v<.28&&v>-.6)){p.x=x;p.z=z}
    }
    const rise=stairs?stairs.dir*Math.max(0,Math.min(1,(-local(a,p.x,p.z)[1]-8.32)/4.56))*3.25:0;
+   if(!inside&&!swing&&(tap(74)||tap(75))){
+     const kick=key(75),m=box(camera,kick?.19:.14,kick?.17:.14,kick?.44:.26,.24,-.23,-.4,kick?'#252932':'#AB7458');
+     swing={t:0,kick,m};
+   }
+   if(swing){
+     const h=swing;h.t+=dt/(h.kick?.68:.43);
+     const q=Math.sin(Math.min(1,h.t)*Math.PI);
+     h.m.position.set(.24-.15*q,-.56+.41*q,-.28-q*(h.kick?.75:.53));
+     if(h.t>=.46&&!h.hit){h.hit=true;if(!inside)locals.strike(p,fx,fz,h.kick)}
+     if(h.t>=1){h.m.dispose();swing=null}
+   }
    const y=inside?inside.y+(floor-1)*3.25+rise:data.getHeight(p.x,p.z);
    sitting+=((chair?1.68-chair.height:0)-sitting)*Math.min(1,dt*8);
    camera.position.set(p.x-ox,y+1.68-sitting,p.z-oz);

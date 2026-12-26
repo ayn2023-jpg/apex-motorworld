@@ -7,7 +7,8 @@ using System.Linq;
 using System.Windows.Forms;
 using System.Collections.Generic;
 
-class Touring : Form {
+[assembly:System.Reflection.AssemblyFileVersion("1.9.38.0")]
+partial class Touring : Form {
  [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
  static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,IntPtr w,IntPtr l,uint flags,uint ms,out IntPtr result);
  void Brand(Process p){
@@ -28,7 +29,7 @@ class Touring : Form {
  static Color C(string v){return ColorTranslator.FromHtml("#"+v);}
  static Color mint=C("85E2D0"),white=C("F2F6FA"),sub=C("B0C4D6"),panel=C("172330"),border=C("304151");
  string[][] cars,places;
- int page=0,car=0,place=0,api=0,weather=0,res=1,traffic=2,group=0;
+ int page=0,car=0,place=0,api=0,weather=0,res=1,traffic=2,blood=0,group=0;
  string[] names={"Drive","Garage","Settings"},moods={"Dynamic","Clear","Overcast"},sizes={"720","1080","1440","Native"},levels={"off","light","normal","busy"};
  List<Tuple<Rectangle,Action>> hits=new List<Tuple<Rectangle,Action>>();
  Image hero;
@@ -36,27 +37,28 @@ class Touring : Form {
  float sx,sy;
  static string[][] Read(string f){return File.ReadAllLines(f).Select(l=>l.Split('|')).ToArray();}
  public Touring(){
-  Text="GT 1:1   |   Hudson   1.9.37";Icon=new Icon("assets/gt11.ico",48,48);ShowIcon=true;ShowInTaskbar=true;DoubleBuffered=true;
+  Text="GT 1:1   |   Harbor   1.9.38";Icon=new Icon("assets/gt11.ico",48,48);ShowIcon=true;ShowInTaskbar=true;DoubleBuffered=true;
   ClientSize=new Size(1240,740);MinimumSize=new Size(970,620);StartPosition=FormStartPosition.CenterScreen;
   BackColor=C("0D141D");ResizeRedraw=true;KeyPreview=true;
   places=Read("places.txt");cars=Read("cars.txt");hero=Image.FromFile("assets/nyc-launcher.jpg");
   try{
    var n=File.ReadAllText(profile).Split('|').Select(int.Parse).ToArray();
-   if(n.Length==6&&n.Min()>=0&&n[0]<cars.Length&&n[1]<places.Length&&n[2]<2&&n[3]<3&&n[4]<4&&n[5]<4){
-    car=n[0];place=n[1];api=n[2];weather=n[3];res=n[4];traffic=n[5];group=car/9;
+   if((n.Length==6||n.Length==7)&&n.Min()>=0&&n[0]<cars.Length&&n[1]<places.Length&&n[2]<2&&n[3]<3&&n[4]<4&&n[5]<4){
+    car=n[0];place=n[1];api=n[2];weather=n[3];res=n[4];traffic=n[5];blood=n.Length==7&&n[6]==1?1:0;group=car/9;
    }
   }catch(IOException){}catch(FormatException){}catch(OverflowException){}
   FormClosing+=(s,e)=>Save();
  }
  void Save(){
-  try{Directory.CreateDirectory(Path.GetDirectoryName(profile));File.WriteAllText(profile,string.Join("|",car,place,api,weather,res,traffic));}
+  try{Directory.CreateDirectory(Path.GetDirectoryName(profile));File.WriteAllText(profile,string.Join("|",car,place,api,weather,res,traffic,blood));}
   catch(Exception e){MessageBox.Show("Cannot save the driver profile. "+e.Message);}
  }
  void Play(){
+  if(installing)return;
   Save();
   try{
    var p=new Process();p.StartInfo=new ProcessStartInfo(api==0?"GT-D3D11.exe":"GT-D3D12.exe"){UseShellExecute=false,WorkingDirectory=Environment.CurrentDirectory};
-   p.StartInfo.EnvironmentVariables["GT_SESSION"]=string.Join("|",places[place][0],places[place][1],car,levels[traffic],moods[weather],sizes[res]);
+   p.StartInfo.EnvironmentVariables["GT_SESSION"]=string.Join("|",places[place][0],places[place][1],car,levels[traffic],moods[weather],sizes[res],blood);
    p.EnableRaisingEvents=true;
    p.Exited+=(s,e)=>BeginInvoke(new Action(()=>{Show();Activate();if(p.ExitCode!=0)MessageBox.Show("The game closed unexpectedly. Try the other DirectX setting or a different destination.");p.Dispose();}));
    if(p.Start()){Brand(p);Hide();}
@@ -101,10 +103,22 @@ class Touring : Form {
   var g=e.Graphics;hits.Clear();sx=ClientSize.Width/1280f;sy=ClientSize.Height/760f;if(sx<=0||sy<=0)return;
   g.ScaleTransform(sx,sy);g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;
   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+  if(installing){
+   g.DrawImage(hero,new Rectangle(0,0,1280,760));
+   using(var shade=new SolidBrush(Color.FromArgb(185,5,14,24)))g.FillRectangle(shade,0,0,1280,760);
+   Box(g,new Rectangle(256,245,768,270),panel,18);
+   g.DrawIcon(Icon,new Rectangle(308,294,58,58));
+   Label(g,"GRAND TOURING    /    UPDATE",390,305,24,mint,570,true);
+   Label(g,status,310,386,21,white,640,true);
+   Box(g,new Rectangle(310,445,658,10),border,4);
+   Box(g,new Rectangle(310,445,Math.Max(10,(int)(658*progress)),10),mint,4);return;
+  }
+  Label(g,status,555,27,15,mint,460,true);
   Box(g,new Rectangle(0,0,174,760),C("091019"));
-  g.DrawIcon(Icon,new Rectangle(13,17,39,39));Label(g,"HUDSON   /   1.9.37",18,59,13,mint,150,true);Label(g,"GT 1:1",60,22,26,white,112,true);
+  g.DrawIcon(Icon,new Rectangle(13,17,39,39));Label(g,"HARBOR   /   1.9.38",18,59,13,mint,150,true);Label(g,"GT 1:1",60,22,26,white,112,true);
   for(int i=0;i<3;i++){int j=i;Button(g,names[i],10,88+54*i,154,46,()=>page=j,i==page);}
-  Button(g,"Controls",10,646,154,44,()=>MessageBox.Show("F   Walk / board     E   Interact     PgUp / Dn   Rooms\nWASD or arrows   Drive\nSpace   Handbrake      P   Park\nR   Reset      C   Camera\nN   Next car      T   Circuit\nG   Fly / return to car in World or Japan\nW/S   Throttle      Arrows   Pitch and roll\nA/D   Rudder      L   Gear      F/V   Flaps\nEsc   Return to launcher","GT 1:1 controls"));
+  Button(g,"Check updates",10,590,154,44,CheckRelease);
+  Button(g,"Controls",10,646,154,44,()=>MessageBox.Show("J   Punch     K   Kick     F   Walk / board     E   Interact     PgUp / Dn   Rooms\nWASD or arrows   Drive\nSpace   Handbrake      P   Park\nR   Reset      C   Camera\nN   Next car      T   Circuit\nG   Fly / return to car in World or Japan\nW/S   Throttle      Arrows   Pitch and roll\nA/D   Rudder      L   Gear      F/V   Flaps\nEsc   Return to launcher","GT 1:1 controls"));
   Label(g,"●  Local profile",19,708,15,mint);
   Label(g,names[page],204,24,21,white,300,true);
   Label(g,"WINDOWS    /    DIRECTX "+(11+api),1038,29,14,sub,224,true);
@@ -144,11 +158,11 @@ class Touring : Form {
    Button(g,"Select   /   "+c[0],820,619,432,50,()=>page=0,false,true);
   }else{
    Label(g,"GRAPHICS & SIMULATION",204,114,24,mint,740,true);
-   var options=new[]{new[]{"DirectX 11","DirectX 12"},sizes,moods,levels};
-   var index=new[]{api,res,weather,traffic};
-   for(int i=0;i<4;i++){
-    int j=i,y=195+i*93;Label(g,new[]{"Graphics API","Resolution cap","Weather","World traffic"}[i],204,y,20,white,360,true);
-    Button(g,options[i][index[i]]+"    ▾",672,y-9,438,53,()=>Pick(options[j],v=>{if(j==0)api=v;if(j==1)res=v;if(j==2)weather=v;if(j==3)traffic=v;}));
+   var options=new[]{new[]{"DirectX 11","DirectX 12"},sizes,moods,levels,new[]{"Off","On"}};
+   var index=new[]{api,res,weather,traffic,blood};
+   for(int i=0;i<5;i++){
+    int j=i,y=180+i*78;Label(g,new[]{"Graphics API","Resolution cap","Weather","World traffic","Blood effects"}[i],204,y,20,white,360,true);
+    Button(g,options[i][index[i]]+"    ▾",672,y-9,438,53,()=>Pick(options[j],v=>{if(j==0)api=v;if(j==1)res=v;if(j==2)weather=v;if(j==3)traffic=v;if(j==4)blood=v;}));
    }
    Label(g,"Changes apply the next time you start driving.",205,586,16,sub);
    Button(g,"Save and return",675,580,435,50,()=>{Save();page=0;},false,true);
@@ -161,6 +175,13 @@ class Touring : Form {
     for(app.page=0;app.page<3;app.page++){app.DrawToBitmap(img,app.ClientRectangle);img.Save("check-"+app.page+".png");}
    }return;
   }
-  Application.Run(new Touring());
+  if(args.Length==0&&Forward())return;
+  var appForm=new Touring();
+  appForm.Shown+=(s,e)=>{
+    if(args.Length==2&&args[0]=="--confirm"&&System.Text.RegularExpressions.Regex.IsMatch(args[1],"^[0-9a-f]{32}$")){
+      Directory.CreateDirectory(Store);File.WriteAllText(Path.Combine(Store,args[1]),VersionId);appForm.Report("Updated to "+VersionId,0);
+    }else appForm.CheckRelease();
+  };
+  Application.Run(appForm);
  }
 }

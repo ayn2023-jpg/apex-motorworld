@@ -2,6 +2,12 @@
 
 Download **Grand-Touring-Windows-DX11-DX12** from the release below. Extract the entire ZIP, then open **GrandTouring.exe**. The two GT-D3D executables are the rendering engines. Leave the DLLs, Scripts and assets folders beside them.
 
+## Harbor • 1.9.38
+
+Extract the full ZIP and run GrandTouring.exe once. Older launchers cannot bootstrap this updater. Harbor checks GitHub at launch and installs newer numbered native previews side by side under LocalAppData/GrandTouringNative. A SHA-256 check and a startup confirmation precede activation. Keep the original launcher shortcut. Profiles stay outside version folders. Downloads are full ZIP files.
+
+On foot outdoors in NYC, J punches and K kicks. Blood effects default to off in Settings. This is experimental melee with brief reactions. No dismemberment, firearms or cinematic combat system. Coastal highlights and distant window shimmer have been reduced.
+
 ## Hudson • 1.9.37
 
 Open GrandTouring.exe for the updated launcher and game window icon. Select Midtown, stop, press F and approach a sliding door. In multi-level rooms, walk through the rear side passages for stairs. A completed flight loads the next landing. E operates the elevator in buildings with three or more levels. Page Up and Page Down cycle room designs. Home resets the preview.

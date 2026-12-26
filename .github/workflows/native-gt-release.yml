@@ -18,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[reuse native]')
     runs-on: windows-latest
     timeout-minutes: 30
     env:

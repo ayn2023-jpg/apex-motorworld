@@ -31,15 +31,18 @@ export function finishes(scene){
  vec3 bump=texture2D(normalMap,st).xyz*2.-1.;
  vec3 glow=vec3(0.);
  ${k?`
+ float water=1.-smoothstep(.02,.055,distance(C,vec3(.137,.329,.435)));
  float street=1.-smoothstep(.01,.08,distance(C,vec3(.204,.22,.243)));
  alb=mix(C,alb*(1.-.34*rain),street);
  rough=mix(.94,max(.17,rough*(1.-rain)),street);
- bump*=street;ao=mix(1.,ao,street);`:`
+ bump*=street;rough=mix(rough,1.,water);alb=mix(alb,vec3(.075,.41,.49),water);ao=mix(1.,ao,street);`:`
  vec2 cell=uv/vec2(2.75,3.32),f=fract(cell);
  float seed=fract(sin(dot(floor(cell),vec2(43.2,17.3)))*4183.);
  alb*=.86+.22*seed;
  if(!wall)alb=vec3(.38,.4,.43);
- if(wall&&f.x>.11&&f.x<.89&&f.y>.21&&f.y<.9&&abs(f.x-.5)>.012){
+ float detail=1.-smoothstep(65.,195.,distance(P,eye));
+ vec3 baseWall=alb;
+ if(wall&&detail>.001&&f.x>.11&&f.x<.89&&f.y>.21&&f.y<.9&&abs(f.x-.5)>.012){
    vec3 ray=vec3(-dot(V,T),-V.y,max(.01,dot(V,n)));
    vec3 pos=vec3((f-vec2(.11,.21))/vec2(.78,.69),0.);
    vec3 hit=(step(vec3(0.),ray)-pos)/mix(vec3(.0001),ray,step(vec3(.0001),abs(ray)));
@@ -48,7 +51,8 @@ export function finishes(scene){
    if(room.z>.99&&room.y<.35&&room.x>.3)shade*=.32;
    glow=shade*mix(vec3(.2,.32,.46),vec3(1.,.71,.39),step(.56,seed)*(1.-day));
    alb=vec3(.08,.15,.21);rough=.14;bump*=0.;ao=1.;
- }`}
+ }
+ if(wall){alb=mix(baseWall*.76,alb,detail);glow*=detail;rough=mix(.86,rough,detail);bump*=detail;}`}
  n=normalize(n+.32*(T*bump.x+U*bump.y));
  vec3 L=normalize(lightDir),H=normalize(L+V);
  float nl=max(0.,dot(n,L)),nv=max(.001,dot(n,V)),nh=max(0.,dot(n,H));

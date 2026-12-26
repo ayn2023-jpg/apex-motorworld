@@ -85,7 +85,7 @@ jobs:
           Copy-Item native-win/water.js,native-win/README.md,LICENSE,NOTICE package
           node native-win/prepare.mjs pack package
           if ($LASTEXITCODE) { throw 'Asset pack failed' }
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /win32icon:dist\assets\gt11.ico /out:package\GrandTouring.exe native-win\Launcher.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll native-win\Update.cs /codepage:65001 /win32icon:dist\assets\gt11.ico /out:package\GrandTouring.exe native-win\Launcher.cs
           if ($LASTEXITCODE) { throw 'Launcher compile failed' }
           $check = Start-Process package/GrandTouring.exe -ArgumentList '--check' -WindowStyle Hidden -Wait -PassThru
           if ($check.ExitCode -ne 0 -or !(Test-Path package/check-2.png)) { throw 'Launcher check failed' }

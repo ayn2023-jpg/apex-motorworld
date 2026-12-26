@@ -1,6 +1,6 @@
 import {makeStreamWorld} from './worldStreamer.js';
 import {roomVehicles} from './room-vehicles.js';
-import {cinema} from './ultraGraphics10x.js';
+
 import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
 import { loadVehicleVisual } from './cars.js?v=38';
@@ -379,7 +379,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   let activeTraffic=open?createTraffic():null,trafficGraph=course.data?.traffic,
     trafficCenter=null,trafficRegion=course.data?.usingSurvey;
   const traffic=open?new Proxy({},{get:(_,prop)=>activeTraffic[prop]}):null;
-  const film=cinema(renderer,scene,visual.root);
+  
   const vehicle=createVehicle({...car,collisionWidth:visual.size.width,collisionLength:visual.size.length},course,traffic);
   const state=vehicle.state;
   let otherVehicles;
@@ -1062,7 +1062,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         lastShadow=now;renderer.shadowMap.needsUpdate=true;shadowX=pose.x;shadowZ=pose.z;shadowYaw=pose.yaw;
       }
       if(!flight&&!boat&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
-      const draw=()=>film.render(camera,options.ultraFx==='on',gameTime,weather,world.night,pose.v);
+      const draw=()=>renderer.render(scene,camera);
       if(world.render)world.render(camera,draw);else draw();
       if(measured>0&&!document.hidden) {drawTimes.push(measured);if(drawTimes.length>40) drawTimes.shift();}
     }
@@ -1095,7 +1095,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function dispose() {
     disposed=true;
-    film.dispose();
+    
     world.airports?.dispose();
     pointerEvents.abort();disarmMouse();
     cancelAnimationFrame(frame);
@@ -1223,7 +1223,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       return {region:roomRegion,x,y,z,yaw:pose.yaw,quaternion,type:flight?'plane':boat?'boat':'car'};
     },
     setGraphics(settings){
-      Object.assign(options,{ultraFx:settings.ultraFx,resolution:settings.resolution,viewDistance:settings.viewDistance,
+      Object.assign(options,{resolution:settings.resolution,viewDistance:settings.viewDistance,
         frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint,gtPremium:settings.gtPremium,
         lightingStyle:settings.lightingStyle,foliageDensity:settings.foliageDensity,chaseDistance:settings.chaseDistance,shadowDetail:settings.shadowDetail});
       renderer.shadowMap.enabled=options.shadowDetail!=='off';
