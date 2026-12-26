@@ -2,7 +2,7 @@ name: Publish single-file native installer
 
 on:
   push:
-    tags: ['native-v1.9.40-preview']
+    tags: ['native-v1.9.40-preview.1']
 
 permissions:
   contents: write
@@ -36,7 +36,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Solid archive creation failed' }
           & $sevenZip t Sierra.7z | Out-Null
           if ($LASTEXITCODE) { throw 'Solid archive verification failed' }
-          $config = ";!@Install@!UTF-8!`nTitle=\"GT 1:1 Sierra 1.9.40\"`nBeginPrompt=\"Install GT 1:1 Sierra 1.9.40?\"`nRunProgram=\"GrandTouring.exe\"`n;!@InstallEnd@!"
+          $config = @(';!@Install@!UTF-8!','Title="GT 1:1 Sierra 1.9.40"','BeginPrompt="Install GT 1.9.40?"','RunProgram="GrandTouring.exe"',';!@InstallEnd@!') -join "`n"
           $configBytes = [Text.UTF8Encoding]::new($false).GetBytes($config)
           $sfxBytes = [IO.File]::ReadAllBytes($sfx)
           $archiveBytes = [IO.File]::ReadAllBytes('Sierra.7z')
