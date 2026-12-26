@@ -2,6 +2,12 @@
 
 Download **Grand-Touring-Windows-DX11-DX12** from the release below. Extract the entire ZIP, then open **GrandTouring.exe**. The two GT-D3D executables are the rendering engines. Leave the DLLs, Scripts and assets folders beside them.
 
+## NYC Interiors • 1.9.36
+
+In Midtown, stop and press F. Walk through a sliding glass entrance. Use Page Up and Page Down inside to tour all 150 furniture plans. Home restores the building's assigned interior. The top floors of buildings with at least six levels have penthouses with large TVs. Use E near seats, the wall switch, the elevator or a supported appliance. Use the left and right arrows to look around.
+
+The rooms use a common compact shell. Props and decor vary by plan. The TV shows a generated skyline. Furniture meshes adapted from Kenney Furniture Kit (CC0), https://kenney.nl/assets/furniture-kit via https://github.com/laanlabs/openPlan3D/tree/main/static/models. See https://github.com/laanlabs/openPlan3D/blob/main/docs/furniture-provenance.json for source checksums.
+
 ## NYC street life • 1.9.35
 
 Stop on a clear road in Midtown. Press **F** or **X** to step out. Walk back near either front door and press again to board. A blocked exit or speed above 5 mph prevents entry or exit. The camera and arm follow estimated sockets. The Model X has named front door parts for hinge animation. Other vehicles retain fixed panels. Aircraft use G as before.

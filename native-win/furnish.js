@@ -1,0 +1,167 @@
+import models from './furniture.json';
+import {plans} from './plans.js';
+const aliases={booth:'loungeSofa',cinema:'cabinetTelevisionDoors',register:'kitchenBar',coffee:'kitchenCabinet',trading:'desk',oven:'kitchenStove',cooler:'kitchenFridge',jukebox:'cabinetTelevision',arcade:'kitchenCabinet',vanity:'bathroomSink',atm:'kitchenCabinet',workbench:'table',gallery:'bookcaseOpenLow',weights:'bench'};
+export function furniture(scene,box){
+ const B=BABYLON,library=new Map(),state=new Map();
+ const paint=new B.StandardMaterial('Kenney vertex palette',scene);paint.backFaceCulling=false;paint.twoSidedLighting=true;
+ function asset(key){
+   if(library.has(key))return library.get(key);
+   const model=models[key];
+   const meshes=model.parts.map(a=>{
+     const mesh=new B.Mesh(a.name,scene),d=new B.VertexData();
+     d.positions=Float32Array.from(a.p,x=>x/1000);
+     d.normals=Float32Array.from(a.n,x=>x/127);
+     d.indices=new Uint32Array(a.idx);
+     d.colors=new Float32Array(a.p.length/3*4);
+     for(let j=0;j<a.c.length;j+=3)d.colors.set([a.c[j]/255,a.c[j+1]/255,a.c[j+2]/255,1],j/3*4);
+     d.applyToMesh(mesh);mesh.material=paint;mesh.isVisible=false;return mesh;
+   });
+   library.set(key,meshes);return meshes;
+ }
+ return function fill(r,index,id){
+   const plan=plans[index],g=r.content,side=index%2?1:-1;
+   const sockets=[],objects=[],ticks=[];
+   r.plan=plan;r.sockets=sockets;r.objects=objects;r.tick=dt=>{for(const fn of ticks)fn(dt)};
+   function item(type,x,z,span=1.24,depth=1.02,y=0,angle=-Math.sign(x)*Math.PI/2,vertical=1){
+     const key=aliases[type]||type,m=models[key],node=new B.TransformNode(type,scene);
+     const [w,h,d]=m.size.map(n=>n/1000),scale=Math.min(span/w,depth/d,vertical);
+     node.parent=g;node.position.set(x,y,z);node.rotation.y=angle;node.scaling.setAll(scale);
+     const o={node,x,z,w:w*scale,h:h*scale,d:d*scale,type};
+     for(const src of asset(key)){
+       const b=src.createInstance(src.name);b.parent=node;
+       if(/^door/i.test(src.name)){
+         b.setPivotPoint(new B.Vector3(-w*.46,0,d*.4));
+         (o.doors??=[]).push(b);
+       }
+     }
+     if(!y&&Math.abs(x)>1)objects.push(o);
+     if(o.doors&&key.startsWith('kitchenFridge')){
+       const sw=toggle(x,z,'fridge',false);
+       ticks.push(dt=>o.doors.forEach(b=>b.rotation.y+=((sw.on?-1.24:0)-b.rotation.y)*Math.min(1,dt*9)));
+     }
+     if(/^(chair|lounge|stool|bed|bench|booth)/.test(type)){
+       sockets.push({kind:'seat_socket',label:type.startsWith('bed')?'rest':'sit',x,z,height:type.startsWith('stool')?1.42:1.13});
+     }
+     return o;
+   }
+   function toggle(x,z,label,initial=true){
+     const k=id+'/'+index+'/'+sockets.length;
+     const sw={kind:label==='lights'?'light_socket':'use_socket',x,z,label,on:state.get(k)??initial,
+       use(){this.on=!this.on;state.set(k,this.on)}};
+     sockets.push(sw);return sw;
+   }
+   function screen(x,z,y,w,h,label){
+     const sw=toggle(x,z,label);
+     const pad=box(g,.08,h+.09,w+.09,x,y,z,'#101621');
+     const panel=B.MeshBuilder.CreatePlane('channel',{width:w,height:h},scene);
+     panel.parent=g;panel.position.set(x-Math.sign(x)*.048,y,z);panel.rotation.y=Math.PI/2;
+     const mat=new B.ShaderMaterial('program',scene,{
+       vertexSource:`precision highp float;attribute vec3 position;attribute vec2 uv;uniform mat4 worldViewProjection;varying vec2 v;void main(){v=uv;gl_Position=worldViewProjection*vec4(position,1.);}`,
+       fragmentSource:`precision highp float;varying vec2 v;uniform float time;void main(){
+       float p=v.x+time*.022;float roof=.16+.42*fract(sin(floor(p*25.)*34.1)*134.);
+       vec3 col=mix(vec3(.98,.46,.27),vec3(.06,.13,.42),v.y);
+       if(length((v-vec2(.66,.65))*vec2(1.7,1.))<.135)col=vec3(1.,.91,.68);
+       if(v.y<roof){col=vec3(.03,.065,.16);if(fract(p*100.)<.4&&fract(v.y*40.)<.5)col=vec3(.92,.74,.42);}
+       gl_FragColor=vec4(col,1.);}`},{attributes:['position','uv'],uniforms:['worldViewProjection','time']});
+     mat.backFaceCulling=false;panel.material=mat;panel.onDisposeObservable.add(()=>mat.dispose());
+     ticks.push(()=>{panel.setEnabled(sw.on);if(sw.on)mat.setFloat('time',Date.now()%600000/1000)});
+     mat.setFloat('time',0);
+   }
+   const x=1.82*side,z=-2.98;
+   const seat=item(plan.seat,x,z,2.24,1.08);
+   const big=plan.focus==='cinema';
+   const focus=item(plan.focus,-x,z,2.19,1.07,0,side*Math.PI/2,big?1.4:1);
+   const front=item(plan.front,-x,-1.03,1.23,1.04);
+   const rear=item(plan.rear,x,-4.93,1.25,1.06);
+   const desk=/desk|workbench|trading|table|kitchenBar|coffee|register|cabinetTelevision/.test(plan.focus)&&!big;
+   const shelf=desk?focus:item(index%2?'sideTable':'sideTableDrawers',-x,-4.86,1.06,.98);
+   const top=item(plan.top,-x,shelf.z,Math.min(1.12,shelf.w),.62,shelf.h,side*Math.PI/2);
+   const art=plan.focus==='gallery';
+   if(plan.seat==='booth'){
+     for(let j=-4;j<=4;j++)box(g,.14,.74,.196,side*2.16,.74,z+j*.21,'#822E35');
+   }
+   if(plan.top==='computerScreen'||plan.top.startsWith('television')){
+     screen(shelf.x-Math.sign(shelf.x)*(top.d*.5+.015),shelf.z,shelf.h+top.h*.59,top.w*.92,top.h*.68,plan.top==='computerScreen'?'PC':'TV');
+   }
+   if(plan.focus==='jukebox'||plan.focus==='arcade'){
+     for(const s of [-1,1])box(g,.19,1.76,.075,-side*2.24,.89,z+s*.58,'#FFE3A7');
+   }
+   if(plan.focus==='oven'){
+     const sw=toggle(-x,z,'oven',false);
+     const fire=box(g,.04,.22,.44,-side*(1.79-focus.d/2),.4,z,'#FFE3A7');
+     ticks.push(()=>fire.setEnabled(sw.on));
+   }
+   if(big)screen(-side*2.31,z,1.59,2.94,1.65,'cinema TV');
+   if(/arcade|atm|jukebox|vanity|trading/.test(plan.focus))
+     screen(-side*2.25,z,1.54,1.02,.63,plan.focus);
+   if(plan.focus==='register')item('computerScreen',-x,z+.44,.45,.38,focus.h);
+   if(plan.focus==='weights')for(let i=0;i<5;i++)box(g,.22,.14,.16,-x,focus.h+.07,z+(i-2)*.22,'#20272D');
+   if(plan.focus==='trading')item('computerKeyboard',-side*1.53,z,.62,.21,focus.h+.01);
+   if(plan.focus==='cooler')box(g,.04,1.22,.66,-side*1.49,1,z,'#395D70');
+   if(plan.top==='kitchenCoffeeMachine'||plan.focus==='coffee'){
+     const brew=toggle(-x,shelf.z,'coffee',false);
+     const cup=box(g,.1,.13,.1,-side*1.56,shelf.h+.065,shelf.z+.18,'#EEE5DC');
+     ticks.push(()=>cup.setEnabled(brew.on));
+   }
+   if(/washer|dryer/.test(plan.focus)){
+     const sw=toggle(-x,z,'laundry',false);
+     const stripe=box(g,.04,.24,.036,-side*1.45,.48,z,'#CCDDE9');
+     ticks.push(dt=>{if(sw.on)stripe.rotation.x+=dt*5});
+   }
+   if(plan.top==='books'||plan.top==='cardboardBoxOpen'){
+     let speed=0;
+     top.bump=()=>{speed=.68};
+     ticks.push(dt=>{if(speed||top.node.position.y>shelf.h){
+       speed-=dt*5;top.node.position.y=Math.max(shelf.h,top.node.position.y+speed*dt);
+       if(top.node.position.y===shelf.h)speed=0;
+     }});
+     shelf.bump=top.bump;
+   }
+   item(['rugRounded','rugRound','rugRectangle','rugSquare'][index%4],0,-3,2.25,2.1,.005,0,1.3);
+   item('plantSmall'+(index%3+1),x,-.88,1,.84);
+   const lights=toggle(side*1.16,-.54,'lights');
+   box(g,.15,.23,.06,side*1.16,1.25,-.18,'#E5E3CF');
+   const lamp=item(plan.light==='sconce'?'lampWall':'lampSquareCeiling',0,-3,.94,.78,2.42,0);
+   r.light.diffuse=B.Color3.FromHexString(['troffer','recessed'].includes(plan.light)?'#CCEEFF':plan.light==='neon'?'#FF6886':'#FFDBA8');
+   const bulbs=[];
+   if(plan.light==='troffer'||plan.light==='recessed'||plan.light==='gallery'){
+     for(const s of [-1,1])bulbs.push(box(g,plan.light==='troffer'?1.5:.35,.05,.3,0,2.7,z+s*1.35,'#FFE3A7'));
+   }
+   if(plan.light==='industrial')item('ceilingFan',0,-1.6,1.2,1.2,2.27,0);
+   if(plan.category==='office')item('lampSquareTable',x,-1.12,.4,.4);
+   const sign=plan.focus==='atm'?'24/7':plan.name.startsWith('Pizza')?'PIZZA':plan.category==='nightlife'?'BAR':plan.category==='shop'||plan.category==='cafe'?'OPEN':'';
+   if(sign){
+     const font={P:[6,5,6,4,4],I:[7,2,2,2,7],Z:[7,1,2,4,7],A:[2,5,7,5,5],O:[7,5,5,5,7],E:[7,4,6,4,7],N:[5,7,7,7,5],B:[6,5,6,5,6],R:[6,5,6,5,5],2:[7,1,7,4,7],4:[5,5,7,1,1],7:[7,1,2,2,2],'/':[1,1,2,4,4]};
+     const pixels=[];
+     box(g,1.3,.42,.04,1.68,1.92,.015,'#142536');
+     for(let j=0;j<sign.length;j++)for(let row=0;row<5;row++)for(let col=0;col<3;col++){
+       if(font[sign[j]][row]&(4>>col))pixels.push(box(g,.05,.05,.024,1.68+(j*4+col-sign.length*2+1)*.058,2.04-row*.06,.05,'#FFE3A7'));
+     }
+     for(const b of pixels)b.parent=null;
+     const word=B.Mesh.MergeMeshes(pixels,true);word.parent=g;bulbs.push(word);
+   }
+   if(plan.light==='crystal'||plan.light==='pendant'||plan.light==='lantern'){
+     const count=plan.light==='crystal'?9:3;
+     for(let i=0;i<count;i++){
+       const a=2*Math.PI*i/count;
+       bulbs.push(box(g,.085,.22+.15*(i%2),.085,.33*Math.sin(a),2.32,-3+.33*Math.cos(a),'#FFE3A7'));
+     }
+   }
+   ticks.push(()=>{r.light.intensity=lights.on?1.44:0;for(const b of bulbs)b.setEnabled(lights.on)});
+   // Framed skyline across the seating wall.
+   const xx=(art?-1:1)*side;
+   box(g,.045,.78,1.48,xx*2.37,1.86,-3,'#1C2938');
+   box(g,.05,.69,1.39,xx*2.36,1.86,-3,'#CC996D');
+   for(let i=0;i<9;i++){
+     const height=.14+.32*Math.abs(Math.cos(i*7+index));
+     box(g,.06,height,.13,xx*2.35,1.52+height/2,-3.58+i*.145,'#253B4B');
+   }
+   if(plan.focus==='coffee'||plan.focus==='register'||plan.focus==='workbench'){
+     const mug=B.MeshBuilder.CreateCylinder('cup',{height:.14,diameter:.1,tessellation:10},scene);
+     mug.parent=g;mug.position.set(-side*1.61,focus.h+.07,z-.28);mug.material=paint;
+     let v=0;focus.bump=()=>{v=.73};
+     ticks.push(dt=>{if(v){v-=dt*6;mug.position.y+=v*dt;if(mug.position.y<focus.h+.07){mug.position.y=focus.h+.07;v=0}}});
+   }
+   r.tick(0);
+ };
+}

@@ -1,7 +1,7 @@
 name: Publish native gameplay update
 on:
   push:
-    tags: ['native-v1.9.35-preview']
+    tags: ['native-v1.9.36-preview']
 permissions:
   contents: write
 jobs:
@@ -40,4 +40,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Grand-Touring-Windows-DX11-DX12.zip --verify-tag --prerelease --latest=false --title "GT 1:1 | NYC street life 1.9.35" --notes-file native-win/README.md
+          gh release create "$GITHUB_REF_NAME" Grand-Touring-Windows-DX11-DX12.zip --verify-tag --prerelease --latest=false --title "GT 1:1 | NYC Interiors 1.9.36" --notes-file native-win/README.md
