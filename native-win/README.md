@@ -2,7 +2,7 @@
 
 Download **Grand-Touring-Windows-DX11-DX12** from the release below. Extract the entire ZIP, then open **GrandTouring.exe**. The two GT-D3D executables are the rendering engines. Leave the DLLs, Scripts and assets folders beside them.
 
-## Harbor • 1.9.38
+## Harbor • 1.9.39
 
 Extract the full ZIP and run GrandTouring.exe once. Older launchers cannot bootstrap this updater. Harbor checks GitHub at launch and installs newer numbered native previews side by side under LocalAppData/GrandTouringNative. A SHA-256 check and a startup confirmation precede activation. Keep the original launcher shortcut. Profiles stay outside version folders. Downloads are full ZIP files.
 

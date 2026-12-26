@@ -7,7 +7,7 @@ using System.Linq;
 using System.Windows.Forms;
 using System.Collections.Generic;
 
-[assembly:System.Reflection.AssemblyFileVersion("1.9.38.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.9.39.0")]
 partial class Touring : Form {
  [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
  static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,IntPtr w,IntPtr l,uint flags,uint ms,out IntPtr result);
@@ -37,7 +37,7 @@ partial class Touring : Form {
  float sx,sy;
  static string[][] Read(string f){return File.ReadAllLines(f).Select(l=>l.Split('|')).ToArray();}
  public Touring(){
-  Text="GT 1:1   |   Harbor   1.9.38";Icon=new Icon("assets/gt11.ico",48,48);ShowIcon=true;ShowInTaskbar=true;DoubleBuffered=true;
+  Text="GT 1:1   |   Harbor   1.9.39";Icon=new Icon("assets/gt11.ico",48,48);ShowIcon=true;ShowInTaskbar=true;DoubleBuffered=true;
   ClientSize=new Size(1240,740);MinimumSize=new Size(970,620);StartPosition=FormStartPosition.CenterScreen;
   BackColor=C("0D141D");ResizeRedraw=true;KeyPreview=true;
   places=Read("places.txt");cars=Read("cars.txt");hero=Image.FromFile("assets/nyc-launcher.jpg");
@@ -115,7 +115,7 @@ partial class Touring : Form {
   }
   Label(g,status,555,27,15,mint,460,true);
   Box(g,new Rectangle(0,0,174,760),C("091019"));
-  g.DrawIcon(Icon,new Rectangle(13,17,39,39));Label(g,"HARBOR   /   1.9.38",18,59,13,mint,150,true);Label(g,"GT 1:1",60,22,26,white,112,true);
+  g.DrawIcon(Icon,new Rectangle(13,17,39,39));Label(g,"HARBOR   /   1.9.39",18,59,13,mint,150,true);Label(g,"GT 1:1",60,22,26,white,112,true);
   for(int i=0;i<3;i++){int j=i;Button(g,names[i],10,88+54*i,154,46,()=>page=j,i==page);}
   Button(g,"Check updates",10,590,154,44,CheckRelease);
   Button(g,"Controls",10,646,154,44,()=>MessageBox.Show("J   Punch     K   Kick     F   Walk / board     E   Interact     PgUp / Dn   Rooms\nWASD or arrows   Drive\nSpace   Handbrake      P   Park\nR   Reset      C   Camera\nN   Next car      T   Circuit\nG   Fly / return to car in World or Japan\nW/S   Throttle      Arrows   Pitch and roll\nA/D   Rudder      L   Gear      F/V   Flaps\nEsc   Return to launcher","GT 1:1 controls"));

@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 partial class Touring {
- const string VersionId="1.9.38";
+ const string VersionId="1.9.39";
  const string Repo="ayn2023-jpg/apex-motorworld";
  static readonly string Store=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GrandTouringNative","versions");
  static readonly string Pointer=Path.Combine(Store,"active");

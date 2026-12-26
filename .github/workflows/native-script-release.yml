@@ -1,7 +1,7 @@
 name: Publish native gameplay update
 on:
   push:
-    tags: ['native-v1.9.38-preview']
+    tags: ['native-v1.9.39-preview']
 permissions:
   contents: write
 jobs:
@@ -16,7 +16,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Compile branded launcher
         run: |
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll native-win\Update.cs /codepage:65001 /win32icon:dist\assets\gt11.ico /out:GrandTouring.exe native-win\Launcher.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /codepage:65001 /win32icon:dist\assets\gt11.ico /out:GrandTouring.exe native-win\Launcher.cs native-win\Update.cs
       - uses: actions/upload-artifact@v4
         with:
           name: hudson-launcher
@@ -66,7 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "GT 1:1 | Harbor 1.9.38" --notes-file native-win/README.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "GT 1:1 | Harbor 1.9.39" --notes-file native-win/README.md
           for attempt in 1 2 3; do
             timeout 120 gh release upload "$GITHUB_REF_NAME" Grand-Touring-Windows-DX11-DX12.zip --clobber && exit 0
           done
