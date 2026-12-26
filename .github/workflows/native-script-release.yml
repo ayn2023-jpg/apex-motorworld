@@ -1,7 +1,7 @@
 name: Publish native gameplay update
 on:
   push:
-    tags: ['native-v1.9.36-preview']
+    tags: ['native-v1.9.36-preview.1']
 permissions:
   contents: write
 jobs:
@@ -40,4 +40,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Grand-Touring-Windows-DX11-DX12.zip --verify-tag --prerelease --latest=false --title "GT 1:1 | NYC Interiors 1.9.36" --notes-file native-win/README.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "GT 1:1 | NYC Interiors 1.9.36" --notes-file native-win/README.md
+          for attempt in 1 2 3; do
+            timeout 120 gh release upload "$GITHUB_REF_NAME" Grand-Touring-Windows-DX11-DX12.zip --clobber && exit 0
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: NYC-Interiors
+          path: Grand-Touring-Windows-DX11-DX12.zip
+          compression-level: 0
