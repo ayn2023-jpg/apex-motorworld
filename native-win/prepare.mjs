@@ -34,6 +34,8 @@ if(mode==='host'){
  fs.writeFileSync(file,cpp);
  for(const ico of ['App.ico','small.ico']) fs.copyFileSync('dist/assets/gt11.ico',path.join(dir,ico));
 }else if(mode==='pack'){
+ fs.mkdirSync(path.join(root,'assets'),{recursive:true});
+ fs.copyFileSync('native-win/props.gz',path.join(root,'assets/props.gz'));
  fs.cpSync('native-win/blocks',path.join(root,'assets/blocks'),{recursive:true});
  fs.cpSync('native-win/materials',path.join(root,'assets/materials'),{recursive:true});
  const dir=path.join(root,'assets/cars');

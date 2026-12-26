@@ -8,6 +8,23 @@ using System.Windows.Forms;
 using System.Collections.Generic;
 
 class Touring : Form {
+ [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+ static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,IntPtr w,IntPtr l,uint flags,uint ms,out IntPtr result);
+ void Brand(Process p){
+  var watch=new System.Windows.Forms.Timer{Interval=600};
+  IntPtr last=IntPtr.Zero;
+  watch.Tick+=(o,e)=>{
+   try{
+    if(p.HasExited){watch.Dispose();return;}
+    p.Refresh();var h=p.MainWindowHandle;
+    if(h==IntPtr.Zero||h==last)return;
+    IntPtr result;
+    if(SendMessageTimeout(h,128,new IntPtr(1),Icon.Handle,2,250,out result)!=IntPtr.Zero &&
+       SendMessageTimeout(h,128,IntPtr.Zero,Icon.Handle,2,250,out result)!=IntPtr.Zero)last=h;
+   }catch(InvalidOperationException){watch.Dispose();}
+  };
+  watch.Start();
+ }
  static Color C(string v){return ColorTranslator.FromHtml("#"+v);}
  static Color mint=C("85E2D0"),white=C("F2F6FA"),sub=C("B0C4D6"),panel=C("172330"),border=C("304151");
  string[][] cars,places;
@@ -19,7 +36,7 @@ class Touring : Form {
  float sx,sy;
  static string[][] Read(string f){return File.ReadAllLines(f).Select(l=>l.Split('|')).ToArray();}
  public Touring(){
-  Text="GT 1:1   |   Grand Touring";Icon=new Icon("assets/gt11.ico");DoubleBuffered=true;
+  Text="GT 1:1   |   Hudson   1.9.37";Icon=new Icon("assets/gt11.ico",48,48);ShowIcon=true;ShowInTaskbar=true;DoubleBuffered=true;
   ClientSize=new Size(1240,740);MinimumSize=new Size(970,620);StartPosition=FormStartPosition.CenterScreen;
   BackColor=C("0D141D");ResizeRedraw=true;KeyPreview=true;
   places=Read("places.txt");cars=Read("cars.txt");hero=Image.FromFile("assets/nyc-launcher.jpg");
@@ -42,7 +59,7 @@ class Touring : Form {
    p.StartInfo.EnvironmentVariables["GT_SESSION"]=string.Join("|",places[place][0],places[place][1],car,levels[traffic],moods[weather],sizes[res]);
    p.EnableRaisingEvents=true;
    p.Exited+=(s,e)=>BeginInvoke(new Action(()=>{Show();Activate();if(p.ExitCode!=0)MessageBox.Show("The game closed unexpectedly. Try the other DirectX setting or a different destination.");p.Dispose();}));
-   if(p.Start())Hide();
+   if(p.Start()){Brand(p);Hide();}
   }catch(Exception e){Show();MessageBox.Show(e.Message);}
  }
  void Box(Graphics g,Rectangle r,Color c,int d=9){
@@ -85,9 +102,9 @@ class Touring : Form {
   g.ScaleTransform(sx,sy);g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;
   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   Box(g,new Rectangle(0,0,174,760),C("091019"));
-  Label(g,"◩",16,19,33,mint);Label(g,"GT 1:1",60,22,26,white,112,true);
+  g.DrawIcon(Icon,new Rectangle(13,17,39,39));Label(g,"HUDSON   /   1.9.37",18,59,13,mint,150,true);Label(g,"GT 1:1",60,22,26,white,112,true);
   for(int i=0;i<3;i++){int j=i;Button(g,names[i],10,88+54*i,154,46,()=>page=j,i==page);}
-  Button(g,"Controls",10,646,154,44,()=>MessageBox.Show("WASD or arrows   Drive\nSpace   Handbrake      P   Park\nR   Reset      C   Camera\nN   Next car      T   Circuit\nG   Fly / return to car in World or Japan\nW/S   Throttle      Arrows   Pitch and roll\nA/D   Rudder      L   Gear      F/V   Flaps\nEsc   Return to launcher","GT 1:1 controls"));
+  Button(g,"Controls",10,646,154,44,()=>MessageBox.Show("F   Walk / board     E   Interact     PgUp / Dn   Rooms\nWASD or arrows   Drive\nSpace   Handbrake      P   Park\nR   Reset      C   Camera\nN   Next car      T   Circuit\nG   Fly / return to car in World or Japan\nW/S   Throttle      Arrows   Pitch and roll\nA/D   Rudder      L   Gear      F/V   Flaps\nEsc   Return to launcher","GT 1:1 controls"));
   Label(g,"●  Local profile",19,708,15,mint);
   Label(g,names[page],204,24,21,white,300,true);
   Label(g,"WINDOWS    /    DIRECTX "+(11+api),1038,29,14,sub,224,true);

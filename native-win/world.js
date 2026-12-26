@@ -9,6 +9,7 @@ import {createPlaneFlight} from '../dist/flight.js';
 import {crowd} from './crowd.js';
 import {boarding} from './boarding.js';
 import {entrances} from './streets.js';
+import {moreProps} from './furnish.js';
 import {walking} from './walk.js';
 import {finishes} from './finish.js';
 const groundColors=[0x23546f,0x969384,0x34383e,0xaaa9a3,0x557e41,0x79736a,0xd6bd85,0x404246,0x353a40,0x55555b,0x28647a];
@@ -25,6 +26,7 @@ export async function openMap(scene,config,geometry,driver,car){
  const finish=nyc?finishes(scene):null;
  const locals=nyc?crowd(scene,data,ox,oz):null;
  const board=nyc?boarding(scene,driver,car,data,()=>traffic?.npcs||[],ox,oz):null;
+ if(nyc)await moreProps();
  const walk=nyc?walking(scene,data,ox,oz,loaded,board,locals):null;
  const tiles=new Map(meta.tiles?.map(t=>[t.x+'/'+t.z,t]));
  const origin=(x,z)=>new V(x-ox,0,z-oz);

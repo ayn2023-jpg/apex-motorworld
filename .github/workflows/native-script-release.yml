@@ -1,11 +1,29 @@
 name: Publish native gameplay update
 on:
   push:
-    tags: ['native-v1.9.36-preview.1']
+    tags: ['native-v1.9.37-preview']
 permissions:
   contents: write
 jobs:
+  launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            native-win
+            dist/assets/gt11.ico
+          sparse-checkout-cone-mode: false
+      - name: Compile branded launcher
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /win32icon:dist\assets\gt11.ico /out:GrandTouring.exe native-win\Launcher.cs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hudson-launcher
+          path: GrandTouring.exe
+          if-no-files-found: error
   release:
+    needs: launcher
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -22,6 +40,9 @@ jobs:
           zip=Grand-Touring-Windows-DX11-DX12.zip
           gh release download native-v1.9.34-preview -p "$zip"
           echo "ac6f5a9ce12f2bbd92cd6ceae32b9a1f02d0f73dd58baa73613bc1c4343120bf  $zip" | sha256sum -c -
+      - uses: actions/download-artifact@v4
+        with:
+          name: hudson-launcher
       - name: Bundle gameplay and check archive
         run: |
           node native-win/check.mjs
@@ -31,7 +52,11 @@ jobs:
           build/node_modules/.bin/esbuild native-win/main.js --bundle --format=iife --target=es2022 --outfile=Scripts/experience.js
           cp native-win/README.md build/README.md
           zip=Grand-Touring-Windows-DX11-DX12.zip
-          zip -q "$zip" Scripts/experience.js
+          mkdir -p assets
+          cp native-win/props.gz assets/
+          zip -q "$zip" Scripts/experience.js GrandTouring.exe assets/props.gz
+          unzip -p "$zip" GrandTouring.exe | cmp - GrandTouring.exe
+          unzip -p "$zip" assets/props.gz | cmp - assets/props.gz
           zip -qj "$zip" build/README.md
           unzip -p "$zip" Scripts/experience.js | cmp - Scripts/experience.js
           unzip -tq "$zip"
@@ -40,7 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "GT 1:1 | NYC Interiors 1.9.36" --notes-file native-win/README.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "GT 1:1 | Hudson 1.9.37" --notes-file native-win/README.md
           for attempt in 1 2 3; do
             timeout 120 gh release upload "$GITHUB_REF_NAME" Grand-Touring-Windows-DX11-DX12.zip --clobber && exit 0
           done
@@ -48,6 +73,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: NYC-Interiors
+          name: Hudson
           path: Grand-Touring-Windows-DX11-DX12.zip
           compression-level: 0

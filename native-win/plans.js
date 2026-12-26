@@ -172,6 +172,7 @@ Study hall|tableCross chairDesk bookcaseOpen lampRoundFloor books
 Faculty lounge|coffee loungeSofa kitchenFridgeSmall bookcaseClosedWide kitchenCoffeeMachine
 Language school|deskCorner chairModernCushion speaker bookcaseOpen radio`)
 export function choose(a,n){
+ if(n===1&&a.station)return plans.findIndex(p=>p.name==='Firehouse');
  let seed=n;
  for(const ch of String(a.id))seed=(Math.imul(seed,16777619)^ch.charCodeAt(0))>>>0;
  if(n===a.levels&&n>=6)return seed%10;

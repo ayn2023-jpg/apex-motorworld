@@ -1,5 +1,19 @@
 import models from './furniture.json';
 import {plans} from './plans.js';
+import {bytes,decode} from './io.js';
+let stocked=false,food=[],chairs=[],decor=[],dishes=[],storage=[];
+export async function moreProps(){
+ if(stocked)return;
+ const pack=JSON.parse(decode(await bytes('props.gz')));
+ Object.assign(models,pack);
+ const names=Object.keys(pack);
+ food=names.filter(k=>k.startsWith('kenney-food-kit_')||k.includes('_food_'));
+ chairs=names.filter(k=>/_(chair|armchair|sofa|couch|office_chair|stool)/.test(k));
+ decor=names.filter(k=>/_(book_set|book_single|cactus|vase|plant|pictureframe_standing|lamp_table)/.test(k));
+ dishes=names.filter(k=>/_(plate|bowl|pot_|pan_|stew_|cuttingboard|mustard|menu|ketchup)/.test(k));
+ storage=names.filter(k=>/_(cabinet|closet|book_case|shelf_[ab]|bookcase|night_stand|short_closet)/.test(k));
+ stocked=true;
+}
 const aliases={booth:'loungeSofa',cinema:'cabinetTelevisionDoors',register:'kitchenBar',coffee:'kitchenCabinet',trading:'desk',oven:'kitchenStove',cooler:'kitchenFridge',jukebox:'cabinetTelevision',arcade:'kitchenCabinet',vanity:'bathroomSink',atm:'kitchenCabinet',workbench:'table',gallery:'bookcaseOpenLow',weights:'bench'};
 export function furniture(scene,box){
  const B=BABYLON,library=new Map(),state=new Map();
@@ -19,12 +33,14 @@ export function furniture(scene,box){
    library.set(key,meshes);return meshes;
  }
  return function fill(r,index,id){
+   let random=index+31;for(const c of id)random=(Math.imul(random,31)+c.charCodeAt(0))>>>0;
+   function pick(pool){random=(Math.imul(1664525,random)+1013904223)>>>0;return pool[random%pool.length]}
    const plan=plans[index],g=r.content,side=index%2?1:-1;
    const sockets=[],objects=[],ticks=[];
    r.plan=plan;r.sockets=sockets;r.objects=objects;r.tick=dt=>{for(const fn of ticks)fn(dt)};
-   function item(type,x,z,span=1.24,depth=1.02,y=0,angle=-Math.sign(x)*Math.PI/2,vertical=1){
+   function item(type,x,z,span=1.24,depth=1.02,y=0,angle=-Math.sign(x)*Math.PI/2,vertical=1,limit=2.58){
      const key=aliases[type]||type,m=models[key],node=new B.TransformNode(type,scene);
-     const [w,h,d]=m.size.map(n=>n/1000),scale=Math.min(span/w,depth/d,vertical);
+     const [w,h,d]=m.size.map(n=>n/1000),scale=Math.min(span/w,depth/d,vertical,limit/h);
      node.parent=g;node.position.set(x,y,z);node.rotation.y=angle;node.scaling.setAll(scale);
      const o={node,x,z,w:w*scale,h:h*scale,d:d*scale,type};
      for(const src of asset(key)){
@@ -39,7 +55,7 @@ export function furniture(scene,box){
        const sw=toggle(x,z,'fridge',false);
        ticks.push(dt=>o.doors.forEach(b=>b.rotation.y+=((sw.on?-1.24:0)-b.rotation.y)*Math.min(1,dt*9)));
      }
-     if(/^(chair|lounge|stool|bed|bench|booth)/.test(type)){
+     if(/^(chair|lounge|stool|bed|bench|booth)/.test(type)||chairs.includes(type)){
        sockets.push({kind:'seat_socket',label:type.startsWith('bed')?'rest':'sit',x,z,height:type.startsWith('stool')?1.42:1.13});
      }
      return o;
@@ -68,13 +84,16 @@ export function furniture(scene,box){
      mat.setFloat('time',0);
    }
    const x=1.82*side,z=-2.98;
-   const seat=item(plan.seat,x,z,2.24,1.08);
+   const home=plan.category==='home',dining=['cafe','dining','shop','nightlife'].includes(plan.category);
+   const extra=stocked&&random%3===0&&/^chair/.test(plan.seat);
+   const station=plan.name==='Firehouse'||plan.name==='Auto repair garage';
+   const seat=item(extra?pick(chairs):plan.seat,x,z,2.24,1.08,0,-side*Math.PI/2,extra?3:1,1.12);
    const big=plan.focus==='cinema';
    const focus=item(plan.focus,-x,z,2.19,1.07,0,side*Math.PI/2,big?1.4:1);
-   const front=item(plan.front,-x,-1.03,1.23,1.04);
-   const rear=item(plan.rear,x,-4.93,1.25,1.06);
+   const front=item(stocked&&home?'kaykit-restaurant-bits_kitchencounter_sink':plan.front,-x,-1.03,1.23,1.04,0,side*Math.PI/2,1,home?.95:2.42);
+   const rear=plan.category==='penthouse'?item(plan.rear,x,-4.93,1.25,1.06):station?null:item(stocked&&plan.rear.startsWith('bookcase')?pick(storage):plan.rear,x,-4.93,1.25,1.06);
    const desk=/desk|workbench|trading|table|kitchenBar|coffee|register|cabinetTelevision/.test(plan.focus)&&!big;
-   const shelf=desk?focus:item(index%2?'sideTable':'sideTableDrawers',-x,-4.86,1.06,.98);
+   const shelf=desk||station?focus:item(index%2?'sideTable':'sideTableDrawers',-x,-4.86,1.06,.98);
    const top=item(plan.top,-x,shelf.z,Math.min(1.12,shelf.w),.62,shelf.h,side*Math.PI/2);
    const art=plan.focus==='gallery';
    if(plan.seat==='booth'){
@@ -94,6 +113,32 @@ export function furniture(scene,box){
    if(big)screen(-side*2.31,z,1.59,2.94,1.65,'cinema TV');
    if(/arcade|atm|jukebox|vanity|trading/.test(plan.focus))
      screen(-side*2.25,z,1.54,1.02,.63,plan.focus);
+   if(stocked){
+     if(home||dining){
+       const counter=item(home?'kaykit-restaurant-bits_stove_multi_decorated':'kaykit-restaurant-bits_kitchencounter_straight_a_decorated',x,-1.02,1.23,.99,0,-side*Math.PI/2,1,1.15);
+       if(home)item('kitchenCabinetUpperDouble',-side*2.17,-1.02,1.12,.43,1.62,side*Math.PI/2);
+       for(let i=0;i<3;i++)item(pick(i===0?dishes:food),x,-1.31+i*.29,.25,.28,counter.h,0,2,.26);
+       if(home)item('kitchenCabinetUpper',side*2.18,-1,.97,.4,1.78);
+     }else if(!station&&!['shop','industrial'].includes(plan.category))item(pick(decor),x,-1.04,.72,.73,0,0,1.5,1.24);
+     if(plan.focus!=='cooler'&&shelf.h<1.4){
+       const pool=dining||home||plan.category==='hotel'?food:decor;
+       for(const sign of [-1,1])item(pick(pool),shelf.x,shelf.z+sign*shelf.w*.37,Math.min(.19,shelf.w*.19),.22,shelf.h,0,2,.24);
+     }
+     if(!station&&(plan.category==='shop'||plan.category==='industrial'))
+       for(let j=0;j<2;j++)item('kaykit-restaurant-bits_crate_'+pick(['carrots','onions','ham','tomatoes','cheese','potatoes']),x,-1,.66,.65,j*.32,0,1,.32);
+     if(station){
+       for(const s of [-1,1]){
+         box(g,.13,2.5,.2,2.29*s,1.25,-.32,'#B62119');
+         box(g,.085,.012,4.65,1.12*s,.015,-2.72,'#F8C34A');
+       }
+       for(let i=0;i<3;i++){
+         box(g,.34,1.8,.37,-side*2.15,.9,-4.56-i*.4,'#AB261A');
+         box(g,.05,.06,.1,-side*1.96,.97,-4.56-i*.4,'#E9CA8E');
+       }
+       item('bench',side*1.77,-1.06,1.18,.72);
+       box(g,3.85,.12,.22,0,2.61,-.34,'#B62119');
+     }
+   }
    if(plan.focus==='register')item('computerScreen',-x,z+.44,.45,.38,focus.h);
    if(plan.focus==='weights')for(let i=0;i<5;i++)box(g,.22,.14,.16,-x,focus.h+.07,z+(i-2)*.22,'#20272D');
    if(plan.focus==='trading')item('computerKeyboard',-side*1.53,z,.62,.21,focus.h+.01);
@@ -118,7 +163,7 @@ export function furniture(scene,box){
      shelf.bump=top.bump;
    }
    item(['rugRounded','rugRound','rugRectangle','rugSquare'][index%4],0,-3,2.25,2.1,.005,0,1.3);
-   item('plantSmall'+(index%3+1),x,-.88,1,.84);
+   if(!stocked)item('plantSmall'+(index%3+1),x,-.88,1,.84);
    const lights=toggle(side*1.16,-.54,'lights');
    box(g,.15,.23,.06,side*1.16,1.25,-.18,'#E5E3CF');
    const lamp=item(plan.light==='sconce'?'lampWall':'lampSquareCeiling',0,-3,.94,.78,2.42,0);

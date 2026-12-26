@@ -2,6 +2,14 @@
 
 Download **Grand-Touring-Windows-DX11-DX12** from the release below. Extract the entire ZIP, then open **GrandTouring.exe**. The two GT-D3D executables are the rendering engines. Leave the DLLs, Scripts and assets folders beside them.
 
+## Hudson • 1.9.37
+
+Open GrandTouring.exe for the updated launcher and game window icon. Select Midtown, stop, press F and approach a sliding door. In multi-level rooms, walk through the rear side passages for stairs. A completed flight loads the next landing. E operates the elevator in buildings with three or more levels. Page Up and Page Down cycle room designs. Home resets the preview.
+
+Hudson adds kitchen counters, dishes, food, seating, storage and decorated firehouse bays. The library contains 554 models including 440 new props. Rooms select subsets. Door placement estimates street access from survey triangles. Firehouses use proximity to NYC FDNY points, so some are missed or placed on a neighboring facade. These interiors are procedural approximations.
+
+Additional CC0 models by Quaternius (Furniture and Ultimate Furniture), Kay Lousberg (KayKit Furniture Bits and Restaurant Bits) and Kenney (Food Kit), via https://github.com/Papyszoo/CC0-Public-Domain-Models. FDNY locations courtesy of NYC Open Data https://data.cityofnewyork.us/d/hc8x-tcnd.
+
 ## NYC Interiors • 1.9.36
 
 In Midtown, stop and press F. Walk through a sliding glass entrance. Use Page Up and Page Down inside to tour all 150 furniture plans. Home restores the building's assigned interior. The top floors of buildings with at least six levels have penthouses with large TVs. Use E near seats, the wall switch, the elevator or a supported appliance. Use the left and right arrows to look around.
