@@ -253,7 +253,7 @@ function buildSettings() {
   mirror(audio,'engineMix','Powertrain','Engine, intake and electric motor');
   mirror(audio,'effectsMix','Road and effects','Tires, weather and impacts');
   mirror(audio,'musicMix','Music','Local tracks and playlists');
-  for(const names of [['quality','resolution','frameLimit','adaptiveResolution','viewDistance','rayGlass','shadowDetail','foliageDensity','lightingStyle','camera'],
+  for(const names of [['quality','resolution','frameLimit','adaptiveResolution','viewDistance','blood','rayGlass','shadowDetail','foliageDensity','lightingStyle','camera'],
     ['transmission','steeringFeel','assist','abs','repair','units','traffic','pursuit','weather','daylight']]){
     for(const name of names){const row=byId(name).closest('label');row.parentNode.append(row);}
   }

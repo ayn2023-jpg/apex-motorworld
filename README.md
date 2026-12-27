@@ -7,7 +7,7 @@ GT 1:1 is an open-world driving and flight app. Under **Drive**, choose **World*
 - **Garage** includes the van, Bentley Mulliner, Lotus 77, Mercedes-Benz EQS, Mercedes-AMG GT, Ford Mustang, Nissan Titan, Tesla Model X, and Toyota Supra.
 - **Settings → Windows updates** checks the installed version against GitHub and can install and restart when a newer release is available.
 
-### Hudson · 1.10.4
+### Hudson · 1.10.5
 
 [Install GT 1:1 on Windows](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) and open **GT 1-1** from Start. If a previous update kept looping, close the game and run Setup once. Use the same install folder to keep your settings. A downloaded preview ZIP can stay closed.
 
@@ -19,9 +19,11 @@ Hudson continues the original 1.9.32 game. The installer bundles the desktop run
 | Plan a drive | M to open the map |
 | Enter or leave your stopped car | Enter |
 | Walk, run or look around | WASD, Shift or mouse movement |
+| Jump or reload on foot | Space or F |
 | Switch between Trevor and Mason | I while on foot |
 | Pick up or return a small counter or table item | G while on foot |
 | Enter a marked NYC building or take stairs | Walk through the doors or up the steps |
+| Ride a mall escalator | Approach the end closest to the entrance and step onto the belt |
 | Call the lift and select a floor | E, walk inside, type the number and press Enter |
 | Use a seat or light | E nearby |
 | Select a weapon | Hold Tab and move the mouse, or scroll |

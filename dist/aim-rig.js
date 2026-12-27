@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.js';
 
+import {fittings} from './range-gear.js';
 const v=()=>new T.Vector3(),q=()=>new T.Quaternion();
 const base=v(),pivot=v(),end=v(),along=v(),bend=v(),goal=v(),upper=v(),fore=v(),target=v(),world=q(),parent=q(),rotation=q();
 function direct(joint,child,towards){
@@ -90,25 +91,25 @@ function palm(actor,side,direction){
   wrist.parent.getWorldQuaternion(parent);
   wrist.quaternion.copy(parent.invert().multiply(rotation).multiply(world));
   wrist.getWorldQuaternion(world);
-  bend.set(side?-1:1,.12,-.26).applyQuaternion(orient).applyQuaternion(world.invert());
+  bend.set(side?-1:1,.05,-.46).applyQuaternion(orient).applyQuaternion(world.invert());
   bend.crossVectors(wrist.userData.palm,bend).normalize();
-  wrist.userData.grip.quaternion.setFromAxisAngle(bend,1.37);
+  wrist.userData.grip.quaternion.setFromAxisAngle(bend,1.78);
 }
 export function poseGear(actor,model,index,aim,pitch,kick){
   if(!actor?.arms||!model)return;
   const {root,arms}=actor,yaw=root.rotation.y;
   const angle=T.MathUtils.clamp(pitch,-.68,.65)+.24*(1-aim)-kick*.087;
   orient.setFromAxisAngle(up,yaw).multiply(delta.setFromAxisAngle(axis,angle));
-  const heavy=index===5;
-  goal.set(-.135,heavy?1.14:1.29+.13*aim,0).applyAxisAngle(up,yaw).add(root.position);
-  goal.add(target.set(0,0,(index===1?.44:.32)-kick*.042).applyQuaternion(orient));
+  const heavy=index===5,pistol=index===1;
+  goal.set(-.142,heavy?1.12:1.22+.128*aim,0).applyAxisAngle(up,yaw).add(root.position);
+  goal.add(target.set(0,0,(pistol?.398:heavy?.26:.19)-kick*.042).applyQuaternion(orient));
   reach(arms[0],goal,-1,yaw);
-  palm(actor,0,target.set(.21,-.39,.91));
+  palm(actor,0,target.set(.35,-.25,.94));
   arms[0][2].getWorldPosition(model.position);
-  model.position.add(target.set(.027,-.035,.087).applyQuaternion(orient));
+  model.position.add(target.set(.038,-.018,.069).applyQuaternion(orient));
   model.quaternion.copy(orient).multiply(delta.setFromAxisAngle(up,Math.PI));
-  goal.copy(model.position).add(target.set(.06,heavy?.13:-.027,index===1?-.027:.124).applyQuaternion(orient));
+  goal.copy(model.position).add(target.set(.048,heavy?.13:pistol?-.025:-.024,fittings[index][5]-.078).applyQuaternion(orient));
   reach(arms[1],goal,1,yaw);
-  palm(actor,1,target.set(-.56,.38,.81));
+  palm(actor,1,target.set(-.76,.67,.51));
   if(model.userData.rotor)model.userData.rotor.rotation.z+=kick*.73;
 }

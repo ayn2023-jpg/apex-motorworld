@@ -1,6 +1,13 @@
-## GT 1:1 Hudson · 1.10.4
+## GT 1:1 Hudson · 1.10.5
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.4/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in your installed game.
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.5/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in your installed game.
+
+**New in 1.10.5**
+
+- Jump with **Space** on foot. Both players bend their legs for takeoff and landing. Running increases jump height. Space still works as the handbrake in a vehicle.
+- Press **F** to reload or let an empty magazine reload automatically. Look for ejected casings, dropped magazines, recoil, smoke during bursts and temporary impact marks. The four imported meshes are game interpretations of the named selections.
+- Pedestrians may flee, confront you or return fire. The HUD shows health. At zero health you return to your vehicle. Blood effects are optional under graphics settings and default to off.
+- Step onto a moving escalator at the entrance end of a gallery. Upper levels overlook the atrium. Look for pendant lamps, computer counters and glass rails. NYC trees now have four crown shapes.
 
 **Explore on foot.** Stop the car and press **Enter**. Move the mouse to look around. Press **I** to switch between Trevor and Mason. The six previous imported characters now walk the streets and can flee, confront you or call out. Adjust Road and effects and the master volume to hear them.
 

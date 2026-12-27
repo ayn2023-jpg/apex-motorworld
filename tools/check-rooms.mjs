@@ -6,10 +6,18 @@ import {drivers,prepareDriver,createWalker} from '../dist/on-foot.js';
 import {poseGear} from '../dist/aim-rig.js';
 import {rangeGear,rangeShops,buildRangeModel} from '../dist/range-gear.js';
 import {floorsFor} from '../dist/floor-records.js';
+import {jumpBody,fallBody} from '../dist/body-physics.js';
 import {plans} from '../dist/room-plans.js';
 import {prepareFurniture,furniture} from '../dist/room-furniture.js';
 import {createRooms,carveDoorways,releaseDoorways} from '../dist/rooms-nyc.js';
 
+for(const file of ['gear/pistol_3','gear/assault_rifle_2','gear/assault_rifle2_1','gear/sniper',
+  ...['classic_laptop','computer_keyboard','computer_mouse','computer_screen','modern_ceiling_lamp_01','lightbulb_01','prop_computer'].map(f=>'interiors/'+f)]){
+  const bytes=await fs.readFile(new URL('../dist/assets/'+file+'.glb',import.meta.url));
+  assert.equal(bytes.readUInt32LE(8),bytes.length,file);
+  const meta=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));
+  assert.ok(meta.meshes.length&&meta.buffers.every(b=>!b.uri),file);
+}
 assert.equal(new Set(drivers.map(d=>d.file)).size,18);
 // Node lacks an image decoder. Verify embedded image headers here. Decoding
 // and sampling the images requires the separate renderer smoke test.
@@ -30,6 +38,15 @@ for(const [i,d] of drivers.entries()){
   const model=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
   const actor=prepareDriver(i,model);
   if(i<2){
+    const jump=jumpBody();
+    let peak=0;
+    for(let j=0;j<105;j++){
+      actor.animate(1/60,4,false);actor.root.position.y=0;
+      const y=jump.step(actor,1/60,j<12,4,false);
+      peak=Math.max(peak,y);
+    }
+    assert.ok(peak>.69&&peak<.84);
+    assert.equal(actor.root.position.y,0);
     actor.root.rotation.y=1.8;
     for(let j=1;j<rangeGear.length;j++){
       const gear=buildRangeModel(rangeGear[j]);
@@ -41,6 +58,13 @@ for(const [i,d] of drivers.entries()){
       assert.ok(forward.dot(new THREE.Vector3(0,0,1).applyQuaternion(actor.root.quaternion))>.9);
       assert.ok(new THREE.Box3().setFromObject(gear).getSize(new THREE.Vector3()).length()>.18);
     }
+  }
+  if(i===5){
+    actor.animate(.01,0,false);
+    const fall=fallBody(actor,new THREE.Vector3(.27,0,1),()=>0);
+    for(let j=0;j<160;j++)fall(1/60);
+    const head=actor.root.getObjectByName('Head').getWorldPosition(new THREE.Vector3());
+    assert.ok(head.y>.03&&head.y<.72,'Fallen head height '+head.y);
   }
   if(d.actor){
     assert.ok(actor.hand?.isBone);
@@ -154,6 +178,16 @@ assert.match(go(0,-42).notice,/open lift/);
 go(3.95,-36);go(3.95,-39);assert.ok(p.y>1);
 assert.match(go(3.95,-43).notice,/2\/8/);
 go(0,-35);go(-3.95,-36);assert.match(go(-3.95,-43).notice,/1\/8/);
+go(0,-3);go(3.87,-4.6);
+assert.ok(tower.riding);
+for(let j=0;j<36;j++)go(p.x,p.z);
+assert.ok(!tower.riding&&Math.abs(p.y-4.3)<.01);
+assert.match(go(p.x,p.z).notice,/2\/8/);
+go(0,-12);
+assert.ok(p.x>2.73,'guardrail blocks central void');
+go(0,-3);go(-3.87,-4.6);
+for(let j=0;j<36;j++)go(p.x,p.z);
+assert.equal(p.y,0);
 tower.dispose();releaseDoorways(tile,data);
 assert.equal(scene.children.length,0);
 console.log('Atrium depth, glass, stairs both ways, weapon mounts and shop count passed.');

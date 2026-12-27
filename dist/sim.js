@@ -22,6 +22,7 @@ import { rangeGear, rangeShops, weaponDial, buildRangeModel } from './range-gear
 import { readController } from './controller.js';
 import {setModelXDoors} from './vehicle-trim.js';
 import {createWalker} from './on-foot.js';
+import {actionFX} from './action-fx.js';
 import {streetCast} from './street-cast.js';
 import {poseGear} from './aim-rig.js';
 import {hudsonLight} from './hudson-light.js';
@@ -450,7 +451,19 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const rangeHud=document.getElementById('range-gear');
   const rangeName=rangeHud.querySelector('strong');
   scene.add(camera);
-  const dial=weaponDial(rangeHud),cast=open?streetCast({scene,course,audio,disposeScene,message}):null;
+  const fx=actionFX(scene,rangeHud,options.blood==='on');
+  const capacity=[0,17,30,5,20,120],ammo=capacity.slice();
+  let reloadUntil=0,kickBack=0,health=100;
+  const count=document.createElement('span');rangeName.after(count);
+  function reload(){if(armed()&&!reloadUntil&&ammo[gearIndex]<capacity[gearIndex]){
+    reloadUntil=performance.now()+(gearIndex===5?2280:1280);audio.rangeSelect();
+  }}
+  function struck(amount){
+    if(!walker?.active||walker.inside)return;
+    fx.hit(walker.pose);health-=amount;kickBack=.048;
+    if(health<=0){backToCar();health=100;message('Recovered at your vehicle',3);}
+  }
+  const dial=weaponDial(rangeHud),cast=open?streetCast({scene,course,audio,disposeScene,message,fx,struck}):null;
   const shotRay=new THREE.Raycaster(),center=new THREE.Vector2();
   let trigger=false,lookYaw=0,lookPitch=0,aimBlend=0,hitTime=-Infinity;
   const limit=()=>rangeGear.length-(gearUnlocked?0:1);
@@ -463,15 +476,24 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(!armed()||dial.open)return;
     const now=performance.now(),g=rangeGear[gearIndex];
     if(now-lastPulse<g.gap)return;
-    lastPulse=now;audio.rangePulse(g.pitch);
+    if(reloadUntil)return;
+    if(!ammo[gearIndex]){reload();return;}
+    lastPulse=now;audio.rangePulse(g.pitch);ammo[gearIndex]--;
+    kickBack=Math.min(.085,kickBack+[0,.033,.026,.071,.029,.014][gearIndex]);
+    fx.fire(gearModel,gearIndex,walker.position.y,walker.inside,!ammo[gearIndex]);
+    if(!ammo[gearIndex])reload();
     camera.updateMatrixWorld();shotRay.layers.set(walker.inside?6:0);shotRay.setFromCamera(center,camera);
-    if(walker.inside){if(walker.shatter(shotRay)){hitTime=now;audio.glass();}}
-    else if(cast?.shot(shotRay.ray,walker.pose))hitTime=now;
+    shotRay.far=145;const wall=walker.wallHit(shotRay);
+    shotRay.far=wall?.distance??145;
+    if(walker.inside&&walker.shatter(shotRay)){hitTime=now;audio.glass();}
+    else if(!walker.inside&&cast?.shot(shotRay.ray,walker.pose,shotRay.far))hitTime=now;
+    else if(wall)fx.mark(wall,walker.inside);
   }
   function setGear(index){
+    reloadUntil=0;
     gearAim=trigger=false;
     if(gearModel){
-      gearModel.removeFromParent();
+      gearModel.userData.retired=true;gearModel.removeFromParent();
       disposeScene(gearModel);
     }
     gearIndex=index;
@@ -483,6 +505,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     rangeName.textContent=rangeGear[index].name;
   }
   function updateGear(){
+    if(reloadUntil&&performance.now()>=reloadUntil){ammo[gearIndex]=capacity[gearIndex];reloadUntil=0;audio.rangeSelect();}
+    const caption=(gearIndex?(reloadUntil?'Reloading':ammo[gearIndex]+' / '+capacity[gearIndex]+'    F reload')+'   |   ':'')+health+' HP';
+    if(count.textContent!==caption)count.textContent=caption;
     rangeHud.hidden=!walker?.active||walker.busy||controlsLocked||isDialogOpen();
     if(rangeHud.hidden){gearAim=trigger=false;if(dial.open)dial.close();}
     if(isDialogOpen())releaseLook();
@@ -744,6 +769,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
           message('Minigun unlocked · Hold Tab to select',4);
         }else walker.interact();
       }
+      if(e.code==='KeyF')reload();
       if(e.code==='KeyI')walker.enter();
       if(e.code==='KeyG')walker.grab();
       if(e.code==='KeyR')backToCar();
@@ -1044,13 +1070,14 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     updateGear();
     if(walker?.active){
       setCameraLens(gearAim?rangeGear[gearIndex].zoom:61,.05,16000*(viewDistances[options.viewDistance]??1));
-      walker.cameraView(camera,orbitPitch,cameraFloor,cameraWall,gearAim,armed(),gearAim&&gearIndex===3);
+      walker.cameraView(camera,orbitPitch-kickBack,cameraFloor,cameraWall,gearAim,armed(),gearAim&&gearIndex===3);
       aimBlend=THREE.MathUtils.damp(aimBlend,gearAim?1:0,19,dt);
       if(trigger&&rangeGear[gearIndex].auto)shoot();
-      if(gearModel?.visible){
+      if(gearModel&&armed()){
         const kick=Math.max(0,1-(performance.now()-lastPulse)/115);
-        poseGear(walker.actor,gearModel,gearIndex,aimBlend,orbitPitch,kick);
-        gearModel.visible=walker.actor.root.visible;
+        poseGear(walker.actor,gearModel,gearIndex,aimBlend,orbitPitch-kickBack,kick);
+        if(reloadUntil)gearModel.rotateX(-.51*Math.sin(Math.PI*Math.min(1,(reloadUntil-performance.now())/(gearIndex===5?2280:1280))));
+        gearModel.visible=walker.actor.root.visible&&!(gearAim&&gearIndex===3);
       }
       world.update(camera,walker.position,gameTime,weather.rain,weather.fog,walker.pose,flightTime,fps);
       rain(camera.position,dt,weather.rain,walker.pose.v);
@@ -1128,6 +1155,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       orbitYaw=THREE.MathUtils.damp(orbitYaw,lookYaw,29,dt);orbitPitch=THREE.MathUtils.damp(orbitPitch,lookPitch,29,dt);
       walker.step(dt,enabled,pad,orbitYaw,armed());
     }
+    kickBack*=Math.exp(-dt*11);fx.tick(dt,walker?.inside);
     if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||walker?.inside));
     if(dt>0&&open&&!walker?.active){
       const targetState=flight?.state??boat?.state??state;
@@ -1288,7 +1316,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function dispose() {
     disposed=true;
-    releaseLook();dial.dispose();cast?.dispose();walker?.dispose();
+    releaseLook();dial.dispose();cast?.dispose();fx.dispose();walker?.dispose();
     setGear(0);
     rangeHud.hidden=true;
     

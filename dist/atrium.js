@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.js';
+import {fixtures,concourse} from './concourse.js';
 const {clamp}=T.MathUtils;
 const gold=0xba8652,limestone=0xe3c8a9,bronze=0x584035,ink=0x26323a;
 export function mallSize(a){
@@ -97,10 +98,13 @@ export function makeAtrium(room,a,n,fill){
     const tile=new T.Mesh(own(new T.BoxGeometry(x2-x1,.18,z2-z1).translate((x1+x2)*.5,-.09,(z1+z2)*.5)),floor);
     root.add(tile);
   }
-  if(n>1){slab(-w,w,-d+7.94,0);slab(-w,-4.88,-d,-d+7.94);slab(-3.02,w,-d,-d+7.94);}
-  else slab(-w,w,-d,0);
-  beam(0,roof,-d/2,w*2,.22,d,limestone);
-  beam(0,roof-.16,-d/2,w*.84,.12,d*.86,0xc9eeff,0,true);
+  concourse(room,n,a.levels,slab,beam,pane,own,box);room.counters=[];fixtures(room,roof);
+  // Leave an open central light well between the covered galleries.
+  for(const s of [-1,1]){
+    beam(s*w*.71,roof,-d/2,w*.58,.22,d,limestone);
+    beam(0,roof,-d/2+s*d*.465,w*.84,.22,d*.07,limestone);
+    beam(s*w*.42,roof-.14,-d/2,.13,.14,d,0xffdfa0,0,true);
+  }
   for(let j=1;j<d;j+=2.2)beam(0,roof-.26,-j,w*.92,.13,.095,gold);
   for(const s of [-1,1]){
     // Curtain wall, city silhouettes and glass balustrades.
@@ -149,14 +153,15 @@ export function makeAtrium(room,a,n,fill){
         pane(x,y+1.31,z+1.8,.045,2.62,2.54);
         pane(x,y+1.31,z-1.8,.045,2.62,2.54);
         sign(['H U D S O N','M E R C E R','F L O R A','S T U D I O   9'][k],x-s*.14,y+3.12,z,-s*Math.PI/2,5.78,['#103f4b','#853a33','#205345','#58344c'][k]);
+        if(!level&&!j){beam(s*(w-3.83),.476,-4.4,.9,.95,3.92,0x594536);beam(s*(w-3.83),.95,-4.4,.96,.04,4,0xcab49a);continue;}
         for(let r=-1;r<=1;r++){
           beam(x+s*.65,y+.47,z+r*1.69,1,.94,1.44,0xe8d6b8);
           beam(x+s*.65,y+1.23,z+r*1.69,.5,.57,.76,palette[(k+2+r)%4]);
         }
       }
     }
-    beam(s*3,.006,-d/2,.096,.01,d,bronze);
-    beam(s*3.14,.006,-d/2,.052,.01,d,gold);
+    if(n===1)beam(s*3,.006,-d/2,.096,.01,d,bronze);
+    if(n===1)beam(s*3.14,.006,-d/2,.052,.01,d,gold);
     for(let j=3;j<d;j+=3.2)beam(s*(w-3.9),3.85,-j,.32,.1,.32,0xffebbf,0,true);
   }
   beam(0,roof*.5+1.36,-d,2.59,roof-2.72,.25,ink);
@@ -184,10 +189,10 @@ export function makeAtrium(room,a,n,fill){
   }
   // Two furnished lounges use the existing library and retain their interactions.
   const suites=[];
-  room.sockets=[];room.objects=[];room.portables=[];
-  for(const side of [-1,1]){
+  room.sockets=[];room.objects=room.counters;room.portables=[];
+  for(const side of (w>=14||n===1&&d>=32?[-1,1]:[])){
     const content=new T.Group(),suite={content,light:new T.PointLight(0xffd6ad,7,9)};
-    const shift=side*Math.min(9,w-7.85),z=-d*.39;
+    const shift=side*Math.min(11,w-6.25),z=-d+16;
     content.position.set(shift,0,z);suite.light.position.set(0,2.79,-3);content.add(suite.light);root.add(content);
     fill(suite,side===1?room.index:((room.index+19)%150),a.id+'/'+n+'/'+side);suites.push(suite);
     for(const o of suite.sockets){o.x+=shift;o.z+=z;room.sockets.push(o);}
@@ -198,7 +203,7 @@ export function makeAtrium(room,a,n,fill){
     for(let z=-5;z> -d+3;z-=6.4){
       room.objects.push({x:s*(w-5.05),z,d:.73,w:.73},{x:s*(w-5.93),z,d:.82,w:.82});
     }
-    if(w>17)for(let x=7;x<w-8;x+=6.5)for(let z=-7;z>-d+10;z-=10){
+    if(w>17)for(let x=9;x<w-8;x+=6.5)for(let z=-7;z>-d+10;z-=10){
       if(x<13&&Math.abs(z+d*.39+3)<6)continue;
       beam(s*x,.22,z,2.9,.44,.87,bronze);beam(s*x,.47,z,2.95,.09,.92,limestone);
       room.objects.push({x:s*x,z,d:2.95,w:.92});
@@ -206,7 +211,7 @@ export function makeAtrium(room,a,n,fill){
     }
   }
   stamp(batch,box,steel);stamp(lamps,box,glow);stamp(leaves,leaf,steel);
-  room.plan={name:a.landmark||suites[1].plan.name};
-  room.tick=dt=>suites.forEach(s=>s.tick(dt));
+  room.plan={name:a.landmark||suites[1]?.plan.name||'Hudson Galleria'};
+  room.tick=dt=>{room.roll(dt);suites.forEach(s=>s.tick(dt));};
   room.cleanup=()=>resources.forEach(r=>r.dispose());
 }

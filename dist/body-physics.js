@@ -1,0 +1,96 @@
+import * as T from './vendor/three.module.js';
+const up=new T.Vector3(0,1,0),right=new T.Vector3(1,0,0);
+const axis=new T.Vector3(),q=new T.Quaternion(),parent=new T.Quaternion();
+function flex(b,dir,angle){
+  if(!b)return;
+  b.parent.getWorldQuaternion(parent);
+  b.quaternion.premultiply(q.setFromAxisAngle(axis.copy(dir).applyQuaternion(parent.invert()),angle));
+}
+export function jumpBody(){
+  let prep=0,time=0,air=0,launch=0,land=0,held=false;
+  return {
+    reset(){prep=time=air=land=launch=0;held=false;},
+    step(actor,dt,press,speed,disabled){
+      if(disabled)this.reset();
+      else if(press&&!held&&!prep&&!launch&&!land)prep=.11;
+      held=press;
+      let crouch=0;
+      if(prep){
+        prep=Math.max(0,prep-dt);
+        crouch=Math.sin(Math.PI*(1-prep/.11));
+        if(!prep){launch=3.46+Math.min(speed,5)*.092;time=0;}
+      }else if(launch){
+        time+=dt;
+        air=Math.max(0,time*(launch-4.905*time));
+        if(!air){land=.22;launch=0;}
+      }else if(land){
+        land=Math.max(0,land-dt);crouch=Math.sin(Math.PI*land/.22);
+      }
+      const offset=air-.103*crouch;
+      if(!offset)return 0;
+      actor.root.position.y+=offset;
+      const tuck=Math.min(1,air*2.25);
+      const forward=right.clone().applyQuaternion(actor.root.quaternion);
+      for(const s of ['Left','Right']){
+        const suffix=s[0],get=k=>actor.root.getObjectByName(k);
+        flex(get(s+'UpLeg')||get('UpperLeg'+suffix),forward,-.48*crouch-tuck*(suffix==='R'?.88:.32));
+        flex(get(s+'Leg')||get('LowerLeg'+suffix),forward,.95*crouch+.81*tuck);
+        flex(get(s+'Foot')||get('Foot'+suffix),forward,-.47*crouch+.12*tuck);
+        flex(get(s+'Arm')||get('Arm'+suffix),forward,(suffix==='L'?-1:1)*.42*tuck);
+      }
+      return offset;
+    }
+  };
+}
+
+// Fixed-step Verlet particles at joint centres. Preserve bone lengths and
+// shoulder/hip width while allowing individual limbs to hit the ground.
+export function fallBody(actor,direction,ground){
+  const root=actor.root,nodes=[],edges=[],index=new Map();
+  root.updateMatrixWorld(true);
+  for(const name of ['Hips','Spine','Chest','Neck','Head','ArmL','ElbowL','HandL','ArmR','ElbowR','HandR','UpperLegL','LowerLegL','FootL','UpperLegR','LowerLegR','FootR']){
+    const bone=root.getObjectByName(name);if(!bone)continue;
+    const p=bone.getWorldPosition(new T.Vector3()),prev=p.clone().addScaledVector(direction,-(.008+.019*(p.y-root.position.y)));
+    prev.x+=.003*Math.sin(nodes.length*2.3);prev.y-=.008;
+    const n={p,prev,bone,r:name==='Hips'||name==='Chest'?.17:name==='Head'?.135:.064};
+    index.set(name,n);nodes.push(n);
+    const parent=index.get(bone.parent.name);
+    if(parent)edges.push([parent,n,parent.p.distanceTo(p),true]);
+  }
+  for(const [a,b] of [['ArmL','ArmR'],['UpperLegL','UpperLegR'],['Hips','Chest'],['Chest','Head'],['ArmL','UpperLegR'],['ArmR','UpperLegL']]){
+    const x=index.get(a),y=index.get(b);if(x&&y)edges.push([x,y,x.p.distanceTo(y.p),false]);
+  }
+  const delta=new T.Vector3(),temp=new T.Vector3(),w=new T.Vector3(),rotation=new T.Quaternion();
+  let remainder=0,elapsed=0;
+  return dt=>{
+    if(elapsed>3.4)return;
+    elapsed+=dt;remainder+=Math.min(dt,.18);
+    while(remainder>=1/90){
+      remainder-=1/90;
+      for(const a of nodes){
+        delta.subVectors(a.p,a.prev).multiplyScalar(.985);a.prev.copy(a.p);a.p.add(delta);a.p.y-=9.81/8100;
+      }
+      for(let i=0;i<6;i++){
+        for(const [a,b,len] of edges){
+          delta.subVectors(b.p,a.p);delta.multiplyScalar(.5*(1-len/Math.max(.0001,delta.length())));
+          a.p.add(delta);b.p.sub(delta);
+        }
+        for(const a of nodes){
+          const y=ground(a.p.x,a.p.z)+a.r;
+          if(a.p.y<y){a.p.y=y;a.prev.lerp(a.p,.32);}
+        }
+      }
+    }
+    const hips=index.get('Hips');
+    hips.bone.position.copy(hips.bone.parent.worldToLocal(temp.copy(hips.p)));
+    for(const [a,b,,drive] of edges){
+      if(!drive||/UpperLeg|Arm/.test(b.bone.name))continue;
+      const bone=a.bone;
+      bone.getWorldPosition(temp);b.bone.getWorldPosition(w);
+      rotation.setFromUnitVectors(w.sub(temp).normalize(),delta.subVectors(b.p,a.p).normalize());
+      bone.parent.getWorldQuaternion(parent);
+      rotation.multiply(parent).premultiply(parent.invert());
+      bone.quaternion.premultiply(rotation).normalize();
+    }
+  };
+}

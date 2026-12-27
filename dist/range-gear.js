@@ -1,5 +1,27 @@
 import * as T from './vendor/three.module.js';
 
+import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
+// Length, grip coordinates in the side view, barrel height and supporting hand.
+export const fittings=[null,['pistol_3',.203,.16,.70,.20,.02],['assault_rifle_2',.902,.294,.503,.25,.298],
+  ['sniper',1.19,.338,.65,.39,.279],['assault_rifle2_1',.862,.295,.60,.24,.279],['',.88,0,0,0,.155]];
+const files=new Map();
+async function fitImport(group,index,finish){
+  const [file,length,x,y]=fittings[index];
+  if(!files.has(file))files.set(file,fetch(new URL('./assets/gear/'+file+'.glb',import.meta.url)).then(r=>{if(!r.ok)throw Error(file);return r.arrayBuffer();}));
+  const {scene}=await new GLTFLoader().parseAsync(await files.get(file),'');
+  if(group.userData.retired)return;
+  const pivot=new T.Group();pivot.add(scene);scene.rotation.y=index===3?0:Math.PI/2;
+  const bounds=new T.Box3().setFromObject(pivot),size=bounds.getSize(new T.Vector3());
+  const scale=length/size.z;pivot.scale.setScalar(scale);
+  pivot.position.set(-(bounds.max.x+bounds.min.x)*scale*.5,(y*size.y-bounds.max.y)*scale,(x*size.z-bounds.max.z)*scale);
+  pivot.traverse(o=>{o.layers.enable(6);if(!o.isMesh)return;o.castShadow=true;
+    const m=o.material,wood=/wood/i.test(m.name),dark=/black/i.test(m.name);
+    if(wood){m.color.setRGB(1.76,1.06,.76);m.roughness=.46;m.metalness=.04;}
+    else {m.metalness=dark?.23:.63;m.roughness=dark?.56:.35;m.color.lerp(new T.Color(0x778291),dark?.14:.35);}
+    finish(m,wood);
+  });
+  group.clear();group.add(pivot);group.userData.imported=file;
+}
 export const rangeGear=[
   {name:'Unarmed',zoom:61,path:'M15 30l3-12 9-5 3 5 4-9 6 1 1 5 6-2 3 5 6 1 2 11-9 14H28Z'},
   {name:'Glock 17',zoom:44,gap:205,pitch:172,path:'M12 13h49v11H38l-4 7h-9l-4 12H9l6-19h-3Z'},
@@ -52,7 +74,7 @@ export function buildRangeModel(item){
   const group=new T.Group(),index=rangeGear.indexOf(item);
   const mat=(color,metalness,roughness)=>new T.MeshStandardMaterial({color,metalness,roughness});
   const dark=mat(0x616677,.39,.77),metal=mat(0xb6c5d2,.57,.65),grip=mat(0x14191e,.08,.67),wood=mat(0xad542b,.08,.4);
-  if(typeof document!=='undefined'){
+  if(index===5&&typeof document!=='undefined'){
     const loader=new T.TextureLoader();
     const load=kind=>loader.loadAsync(new URL('./assets/gear/Metal010_1K-JPG_'+kind+'.jpg',import.meta.url).href);
     Promise.all(['Color','NormalGL','Roughness'].map(load)).then(([map,normalMap,roughnessMap])=>{
@@ -62,6 +84,16 @@ export function buildRangeModel(item){
     if(index===2)loader.load(new URL('./assets/gear/wood.jpg',import.meta.url).href,map=>{
       map.colorSpace=T.SRGBColorSpace;wood.map=map;wood.color.setRGB(1.62,1.23,.96);wood.needsUpdate=true;
     });
+  }
+  if(index<5&&typeof document!=='undefined'){
+    const finishes=new Map();
+    const finish=(m,wood)=>{
+      const key=wood?'wood.jpg':'Metal010_1K-JPG_Color.jpg';
+      if(!finishes.has(key))finishes.set(key,new T.TextureLoader().loadAsync(new URL('./assets/gear/'+key,import.meta.url).href));
+      finishes.get(key).then(map=>{map.colorSpace=T.SRGBColorSpace;m.map=map;m.needsUpdate=true;}).catch(()=>{});
+    };
+    group.userData.loaded=fitImport(group,index,finish).catch(e=>console.warn('Using backup mesh',e));
+    return group;
   }
   const add=(geometry,m,x,y,z,parent=group)=>{
     const mesh=new T.Mesh(geometry,m);mesh.position.set(x,y,z);parent.add(mesh);return mesh;

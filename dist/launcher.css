@@ -673,3 +673,7 @@
 .gt-choice {background:#101e2c;left:50%;top:50%;width:38%;aspect-ratio:1;display:grid;place-items:center;
   border-radius:50%;padding:5%;font-weight:750;font-size:clamp(13px,2.2vh,22px);border:2px solid #85e6cc}
 .gt-dial[hidden],#lift-panel[hidden] {display:none}
+
+.range-card span {font-size:13px;white-space:pre;color:#9de4d9}
+.gt-damage {position:absolute;inset:0;background:radial-gradient(ellipse,transparent 54%,#ea834d90);opacity:0}
+.gt-damage.blood {background:radial-gradient(ellipse,transparent 46%,#870214c2),radial-gradient(circle at 12% 78%,#760111bd 0 1%,transparent 1.2%),radial-gradient(circle at 11% 82%,#690011ab 0 2%,transparent 2.5%),radial-gradient(circle at 87% 14%,#760111bf 0 1.5%,transparent 1.8%)}

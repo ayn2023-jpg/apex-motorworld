@@ -1305,11 +1305,17 @@ function makeTileTrees(tile,data,quality,mats,course,debris) {
     temp.position.set(p.x,p.y+p.height*.37,p.z);
     temp.scale.set(1,p.height*.74,1);temp.rotation.set(0,0,0);temp.updateMatrix();
     wood.setMatrixAt(i,temp.matrix);
+    const species=Math.floor(Math.abs(Math.sin(p.x*.73+p.z*.17))*4)%4;
     for(let j=0;j<3;j++){
       temp.position.set(p.x+Math.sin(j*2.4)*p.spread*.45,p.y+p.height*(.74+j*.09),p.z+Math.cos(j*2.4)*p.spread*.49);
       temp.scale.set(p.spread*1.22,p.spread*(1.03+j*.05),p.spread*1.17);temp.rotation.set(j*.26,rng()*6.28,j*.41);temp.updateMatrix();
-      leaves.setMatrixAt(i*3+j,temp.matrix);
-      leaves.setColorAt(i*3+j,shade.setRGB(.53+rng()*.27,.67+rng()*.29,.46+rng()*.26));
+      if(species===1||species===2){
+        const pine=species===1,k=p.spread*(pine?1.04-.23*j:.62+.09*j);
+        temp.position.set(p.x,p.y+p.height*(.51+j*.194),p.z);
+        temp.scale.set(k,p.height*(pine?.29:.326),k*.94);temp.rotation.set(0,j*1.9,0);
+      }else if(species===3)temp.scale.multiply(new THREE.Vector3(1.12,.71,1.18));
+      temp.updateMatrix();leaves.setMatrixAt(i*3+j,temp.matrix);
+      leaves.setColorAt(i*3+j,shade.setRGB(.53+rng()*.27,.67+rng()*.29,.46+rng()*.26).multiplyScalar([1,.64,.86,1.18][species]));
     }
   }
   wood.castShadow=true;leaves.castShadow=true;

@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { keepChaseClear, orbitCamera } from './camera-rig.js';
 import {prepareActor} from './actor-motion.js';
+import {jumpBody} from './body-physics.js';
 import {soldier} from './soldier.js';
 
 export const drivers = [
@@ -114,6 +115,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
   const pose={x:0,y:0,z:0,yaw:0,v:0,lateral:0,onFoot:true};
   let current=null, loading=false, disposed=false, token=0, index=0;
   let bearing=0, facing=0, inside=false, seated=false, hint='', wasParked=false;
+  const jump=jumpBody();let liftY=0;
   let passage=null,reachTime=0;
   const smooth=THREE.MathUtils.smoothstep;
   function clearDoor(){
@@ -197,7 +199,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       doorway(true);message('Getting in…',1);
       return false;
     }
-    clearDoor();reachTime=0;
+    clearDoor();jump.reset();liftY=reachTime=0;
     current.root.visible=false;current=null;
     if(!wasParked&&car.parked)vehicle.togglePark();
     inside=seated=false;hint='';rooms.leave?.();
@@ -258,13 +260,15 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     current.root.position.copy(pos);current.root.rotation.y=facing;
     reachTime=Math.max(0,reachTime-dt);
     current.animate(dt,pose.v,seated,{reach:Math.sin(Math.PI*reachTime/.56),carry:rooms.carrying});
+    liftY=jump.step(current,dt,held('Space')||!!pad?.buttons[1]?.pressed,pose.v,seated||rooms.inLift||rooms.riding);
+    pose.y+=liftY;
     rooms.followHand?.(current.hand,dt);
   }
   function cameraView(camera,pitch,floor,wall,aiming=false,armed=false,scope=false){
     camera.layers.set(inside?6:0);
     if(armed){
       camera.position.copy(pos);
-      camera.position.y+=seated?1.05:1.61;
+      camera.position.y+=seated?1.05:1.61+liftY*.83;
       const side=scope?0:(aiming?.46:.53),back=scope?0:(aiming?1.06:inside?1.62:2.48);
       camera.position.x-=Math.cos(pose.yaw)*side+Math.sin(pose.yaw)*back;
       camera.position.z+=Math.sin(pose.yaw)*side-Math.cos(pose.yaw)*back;
@@ -279,7 +283,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       current.root.visible=!scope&&Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z)>.44;
       return;
     }
-    target.copy(pos);target.y+=seated?.93:1.29;
+    target.copy(pos);target.y+=seated?.93:1.29+liftY*.67;
     const distance=inside?1.8:3.55;
     camera.position.copy(target);
     camera.position.z-=distance;
@@ -297,7 +301,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     get inside(){return inside;},
     get busy(){return !!passage||!!seated||rooms.carrying||!!rooms.inLift;},
     get actor(){return current;},get inLift(){return rooms.inLift;},
-    floorKey:code=>rooms.floorKey(code),shatter:ray=>rooms.shatter(ray),
+    floorKey:code=>rooms.floorKey(code),wallHit:ray=>rooms.wallHit(ray),shatter:ray=>rooms.shatter(ray),
     enter:()=>select(current?1-index:index),
     interact(){
       if(passage?.entering)return;

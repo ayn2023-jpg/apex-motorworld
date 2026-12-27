@@ -86,6 +86,7 @@ function local(a,p){const dx=p.x-a.x,dz=p.z-a.z;return [dx*a.nz-dz*a.nx,dx*a.nx+
 function place(a,p,x,z,y){p.set(a.x+x*a.nz+z*a.nx,y,a.z-x*a.nx+z*a.nz);}
 export function createRooms({scene,course,rayGlass=true}){
   if(typeof document!=='undefined'&&!course.data?.leftHandTraffic)loadFloors();
+  let ride=null;
   let lift=null,exitWait=0,turn,stairWait=false;
   const display=globalThis.document?.getElementById('lift-panel');
   function showLift(){
@@ -155,7 +156,7 @@ export function createRooms({scene,course,rayGlass=true}){
   }
   function destroyRoom(){
     putBack();
-    lift=null;showLift();
+    ride=lift=null;showLift();
     if(!room)return;
     room.cleanup?.();
     if(room.shards){room.shards.dispose();room.shards.geometry.dispose();room.shards.material.dispose();}
@@ -209,7 +210,7 @@ export function createRooms({scene,course,rayGlass=true}){
     const light=new THREE.PointLight(0xffe4b0,9,8);light.position.set(0,2.43,-3);
     root.add(light,new THREE.HemisphereLight(0xfff8ed,0x9b8b78,1.15));
     const content=new THREE.Group();root.add(content);
-    room={root,light,content,index,half,depth,step,rayGlass,large:half>3};
+    room={root,light,ramps:[],content,index,half,depth,step,rayGlass,large:half>3};
     if(room.large)makeAtrium(room,a,n,fill);
     else{
     const home=plan.category==='home'||plan.category==='penthouse';
@@ -366,11 +367,28 @@ export function createRooms({scene,course,rayGlass=true}){
       }
       if(z> -depth+3.6)lift.open=false;
     }
+    if(!ride&&!chair&&large){
+      for(const r of room.ramps){
+        if(Math.abs(x-r.x)<.73&&Math.abs(z-r.start)<.32&&z<local(a,from)[1])ride={...r,t:0};
+      }
+    }
+    if(ride){
+      ride.t=Math.min(1,ride.t+dt/5.2);
+      const {x:lane,t,s,start,run}=ride;
+      if(t===1){build(level+s);place(a,to,lane,start-run-.52,room.root.position.y);}
+      else place(a,to,lane,start-run*t,room.root.position.y+s*t*room.step);
+      return {inside:true,notice:'Escalator   '+(t===1?level:level+s)+' / '+a.levels};
+    }
     let stair=0;
     if(chair){x=chair.x;z=chair.z;}
     else{
       x=clamp(x,-half+(large?1.85:.33),half-(large?1.85:.33));
       z=clamp(z,-depth+(lift?.open&&Math.abs(x)<.86?-1.85:.54),-.39);
+      if(room.void){
+        const {gap,front,back}=room.void;
+        if(Math.abs(x)<gap+.22&&z<front+.22&&z>back-.22)[x,z]=local(a,from);
+      }
+      for(const r of room.ramps)if(Math.abs(x-r.x)<.96&&z<r.start-.36&&z>r.start-r.run-.21)[x,z]=local(a,from);
       for(const o of room.objects){
         if(large){
           if(Math.abs(x-o.x)<o.d*.5+.21&&Math.abs(z-o.z)<o.w*.5+.2)[x,z]=local(a,from);
@@ -412,10 +430,27 @@ export function createRooms({scene,course,rayGlass=true}){
     doorways.clear();
   }
   function dispose(){
-    leave();unit.dispose();paint.dispose();
+    leave();shell.material.dispose();unit.dispose();paint.dispose();
     for(const list of library.values())for(const {geo} of list)geo.dispose();
     for(const m of palette.values())m.dispose();
     library.clear();state.clear();palette.clear();
+  }
+  const shell=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+  function wallHit(ray){
+    if(room){
+      room.root.updateMatrixWorld(true);
+      const meshes=[];
+      room.root.traverseVisible(m=>{if(m.isMesh&&!m.userData.glass&&!m.isInstancedMesh&&m.geometry===unit)meshes.push(m);});
+      if(room.large)room.root.traverseVisible(m=>{if(m.isInstancedMesh&&m!==room.shards)meshes.push(m);});
+      return ray.intersectObjects(meshes,false)[0];
+    }
+    const map=course.data?.usingSurvey?course.data.survey:course.data,hits=[];
+    for(const {geometry} of sites.get(map)?.values()??[]){
+      if(!geometry.boundingSphere)geometry.computeBoundingSphere();
+      if(!ray.ray.intersectsSphere(geometry.boundingSphere))continue;
+      shell.geometry=geometry;shell.raycast(ray,hits);
+    }
+    return hits.sort((a,b)=>a.distance-b.distance)[0];
   }
   function shatter(ray){
     if(!room?.panes)return false;
@@ -430,6 +465,6 @@ export function createRooms({scene,course,rayGlass=true}){
     room.shards.position.copy(room.root.worldToLocal(hit.point.clone()));
     return hit.point;
   }
-  return {move,interact,leave,dispose,clampCamera,grab,followHand,putBack,floorKey,shatter,
-    get inLift(){return !!lift?.inside;},get carrying(){return !!carried;}};
+  return {move,interact,leave,dispose,clampCamera,grab,followHand,putBack,floorKey,shatter,wallHit,
+    get riding(){return !!ride;},get inLift(){return !!lift?.inside;},get carrying(){return !!carried;}};
 }

@@ -40,6 +40,8 @@ jobs:
         run: node tools/check-driving.mjs
       - name: Check 18 rigs, weapon mounts, atrium glass, stairs and room plans
         run: node tools/check-rooms.mjs
+      - name: Verify pedestrian reactions, return fire and ground contact
+        run: node tools/check-street.mjs
       - name: Check interrupted downloads and checksum enforcement
         run: node tools/check-download.cjs
       - name: Verify the update handoff and recovery
