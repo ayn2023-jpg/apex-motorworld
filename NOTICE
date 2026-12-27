@@ -1,11 +1,9 @@
-Apex Motorworld
+Grand Touring 1:1
 Copyright 2026 Narayan Yadav and contributors
 
-The project's original source code is distributed under the Apache License,
-Version 2.0. See LICENSE.
+The project's original source code is distributed under the GNU Affero
+General Public License, version 3. See LICENSE for the full terms.
 
-The Apex Motorworld name and branding, uploaded vehicle models and textures,
-and third-party map data, artwork, fonts and other assets are outside the
-project's source-code license grant unless their own terms state otherwise.
-Their respective rights and notices are retained. See dist/assets/credits.txt,
-dist/vendor/THREE-LICENSE.txt and dist/assets/BARLOW-LICENSE.txt.
+Project branding, uploaded models and textures, and third-party assets
+remain subject to their respective terms. See dist/assets/credits.txt,
+dist/vendor/THREE-LICENSE.txt and dist/assets/BARLOW-LICENSE.txt for notices.
