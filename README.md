@@ -1,35 +1,43 @@
 # Grand Touring 1:1
 
-Drive and fly on Windows. Explore live maps in World or choose one of seven bundled regions in Japan for offline play.
+Drive, fly, and explore on Windows. The current release is **Hudson 1.10.0**.
 
-[**Download Windows Setup**](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) · [All releases and checksums](https://github.com/ayn2023-jpg/apex-motorworld/releases) · [Project website](https://ayn2023-jpg.github.io/apex-motorworld/) · [Report an issue](https://github.com/ayn2023-jpg/apex-motorworld/issues)
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) · [Current release and checksum](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest) · [Project website](https://ayn2023-jpg.github.io/apex-motorworld/)
 
-**Returning players** can open **Settings → Windows updates → Update and restart**. Your driver profile carries over.
-
-**Lighting update** · Try a night drive in Miami for warm pools of streetlight, or head to the waterfront for wave reflections. Use Balanced graphics and adaptive resolution as a starting point.
-
-![GT 1:1 World launcher](site/screenshots/gt11-world-launcher.png)
+![Hudson World launcher on the Midtown destination](site/screenshots/hudson-launcher.png)
 
 ## Install and play
 
-1. Download **Grand.Touring.Setup.exe** from a `grand-touring-v*` release. Run Setup, then launch **GT 1-1** from the Start menu.
-2. Choose **Drive → World** to browse destinations across the United States and abroad. World streams public map data over the internet. Choose **Japan** for bundled regions and **Garage** to select a vehicle.
-3. Use **WASD** to drive, **Space** for the handbrake, **C** to change camera, **R** to reset, and **Esc** to return to the menu. In aircraft, use **W/S** for throttle, the arrow keys for pitch and roll, **G** for gear, and **F/V** for flaps.
+1. Run **Grand.Touring.Setup.exe**, then open **GT 1-1** from the Windows Start menu.
+2. Pick a vehicle in **Garage** and a destination under **Drive**. The five surveyed NYC boroughs and seven Japan regions are bundled. Other World destinations stream map data and require internet access.
+3. Open **Settings → Windows updates** to check for an update. If an older updater loops, close the game and run the current Setup in the same install folder to keep your profile.
 
-[Full-detail Model X in the Garage](site/screenshots/gt11-garage.png)
+| Action | Key |
+| --- | --- |
+| Drive, handbrake | WASD, Space |
+| Change camera, look up | C, hold U |
+| Open the map | M |
+| Exit or enter a stopped car | Enter |
+| Walk, run, switch character | WASD, Shift, I |
+| Interact with a marked entrance or interior feature | E |
+| Return to the car, open session menu | R, Esc |
 
-## Updates
+## Explore Hudson
 
-Open **Settings → Windows updates** to check the installed and available versions. **Update and restart** downloads Setup, verifies its size and SHA-256 digest, and reopens the game after installation. Settings and cached map data live outside the installation directory.
+Hudson includes the original full-detail garage, cockpit views, NYC navigation, flight, ten animated drivers, and 150 room layouts placed at suitable NYC entrances.
 
-If an older build downloads an update but fails to start Setup, close the game and run the [latest Windows installer](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe). Setup reuses the existing installation folder.
+[Driving in Midtown](site/screenshots/hudson-drive.png) · [Exploring on foot](site/screenshots/hudson-walk.png)
 
-The [Windows installer branch](https://github.com/ayn2023-jpg/apex-motorworld/tree/windows-installer) publishes the installed builds. Changes from Codex, Gemini, or another contributor reach the updater when they are included in a successful release on that branch. **main** continues to contain the newer engine and portable development build. Its preview artifacts are available in [Actions](https://github.com/ayn2023-jpg/apex-motorworld/actions).
+## Source and releases
 
-## Build and contribute
+The Windows release is built from the [windows-installer branch](https://github.com/ayn2023-jpg/apex-motorworld/tree/windows-installer). See its README for build commands, checks, and asset credits. The default branch hosts the public project site alongside earlier source history.
 
-- **Installed Windows build:** check out `windows-installer` and follow the [browser installer build guide](https://github.com/ayn2023-jpg/apex-motorworld/tree/windows-installer#build-windows-setup). Setup is written to `build/browser-setup/Grand.Touring.Setup.exe`.
-- **Newer engine preview:** check out `main` and run `./tools/build-native.ps1` on Windows. Its native code includes the newer terrain, physics, and rendering work.
-- **Bug reports:** include the game version, Windows version, GPU, and the steps that reproduce the issue. For installer failures, the installed build writes `installer-update.log` under `%LOCALAPPDATA%\GT 101`.
+Past builds are kept in the [release archive](https://github.com/ayn2023-jpg/apex-motorworld/releases). Use the current Setup link for a regular installation. Releases marked **Pre-release**, including the native DirectX previews, are experimental builds.
 
-[License](LICENSE) · [Credits and notices](NOTICE)
+## Report a problem
+
+Include your GT 1:1 version, Windows version, graphics card, destination, vehicle, and the steps to reproduce the issue. A screenshot or error message helps. [Open an issue](https://github.com/ayn2023-jpg/apex-motorworld/issues/new).
+
+## License and credits
+
+Copyright 2026 Narayan Yadav and contributors. The project's original source code uses the GNU Affero General Public License v3.0. See the [license](LICENSE) and [asset and attribution notice](NOTICE).
