@@ -623,3 +623,30 @@
   outline:2px solid #8be6d4;
   outline-offset:3px;
 }
+#range-gear { position:absolute; inset:0; pointer-events:none; }
+#range-gear[hidden] { display:none; }
+.range-card {
+  position:absolute; right:var(--hpad); bottom:6%;
+  padding:12px 17px; border-radius:13px;
+  background:#111f2de8; border:1px solid #83e7d34a;
+  text-align:right; box-shadow:0 10px 26px #0005;
+}
+.range-card strong,.range-card small { display:block; }
+.range-card small { margin-top:4px; color:#b6cddd; }
+.range-reticle { display:none; }
+#range-gear[data-aim] .range-reticle {
+  display:block; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:24px; height:24px;
+  background:linear-gradient(#c8ffe9,#c8ffe9) center/2px 100% no-repeat,
+    linear-gradient(#c8ffe9,#c8ffe9) center/100% 2px no-repeat;
+  filter:drop-shadow(0 1px 2px #000);
+}
+#range-gear[data-aim][data-scope] .range-reticle {
+  width:min(61vh,61vw);height:min(61vh,61vw);border:3px solid #141b25;border-radius:50%;
+  box-shadow:0 0 0 100vmax #070e18d9,inset 0 0 35px #0a223152;
+  background-size:1px 82%,82% 1%;
+}
+.range-shop-pin svg { width:19px; height:16px; fill:#fae4ad; }
+.range-shop-pin { z-index:2; background:#27334c; border-color:#fae4ad; }
+#range-gear[data-pulse] .range-card { border-color:#b8ffe8; }
+#range-gear[data-pulse][data-aim] .range-reticle { filter:drop-shadow(0 0 5px #9affdf); }

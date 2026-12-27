@@ -197,8 +197,20 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     current.root.position.copy(pos);current.root.rotation.y=facing;
     current.animate(dt,pose.v,seated);
   }
-  function cameraView(camera,pitch,floor,wall){
+  function cameraView(camera,pitch,floor,wall,aiming=false){
     camera.layers.set(inside?6:0);
+    if(aiming){
+      camera.position.copy(pos);
+      camera.position.y+=seated?1.05:1.61;
+      if(inside)rooms.clampCamera?.(camera.position);
+      target.copy(camera.position);
+      target.x+=Math.sin(pose.yaw)*12;
+      target.z+=Math.cos(pose.yaw)*12;
+      target.y-=Math.tan(clamp(pitch,-.75,.75))*12;
+      camera.lookAt(target);
+      current.root.visible=false;
+      return;
+    }
     target.copy(pos);target.y+=seated?.93:1.29;
     const distance=inside?1.8:3.55;
     camera.position.copy(target);

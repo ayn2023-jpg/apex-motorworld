@@ -207,7 +207,16 @@ export function makeAudio(volume,initialMix={}) {
     tone(610,940,gain,.56,pan,'triangle');
     tone(940,610,gain,.63,pan,'triangle',.53);
   }
-  return {wake,tick,horn,siren,setTracks(files){
+  return {wake,tick,horn,siren,
+    rangeSelect(){wake();if(context)tone(480,710,.071,.083,0,'triangle');},
+    rangePulse(pitch){
+      wake();
+      if(!context)return;
+      tone(pitch,pitch*.38,.14,.16,0,'triangle');
+      tone(pitch*2.8,pitch*.8,.065,.095,0,'sine',.018);
+      burst('bandpass',pitch*3,.08,.09);
+    },
+    setTracks(files){
       const current=tracks[trackIndex];
       tracks=files;shuffleQueue=[];trackHistory=[];
       trackIndex=tracks.findIndex(file=>file.name===current?.name&&file.size===current?.size);

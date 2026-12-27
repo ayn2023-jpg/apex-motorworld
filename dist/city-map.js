@@ -2,6 +2,7 @@ import { clamp } from './data.js';
 import { boundMapCenter, isOnMap, mapBearing, projectMap, sameRunway, zoomMap } from './navigation.js';
 import { routeLength } from './road-navigation.js';
 import { metersPerMile } from './economy.js';
+import { rangeShops } from './range-gear.js';
 
 export function createCityMap() {
   const get=id=>document.getElementById(id);
@@ -159,6 +160,15 @@ export function createCityMap() {
       const pin=document.createElement('button');
       pin.type='button';pin.className=airport?'map-pin airport-pin':point.marina?'map-pin marina-pin':point.garage?'map-pin garage-pin':'map-pin';
       if(point.garage||point.marina)pin.append(document.createTextNode(point.marina?'⚓':'G'));
+      if(point.rangeShop){
+        pin.classList.add('range-shop-pin');
+        const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        icon.setAttribute('viewBox','0 0 22 18');
+        icon.setAttribute('aria-hidden','true');
+        const shape=document.createElementNS(icon.namespaceURI,'path');
+        shape.setAttribute('d','M3 4h16v5h-6l-2 6H7l1-6H3Z');
+        icon.append(shape);pin.append(icon);
+      }
       pin.setAttribute('aria-label',point.name);
       const label=document.createElement('span');
       label.textContent=point.name;label.setAttribute('aria-hidden','true');pin.append(label);
@@ -282,7 +292,8 @@ export function createCityMap() {
       garagesOnly=false;get('map-garages').hidden=mode;get('map-garages').setAttribute('aria-pressed','false');
       preview=route=waypoint?previewRoute(waypoint):null;
       const garages=mode?[]:stations.filter(s=>s.heading!==undefined).map((s,i)=>({...s,id:`garage-${i}`,garage:true}));
-      destinations=[...meta.spawns,...(meta.landmarks??[]),...garages,...(mode?[]:options.docks??[])].sort((a,b)=>
+      const shops=mode?[]:rangeShops(data);
+      destinations=[...meta.spawns,...(meta.landmarks??[]),...garages,...(mode?[]:options.docks??[]),...shops].sort((a,b)=>
         Number(!!b.marina)-Number(!!a.marina)||Number(b.name.endsWith('Airport'))-Number(a.name.endsWith('Airport'))||a.name.localeCompare(b.name));
       get('map-position').textContent=race&&!isOnMap(meta,race)?'You are beyond the edge of the mapped area.':mode?'Teal shows your departure runway.':'';
       get('map-locate').disabled=!race;

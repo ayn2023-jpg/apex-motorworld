@@ -1,6 +1,8 @@
-## GT 1:1 Hudson · 1.10.1
+## GT 1:1 Hudson · 1.10.2
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.1/Grand.Touring.Setup.exe).
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.2/Grand.Touring.Setup.exe).
+
+Open the map with **M** and choose a **Range Shop** for fast travel. Step out of the car with **Enter**, then press **E** to equip. Scroll to switch gear, hold right mouse to aim, and press left mouse for a practice pulse. The three fictional blasters have distinct models and sounds.
 
 Choose **Auto · Adaptive graphics** in Settings before starting a drive. Auto adjusts resolution, scenery distance, vegetation and shadows.
 

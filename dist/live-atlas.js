@@ -1,5 +1,7 @@
 import {aerialTile,fetchTile,tileURL,sources,mercator,geographic,coverURL} from './world-sources.js';
 import {destinations} from './worldStreamer.js';
+import {rangeShops} from './range-gear.js';
+const shopIcon=new Path2D('M3 4h16v5h-6l-2 6H7l1-6H3Z');
 export function openAtlas(data,player,actions){
   const dialog=document.querySelector('#live-atlas'),canvas=dialog.querySelector('canvas'),g=canvas.getContext('2d');
   const get=id=>dialog.querySelector('[data-'+id+']'),layer=get('layer'),note=get('note'),controller=new AbortController(),signal=controller.signal;
@@ -8,6 +10,8 @@ export function openAtlas(data,player,actions){
   const local=data.tileSource,places=local?local.starts.map(([lat,lon,name])=>[name,lat,lon]):destinations;
   layer.hidden=!!local;
   const picker=get('places');picker.replaceChildren(new Option('Choose a location',''),...places.map((p,i)=>new Option(p[0],i)),...data.marinas.map((p,i)=>new Option(p.name+' · Boat garage','dock'+i)));
+  const shops=rangeShops(data).map(shop=>({...data.uv(shop.x,shop.z),shop}));
+  shops.forEach(({shop},i)=>picker.append(new Option(shop.name,'range'+i)));
   function invalidate(){if(!frame&&!signal.aborted)frame=requestAnimationFrame(draw);}
   function draw(){
     frame=0;const w=canvas.width=canvas.clientWidth,h=canvas.height=canvas.clientHeight;if(!w||!h)return;
@@ -58,18 +62,36 @@ export function openAtlas(data,player,actions){
     if(player?.driverAssist?.active)trace([player,...player.driverAssist.preview],'#57ffcc',3);
     function mark(p,color,r){if(!p)return;g.beginPath();g.arc(w/2+(p.u-center.u)*n*256,h/2+(p.v-center.v)*n*256,r,0,Math.PI*2);g.fillStyle=color;g.fill();g.strokeStyle='white';g.lineWidth=2;g.stroke();}
     mark(data.uv(player?.x??0,player?.z??0),'#008fbd',5);mark(pin,'#d96736',7);
+    for(const marker of shops){
+      mark(marker,marker.shop===pin?.shop?'#d96736':'#25304a',12);
+      g.save();
+      g.translate(w/2+(marker.u-center.u)*n*256-10,h/2+(marker.v-center.v)*n*256-9);
+      g.fillStyle='#f4dfaa';
+      g.fill(shopIcon);
+      g.restore();
+    }
   }
   function zoomBy(delta){zoom=Math.min(18,Math.max(2,zoom+delta));invalidate();}
   listen(get('out'),'click',()=>zoomBy(-1));listen(get('in'),'click',()=>zoomBy(1));listen(layer,'change',invalidate);
   listen(canvas,'wheel',e=>{e.preventDefault();zoomBy(-Math.sign(e.deltaY));});
   listen(canvas,'pointerdown',e=>{canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,...center};});
   listen(canvas,'pointermove',e=>{if(drag){const s=256*2**zoom;center={u:drag.u-(e.clientX-drag.x)/s,v:Math.min(.999,Math.max(.001,drag.v-(e.clientY-drag.y)/s))};invalidate();}});
-  function select(p){pin=p;const {lat,lon}=geographic(p.u,p.v);note.textContent=lat.toFixed(5)+'°, '+lon.toFixed(5)+'°';get('go').disabled=get('waypoint').disabled=false;invalidate();}
+  function select(p){pin=p;const {lat,lon}=geographic(p.u,p.v);note.textContent=p.shop?.name??(lat.toFixed(5)+'°, '+lon.toFixed(5)+'°');get('go').disabled=get('waypoint').disabled=false;invalidate();}
   listen(canvas,'pointerup',e=>{if(drag&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){
-    const r=canvas.getBoundingClientRect(),s=256*2**zoom;select({u:center.u+(e.clientX-r.left-r.width/2)/s,v:center.v+(e.clientY-r.top-r.height/2)/s});
+    const r=canvas.getBoundingClientRect(),s=256*2**zoom;
+    const hit={u:center.u+(e.clientX-r.left-r.width/2)/s,v:center.v+(e.clientY-r.top-r.height/2)/s};
+    select(shops.find(m=>Math.hypot(m.u-hit.u,m.v-hit.v)*s<14)??hit);
   }drag=null;});listen(canvas,'pointercancel',()=>{drag=null;});
-  listen(picker,'change',()=>{if(picker.value==='')return;if(picker.value.startsWith('dock')){const dock=data.marinas[Number(picker.value.slice(4))];center=data.uv(dock.x,dock.z);zoom=15;select({...center,dock});return;}const [,a,b]=places[Number(picker.value)];center=mercator(a,b);zoom=15;select(center);});
-  const point=()=>pin.dock??({...data.local(pin.u,pin.v),heading:0,name:'GPS destination',livePoint:true});
+  listen(picker,'change',()=>{
+    if(picker.value==='')return;
+    if(picker.value.startsWith('range')){
+      const marker=shops[Number(picker.value.slice(5))];
+      center={u:marker.u,v:marker.v};zoom=16;select(marker);return;
+    }
+    if(picker.value.startsWith('dock')){const dock=data.marinas[Number(picker.value.slice(4))];center=data.uv(dock.x,dock.z);zoom=15;select({...center,dock});return;}
+    const [,a,b]=places[Number(picker.value)];center=mercator(a,b);zoom=15;select(center);
+  });
+  const point=()=>pin.shop??pin.dock??({...data.local(pin.u,pin.v),heading:0,name:'GPS destination',livePoint:true});
   listen(get('go'),'click',async()=>{if(!pin||busy)return;busy=true;get('go').disabled=true;note.textContent='Loading destination…';
     try{await actions.move(point());dialog.close();}catch{note.textContent='Destination could not load. Try another point.';}finally{busy=false;get('go').disabled=false;}});
   listen(get('waypoint'),'click',()=>{if(pin){actions.waypoint(point());dialog.close();}});
