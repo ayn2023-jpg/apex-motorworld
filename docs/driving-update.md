@@ -1,4 +1,8 @@
-## GT 1:1 Hudson · 1.10.0
+## GT 1:1 Hudson · 1.10.1
+
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.1/Grand.Touring.Setup.exe).
+
+Choose **Auto · Adaptive graphics** in Settings before starting a drive. Auto adjusts resolution, scenery distance, vegetation and shadows.
 
 Download **Grand.Touring.Setup.exe** under Assets. Close any running game and open Setup once. Launch **GT 1-1** from Start. There is no preview ZIP to extract or DirectX launcher to choose.
 

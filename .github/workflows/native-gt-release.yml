@@ -99,6 +99,9 @@ jobs:
           $setup = 'build/browser-setup/Grand.Touring.Setup.exe'
           "$((Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant())  Grand.Touring.Setup.exe" |
               Set-Content "$setup.sha256" -Encoding ascii
+      - name: Upgrade from the public Hudson installer and confirm restart
+        shell: pwsh
+        run: ./tools/check-hudson-upgrade.ps1
       - name: Publish versioned Windows release
         shell: pwsh
         run: |
