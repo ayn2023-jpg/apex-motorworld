@@ -48,6 +48,7 @@ Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursui
 Object.assign(choices,{resolution:['720','1080','1440','2160'],viewDistance:Object.keys(viewDistances),abs:['on','off'],pursuit:['on','six','off'],sapporoSpawn:['5','12','19','25'],japanRegion:japanRegions.map(r=>r.id),consolePage:['media','navigation','vehicle','audio']});
 Object.assign(defaults,{frameLimit:'60',adaptiveResolution:'on',lightingStyle:'blue',shadowDetail:'on',foliageDensity:'normal',chaseDistance:'standard',steeringFeel:'standard'});
 const graphicsOptions=['resolution','viewDistance','frameLimit','adaptiveResolution','lightingStyle','shadowDetail','foliageDensity','chaseDistance'];
+choices.quality.unshift('auto');
 Object.assign(choices,{frameLimit:['30','60','120','display','1000'],adaptiveResolution:['on','off'],
   lightingStyle:['blue','natural','warm'],shadowDetail:['on','off'],foliageDensity:['low','normal','dense'],chaseDistance:['close','standard','wide'],steeringFeel:['smooth','standard','direct']});
 if (/\bXbox\b/i.test(navigator.userAgent)) {

@@ -342,7 +342,17 @@ function contactShadow() {
 
 export async function makeSession({host,course,car,audio,options,updateHud,readNavigation=()=>null,readConsole=()=>undefined,readMinimap=()=>null,reportLoad=()=>{},requestConsole,consoleControl,requestPause,requestMap,requestGarage,requestBoatGarage,isDialogOpen,bestLap,lost,readRoomPeers=()=>[],roomRegion}) {
   const drawHud=updateHud;
-  const quality=qualityLevels[options.quality];
+  const automatic=options.quality==='auto';
+  const modestHardware=(navigator.hardwareConcurrency??8)<=4||(navigator.deviceMemory??8)<=4;
+  const quality=qualityLevels[automatic?(modestHardware?'performance':'balanced'):options.quality];
+  function tuneAutomatic(scale){
+    if(!automatic)return;
+    options.resolution=modestHardware?720:Math.max(720,Math.min(1080,screen.height||720));
+    options.viewDistance=scale<.84||navigator.connection?.saveData?'compact':'standard';
+    options.foliageDensity=scale<.84?'low':'normal';
+    options.shadowDetail=scale<.73?'off':'on';
+  }
+  tuneAutomatic(1);
   const [visual,trafficModels]=await Promise.all([
     loadVehicleVisual(car,{cockpit:true}),
     course.openWorld?loadTrafficModels():[],
@@ -454,6 +464,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     else frameTimer=setTimeout(()=>frames.port2.postMessage(0),1);
   };
   function graphicsBudget() {
+    if(automatic)return frameBudget(Math.min(120,Math.max(30,options.refreshHint||60)),true);
     const selected=Number(options.frameLimit);
     const target=uncapped()?1000:selected===1000?60:selected?Math.min(selected,options.refreshHint??selected):0;
     return frameBudget(target,options.adaptiveResolution==='on');
@@ -1109,7 +1120,14 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(state.impact.speed>3.7)message((state.impact.kind==='wood'?'Tree impact':state.impact.kind==='metal'?'Lamp impact':'Impact')+' · '+Math.round(state.impact.speed*(options.units==='mph'?2.237:3.6))+(options.units==='mph'?' mph':' km/h'),1.62);
     }
     if(!document.hidden||!viewportWidth) {
-      if(budget.observe(measured))viewportWidth=0;
+      if(budget.observe(measured)){
+        viewportWidth=0;
+        tuneAutomatic(budget.scale);
+        if(automatic){
+          renderer.shadowMap.enabled=options.shadowDetail!=='off';
+          renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled;
+        }
+      }
       resize();
       setVisual(dt,weather);
       winter.update(camera.position,dt,weather,flight||boat?null:state);
@@ -1294,6 +1312,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       Object.assign(options,{resolution:settings.resolution,viewDistance:settings.viewDistance,
         frameLimit:settings.frameLimit,adaptiveResolution:settings.adaptiveResolution,refreshHint:settings.refreshHint,gtPremium:settings.gtPremium,
         lightingStyle:settings.lightingStyle,foliageDensity:settings.foliageDensity,chaseDistance:settings.chaseDistance,shadowDetail:settings.shadowDetail});
+      tuneAutomatic(1);
       renderer.shadowMap.enabled=options.shadowDetail!=='off';
       renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled;
       budget=graphicsBudget();viewportWidth=0;resize();

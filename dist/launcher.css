@@ -613,3 +613,13 @@
 .game-launcher #hud-notice { white-space:normal; width:max-content; max-width:min(540px,65vw); }
 #hud .gauges[hidden], #hud .in-game-keys[hidden] { display:none; }
 @media(max-width:1050px){#next-turn{top:25%;font-size:14px}}
+.desktop-settings label:has(#quality) {
+  background:linear-gradient(125deg,#25544848,#112538b3 65%,#132e382e);
+  border:1px solid #83e7d34a;
+  border-radius:14px;
+  padding:14px 16px;
+}
+.desktop-settings #quality:focus-visible {
+  outline:2px solid #8be6d4;
+  outline-offset:3px;
+}
