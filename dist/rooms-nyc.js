@@ -82,7 +82,39 @@ export function createRooms({scene,course}){
   const fill=furniture(box,paint,library,state);
   let active,room,nearest,chair,entry,returnTo,level=1,transition,loading=false,ready=false,failed=false,scan=0;
   const doorways=new Map();
+  let carried=null;
+  const palm=new THREE.Vector3();
+  function nearbyProp(x,z){
+    let closest,range=1.14;
+    for(const prop of room.portables){
+      const distance=Math.hypot(prop.x-x,prop.z-z);
+      if(distance<range){closest=prop;range=distance;}
+    }
+    return closest;
+  }
+  function putBack(){
+    if(carried)carried.node.position.copy(carried.origin);
+    carried=null;
+  }
+  function grab(p){
+    if(!active||!room||chair)return;
+    if(carried){carried.returning=true;return carried.origin.clone().applyMatrix4(room.content.matrixWorld);}
+    const prop=nearbyProp(...local(active,p));
+    if(!prop)return;
+    carried={node:prop.node,origin:prop.node.position.clone(),height:prop.h,time:0};
+    return prop.node.getWorldPosition(new THREE.Vector3());
+  }
+  function followHand(hand,dt){
+    if(!carried||!hand)return;
+    hand.getWorldPosition(palm);
+    room.content.worldToLocal(palm);
+    palm.y-=carried.height*.27;
+    carried.time=clamp(carried.time+(carried.returning?-1:1)*dt*2.5,0,1);
+    carried.node.position.lerpVectors(carried.origin,palm,THREE.MathUtils.smoothstep(carried.time,.26,1));
+    if(carried.returning&&!carried.time)putBack();
+  }
   function destroyRoom(){
+    putBack();
     if(!room)return;
     room.root.removeFromParent();
     room.root.traverse(o=>{if(o.userData.screen){o.geometry.dispose();o.material.dispose();}});
@@ -191,7 +223,7 @@ export function createRooms({scene,course}){
     if(hit.action==='exit'){transition='out';return 'Returning to street';}
     if(typeof hit.action==='number'){build(hit.action);transition='floor';return room.plan.name;}
     if(chair){chair=null;transition='stand';return 'Standing up';}
-    if(hit.kind==='seat_socket'){chair=hit;returnTo=p.clone();return 'E · Stand up';}
+    if(hit.kind==='seat_socket'){putBack();chair=hit;returnTo=p.clone();return 'E · Stand up';}
     hit.use?.();return hit.label+' · '+(hit.on?'on':'off');
   }
   function move(from,to,dt){
@@ -224,8 +256,9 @@ export function createRooms({scene,course}){
     const height=chair?(chair.height>1.2?.31:0):0;
     place(a,to,x,z,room.root.position.y+height);
     const hit=near(x,z);
+    const prop=carried?' · G put back':!chair&&nearbyProp(x,z)?' · G pick up':'';
     return {inside:true,seated:!!chair,yaw:chair?room.root.rotation.y+chair.angle:undefined,
-      notice:(a.station&&level===1?a.station:room.plan.name)+' · '+level+'/'+a.levels+(hit?' · E '+hit.label:a.levels>1?' · Stairs and lift at rear':'')};
+      notice:(a.station&&level===1?a.station:room.plan.name)+' · '+level+'/'+a.levels+(hit?' · E '+hit.label:a.levels>1?' · Stairs and lift at rear':'')+prop};
   }
   function clampCamera(p){
     if(!active)return;
@@ -243,5 +276,5 @@ export function createRooms({scene,course}){
     for(const m of palette.values())m.dispose();
     library.clear();state.clear();palette.clear();
   }
-  return {move,interact,leave,dispose,clampCamera};
+  return {move,interact,leave,dispose,clampCamera,grab,followHand,putBack,get carrying(){return !!carried;}};
 }

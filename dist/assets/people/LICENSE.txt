@@ -1,6 +1,18 @@
 GT 1:1 • On-foot character assets
 
-Models, armatures and animation clips by Quaternius, released under CC0 1.0.
+The six Hudson 1.10.3 additions below are user-supplied models. The
+Quaternius CC0 notice does not apply to them. Original rights remain with
+the respective creators. No separate reuse license was supplied.
+
+beau.glb — Boy2.fbx and Boy2.fbm.zip
+belle.glb — WhiteWeddingDressGirl.fbx and WhiteWeddingDressGirl.fbm.zip
+juno.glb — Woman_01.fbx with new vertex colors
+golden.glb — SuperPoweredGoldenWarrior.fbx and the supplied JPEG
+miles.glb — men1.glb
+freya.glb — Freya.blend with its packed textures
+
+The following original ten models, armatures and animation clips are
+by Quaternius, released under CC0 1.0.
 https://creativecommons.org/publicdomain/zero/1.0/
 
 casual.glb — Ultimate Modular Women Pack

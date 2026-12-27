@@ -1,6 +1,10 @@
-## GT 1:1 Hudson · 1.10.2
+## GT 1:1 Hudson · 1.10.3
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.2/Grand.Touring.Setup.exe).
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.3/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in your installed game.
+
+**Six new drivers** join the original ten. Press **Enter** when stopped, then **I** to cycle through Freya, Beau, Belle, Miles, Juno, Golden Warrior and the original lineup. The game remembers your last driver. The new rigs have speed-dependent strides, breathing, blinking, reach gestures and secondary hair motion. Full-resolution models load on demand, so switching drivers for the first time can take a moment.
+
+**Try a furnished NYC room.** Look for the pickup prompt beside a small prop on a counter or side table. Press **G** to carry it and **G** again to return it. Leaving the room, changing driver or sitting returns it automatically. Use **E** for marked doors and fixtures. Entering the car now has a boarding transition. The Model X has moving front door hinges. Vehicles with fixed body panels use the boarding motion alone.
 
 Open the map with **M** and choose a **Range Shop** for fast travel. Step out of the car with **Enter**, then press **E** to equip. Scroll to switch gear, hold right mouse to aim, and press left mouse for a practice pulse. The three fictional blasters have distinct models and sounds.
 
@@ -10,7 +14,7 @@ Download **Grand.Touring.Setup.exe** under Assets. Close any running game and op
 
 Hudson continues the 1.9.32 desktop game on Electron and Three.js. It keeps World, Japan, the surveyed NYC map, cockpit views, flight, your music controls and the original Garage. The experimental standalone launcher is excluded.
 
-- **Explore** by pressing Enter while stopped, WASD to walk, Shift to run, I to cycle the ten animated drivers, E to interact, and R to return. Hold U from the car for the skyline.
+- **Explore** by pressing Enter while stopped, WASD to walk, Shift to run, I to cycle drivers, E to interact, and R to return. Hold U from the car for the skyline.
 - **New York** includes textured survey buildings, illuminated floors and 150 room plans using a library of 554 CC0 model entries. Suitable street-facing walls have interactive entrances. Layouts, floor counts and lighting are approximations. The lift and stair interactions switch floors.
 - **Navigation** adds next-turn distance and the offline city background behind the street graph. Online destinations outside bundled regions need an internet connection.
 - **Installing** now uses an indexed pack for 12,364 tiles. Settings includes automatic menu updates, resumable downloads and a manual retry after a failed update. If a previous version is looping, run this Setup directly.

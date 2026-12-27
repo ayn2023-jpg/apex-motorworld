@@ -1,8 +1,15 @@
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { keepChaseClear, orbitCamera } from './camera-rig.js';
+import {prepareActor} from './actor-motion.js';
 
 export const drivers = [
+  {name:'Freya',file:'freya',height:1.72,actor:true,hair:1.1},
+  {name:'Beau',file:'beau',height:1.81,actor:true,hair:.65,spread:.24},
+  {name:'Belle',file:'belle',height:1.76,actor:true,hair:1.15,spread:.36},
+  {name:'Miles',file:'miles',height:1.88,actor:true,hair:.21,spread:.105},
+  {name:'Juno',file:'juno',height:1.69,actor:true,hair:.36,spread:.24},
+  {name:'Golden Warrior',file:'golden',height:2.04,actor:true,hair:.33,spread:.27},
   { name:'Mara', file:'casual', height:1.72, palette:{ Orange:0xb55531, Grey:0x243b53 } },
   { name:'Theo', file:'casual_hoodie', height:1.83, palette:{ Purple:0x315e65, LightBlue:0x253d56 } },
   { name:'Inez', file:'f_suit', height:1.75, palette:{ Black:0x253146, Hair_Blond:0xad7539 } },
@@ -42,6 +49,7 @@ function sit(rig) {
 }
 
 export function prepareDriver(index, {scene:rig, animations}){
+  if(drivers[index].actor)return prepareActor(drivers[index],rig);
   const driver=drivers[index], root=new THREE.Group(), mixer=new THREE.AnimationMixer(rig);
   root.name='Driver · '+driver.name;
   root.add(rig);
@@ -93,15 +101,33 @@ export function prepareDriver(index, {scene:rig, animations}){
     if(active)actions[active].timeScale=clamp(speed*clips[active].duration/(active===1?1.93:3.45),.45,2.2);
     mixer.update(dt);
   }
-  return {root,animate,name:driver.name,dispose(){mixer.stopAllAction();mixer.uncacheRoot(rig);}};
+  return {root,animate,name:driver.name,hand:rig.getObjectByName('WristR'),dispose(){mixer.stopAllAction();mixer.uncacheRoot(rig);}};
 }
 
-export function createWalker({scene,course,vehicle,traffic,rooms,message,disposeScene}){
+export function createWalker({scene,course,vehicle,traffic,rooms,message,disposeScene,doors=[],finishEntry}){
   const car=vehicle.state, pos=new THREE.Vector3(), next=new THREE.Vector3(), target=new THREE.Vector3();
   const cache=new Map(), body={collisionWidth:.48,collisionLength:.46};
   const pose={x:0,y:0,z:0,yaw:0,v:0,lateral:0,onFoot:true};
   let current=null, loading=false, disposed=false, token=0, index=0;
   let bearing=0, facing=0, inside=false, seated=false, hint='', wasParked=false;
+  let passage=null,reachTime=0;
+  const smooth=THREE.MathUtils.smoothstep;
+  function clearDoor(){
+    if(passage?.door)passage.door.hinge.rotation.y=0;
+    passage=null;
+  }
+  function doorway(entering){
+    clearDoor();
+    const side=Math.sign((pos.x-car.x)*Math.cos(car.yaw)-(pos.z-car.z)*Math.sin(car.yaw))||1;
+    const door=doors?.find(d=>d.front&&d.side===side);
+    const seat=new THREE.Vector3(car.x,car.road.y,car.z);
+    seat.x+=side*car.bodyWidth*.21*Math.cos(car.yaw);
+    seat.z-=side*car.bodyWidth*.21*Math.sin(car.yaw);
+    passage={door,seat,side,entering,time:0};
+  }
+  function retire(model){
+    model.dispose();scene.remove(model.root);disposeScene(model.root);
+  }
   try{const saved=localStorage.getItem('gt11.driver');index=Math.max(0,drivers.findIndex(d=>d.name===saved));}catch{}
   function ground(point,previousY,yaw){
     const road=course.locate(point.x,point.z,previousY,yaw);
@@ -123,7 +149,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     return false;
   }
   async function select(which){
-    if(loading||disposed)return;
+    if(loading||disposed||passage?.entering)return;
     const epoch=++token;
     loading=true;
     try{
@@ -134,6 +160,11 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
         if(disposed||epoch!==token){disposeScene(gltf.scene);return;}
         const model=prepareDriver(which,gltf);
         model.root.visible=false;scene.add(model.root);cache.set(which,model);
+        // Avoid retaining six full-resolution skins and their decoded maps.
+        for(const [key,old] of cache){
+          if(cache.size<=2)break;
+          if(old!==model&&old!==current){cache.delete(key);retire(old);}
+        }
       }
       if(!current){
         if(!findExit()){message('Both doors blocked · park in a clear spot');return;}
@@ -141,7 +172,8 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
         if(!wasParked&&!vehicle.togglePark()){message('Stop on dry ground to step out');return;}
         car.throttle=car.brake=car.burnout=car.slip=0;
         bearing=facing=car.yaw;
-      }else current.root.visible=false;
+        doorway(false);
+      }else {rooms.putBack?.();current.root.visible=false;}
       index=which;current=cache.get(index);current.root.visible=true;
       current.root.position.copy(pos);current.root.rotation.y=facing;
       try{localStorage.setItem('gt11.driver',current.name);}catch{}
@@ -151,11 +183,17 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     }finally{if(epoch===token)loading=false;}
   }
   function leave(force=false){
+    if(!force&&passage?.entering)return false;
     if(current&&!force&&(inside||Math.hypot(pos.x-car.x,pos.z-car.z)>car.bodyLength*.5+1.8||Math.abs(pos.y-car.road.y)>2)){
       message('Approach your car or press R to return');return false;
     }
     token++;loading=false;
     if(!current)return true;
+    if(!force&&finishEntry){
+      doorway(true);message('Getting in…',1);
+      return false;
+    }
+    clearDoor();reachTime=0;
     current.root.visible=false;current=null;
     if(!wasParked&&car.parked)vehicle.togglePark();
     inside=seated=false;hint='';rooms.leave?.();
@@ -163,6 +201,22 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     return true;
   }
   function step(dt,held,pad,yawOffset){
+    if(passage){
+      const p=passage;
+      p.time+=dt;
+      const t=clamp(p.time/(p.entering?1.08:.88),0,1);
+      const progress=p.entering?t:1-t;
+      const open=smooth(progress,0,.31)*(1-smooth(progress,.72,1));
+      if(p.door)p.door.hinge.rotation.y=p.side*open*1.03;
+      const board=smooth(progress,.29,.78);
+      current.root.position.lerpVectors(pos,p.seat,board);
+      current.root.rotation.y=car.yaw-p.side*open*(1-board)*1.32;
+      current.animate(dt,0,false,{board,reach:open*(1-board)});
+      Object.assign(pose,{x:pos.x,y:pos.y,z:pos.z,yaw:bearing,v:0});
+      if(t<1&&!(held('KeyW','KeyS','KeyA','KeyD')&&!p.entering))return;
+      clearDoor();
+      if(p.entering){finishEntry();return;}
+    }
     const axis=i=>Math.abs(pad?.axes[i]||0)>.17?pad.axes[i]:0;
     bearing=(bearing+dt*2.45*(held('ArrowLeft')-held('ArrowRight')-axis(2)))%halfTurn;
     const yaw=bearing+yawOffset;
@@ -195,7 +249,9 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     }
     pose.x=pos.x;pose.y=pos.y;pose.z=pos.z;pose.yaw=yaw;pose.v=dt&&!seated?Math.min(pace,traveled/dt):0;
     current.root.position.copy(pos);current.root.rotation.y=facing;
-    current.animate(dt,pose.v,seated);
+    reachTime=Math.max(0,reachTime-dt);
+    current.animate(dt,pose.v,seated,{reach:Math.sin(Math.PI*reachTime/.56),carry:rooms.carrying});
+    rooms.followHand?.(current.hand,dt);
   }
   function cameraView(camera,pitch,floor,wall,aiming=false){
     camera.layers.set(inside?6:0);
@@ -220,16 +276,27 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     if(inside)rooms.clampCamera?.(camera.position);
     else keepChaseClear(camera.position,target,floor,wall,.21,.23);
     camera.lookAt(target);
-    current.root.visible=camera.position.distanceToSquared(target)>.32;
+    current.root.visible=camera.position.distanceToSquared(target)>.32&&
+      (!passage||(passage.entering?passage.time<.74:passage.time>.23));
   }
   return {
     get active(){return !!current;},get loading(){return loading;},pose,position:pos,step,cameraView,leave,
     get notice(){return hint||current.name+' · E interact · I switch · Enter drive · R return';},
     enter:()=>select(current?(index+1)%drivers.length:index),
-    interact(){const note=rooms.interact(pos,pose.yaw);if(note)message(note);},
+    interact(){
+      if(passage?.entering)return;
+      const note=rooms.interact(pos,pose.yaw);
+      if(note){reachTime=.56;message(note);}
+    },
+    grab(){
+      if(passage||!current.hand)return;
+      const point=rooms.grab(pos);
+      if(!point){message('Stand beside a small item on a counter or side table');return;}
+      facing=Math.atan2(point.x-pos.x,point.z-pos.z);reachTime=.56;
+    },
     dispose(){
       disposed=true;leave(true);rooms.dispose();
-      for(const model of cache.values()){model.dispose();scene.remove(model.root);disposeScene(model.root);}
+      for(const model of cache.values())retire(model);
       cache.clear();
     }
   };

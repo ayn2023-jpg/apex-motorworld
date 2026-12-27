@@ -529,7 +529,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(Math.hypot(state.v,state.lateral)>.6||state.waterDepth>0){
       message('Stop on dry ground to step out');return;
     }
-    walker??=createWalker({scene,course,vehicle,traffic,rooms:createRooms({scene,course}),message,disposeScene});
+    walker??=createWalker({scene,course,vehicle,traffic,rooms:createRooms({scene,course}),message,disposeScene,
+      doors:visual.doors,finishEntry:()=>backToCar(true)});
     clearInput();driver.clear();radar=null;
     await walker.enter();
     if(!disposed&&walker.active){
@@ -710,6 +711,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         }else walker.interact();
       }
       if(e.code==='KeyI')walker.enter();
+      if(e.code==='KeyG')walker.grab();
       if(e.code==='KeyR')backToCar();
       if(e.code==='Home')recenter();
       if(e.code==='KeyM')requestMap();
