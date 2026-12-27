@@ -63,6 +63,28 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
 }]);
 
+let survey;
+async function readSurvey(root,key,head) {
+  const fs=require('node:fs/promises');
+  survey??=fs.readFile(join(root,'survey-index.json'),'utf8').then(async raw=>{
+    const index=JSON.parse(raw);
+    const file=await fs.open(join(root,'survey.pak'),'r');
+    return {index,file};
+  }).catch(error=>{survey=null;throw error});
+  const {index,file}=await survey;
+  if(!Object.hasOwn(index,key))return new Response(null,{status:404});
+  const [offset,size]=index[key];
+  const data=head?null:Buffer.alloc(size);
+  if(!head){
+    // Concurrent requests share one handle. Never seek its global cursor.
+    for(let n=0;n<size;){
+      const {bytesRead}=await file.read(data,n,size-n,offset+n);
+      if(!bytesRead)throw Error('Truncated survey pack');
+      n+=bytesRead;
+    }
+  }
+  return new Response(data,{headers:{'Content-Type':'application/octet-stream','Content-Length':String(size)}});
+}
 async function serveGame(request) {
   const url = new URL(request.url);
   if (url.protocol !== scheme + ':' || url.host !== 'game') return new Response(null, { status: 404 });
@@ -77,6 +99,10 @@ async function serveGame(request) {
     if (!inside || inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside)) {
       return new Response(null, { status: 404 });
     }
+    if(app.isPackaged && inside.endsWith('.bin.gz')){
+      return await readSurvey(gameRoot,inside.split(sep).join('/'),request.method==='HEAD');
+    }
+    if(/^survey(?:\.pak|-index\.json)$/i.test(inside))return new Response(null,{status:404});
     return net.fetch(pathToFileURL(file).href, {
       method: request.method,
       headers: request.headers.has('range') ? { Range: request.headers.get('range') } : {},
@@ -162,6 +188,11 @@ async function openGame() {
         import('/vendor/three.module.js'),
       ]).then(async ([map, data, visuals, world, THREE]) => {
         const bytes = new Uint8Array(map);
+        const tile=await fetch('/assets/manhattan/shore-depth.bin.gz');
+        const raw=await tile.arrayBuffer();
+        if(!tile.ok||raw.byteLength<100000||new Uint8Array(raw)[0]!==31)throw Error('NYC pack unavailable');
+        await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        await import('/sim.js');
         document.querySelector('[data-tab="settings"]').click();
         const desktopReady = (
           document.querySelector('#desktop-splash').hidden &&

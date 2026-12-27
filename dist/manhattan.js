@@ -1,4 +1,5 @@
 import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
+import {carveDoorways,releaseDoorways} from './rooms-nyc.js';
 import {cycleLight} from './winter.js';
 import {orientRoadSpawn} from './road-navigation.js?v=30';
 import {ocean,seaCode} from './ocean.js';
@@ -135,6 +136,19 @@ export function loadCityData() {
       if(a===4||b===4||c===4||d===4)return 4;
       return 3;
     }
+    // Sequential decode of a surveyed tile for terrain + building infill.
+    // Resolve patched holes and the shared border through getCell as usual.
+    // Bit 7 is the at-grade footprint, lower bits are the visible surface.
+    function readDistrict(tile){
+      if(!compact||!meta.sparse||tile.slot===undefined)return null;
+      const result=new Uint8Array(area),offset=tile.slot*stride,mask=offset+(area>>1);
+      for(let i=0;i<area;i++){
+        const kind=(grid[offset+(i>>1)]>>>((i&1)<<2))&15;
+        const blocked=kind!==2&&kind!==7&&(kind===5||(grid[mask+(i>>3)]&(1<<(i&7))));
+        result[i]=kind|(blocked?128:0);
+      }
+      return result;
+    }
     function terrainNode(x,z) {
       const px=clamp((x-minX)/heightStep,0,gridWidth-1.01);
       const pz=clamp((z-minZ)/heightStep,0,gridDepth-1.01);
@@ -203,7 +217,7 @@ export function loadCityData() {
       }
       return Math.max(10,(roofs.get(Math.floor((x-minX)/26)*8192+Math.floor((z-minZ)/26))??(getHeight(x,z)+13))-getHeight(x,z));
     }
-    return {meta,getCell,buildingMasks,buildingCell,getHeight,waterDepth,boatDepth,obstacleHeight,isCoastalLand,isBeach,image:mapFile('map.webp'),
+    return {meta,getCell,readDistrict,buildingMasks,buildingCell,getHeight,waterDepth,boatDepth,obstacleHeight,isCoastalLand,isBeach,image:mapFile('map.webp'),
       aerial:mapFile('aerial.webp'),shore:meta.sparse?mapFile('shore.png'):null,traffic,detail,highways,rail,streetSigns};
   }).catch(error=>{dataPromise=null;throw error;});
   return dataPromise;
@@ -314,7 +328,17 @@ export function cityCourse(data,preferredSpawn=5) {
 
 function cityRoadTextures(renderer, japan) {
   const loader=new THREE.TextureLoader();
-  const local=(name)=>loader.load(new URL('./assets/nyc-pbr/'+name+'.jpg',import.meta.url).href);
+  // The same full-resolution material set ships for the live world. Keep
+  // the original NYC maps as an offline fallback for partial upgrades.
+  const local=name=>{
+    const original=new URL('./assets/nyc-pbr/'+name+'.jpg',import.meta.url).href;
+    if(name.startsWith('facade-'))return loader.load(original);
+    const map=loader.load(new URL('./assets/gt-materials/'+name+'.jpg',import.meta.url).href,
+      undefined,undefined,()=>new THREE.ImageLoader().load(original,image=>{
+        map.image=image;map.needsUpdate=true;
+      }));
+    return map;
+  };
   const options={
     grain:japan?loader.load('assets/asphalt-color.webp'):local('asphalt-color'),
     asphaltNormal:japan?loader.load('assets/asphalt-normal.webp'):local('asphalt-normal'),
@@ -349,7 +373,7 @@ const terrainFragment=`
   uniform sampler2D sand;
   uniform float wetness;
 `;
-function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
+function groundGeometry(tile,data,quality,textures,weather,aerial,flightView,district) {
   const size=data.meta.tileSize;
   const detail=size+2;
   const originX=tile.x*size,originZ=tile.z*size;
@@ -358,7 +382,8 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
     Math.max(a[0],b[0])+300>=originX&&Math.min(a[0],b[0])-300<=originX+size&&
     Math.max(a[1],b[1])+300>=originZ&&Math.min(a[1],b[1])-300<=originZ+size);
   for(let z=0,i=0;z<detail;z++) for(let x=0;x<detail;x++,i+=4) {
-    const type=data.getCell(originX+x-1,originZ+z-1,true);
+    const raw=district&&x&&x<=size&&z&&z<=size?district[(z-1)*size+x-1]&15:0;
+    const type=raw||data.getCell(originX+x-1,originZ+z-1,true);
     channels[i]=type===2||type>=7&&type<=9?255:0;
     const grass=type===4||type===1&&fields.some(({a,b,width})=>{
       const px=originX+x-1-a[0],pz=originZ+z-1-a[1],dx=b[0]-a[0],dz=b[1]-a[1];
@@ -457,7 +482,7 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
         #include <opaque_fragment>
       `);
   };
-  mat.customProgramCacheKey=()=> aerial?'manhattan-ground-aerial':'manhattan-ground';
+  mat.customProgramCacheKey=()=> 'city-ground-'+Number(!!aerial)+'-'+Number(!!textures.asphaltRoughness);
   const coastal=data.leftHandTraffic&&Array.from({length:25},(_,i)=>data.isCoastalLand(originX+(i%5)*size/4,originZ+Math.floor(i/5)*size/4));
   const grid=coastal?(coastal.some(Boolean)&&!coastal.every(Boolean)?96:quality.terrain>190?60:30):roadGridDivisions;
   const geo=new THREE.PlaneGeometry(size,size,grid,grid);
@@ -465,14 +490,21 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
   geo.translate(originX+size/2,0,originZ+size/2);
   const pos=geo.getAttribute('position'),uv=geo.getAttribute('uv'),normal=geo.getAttribute('normal');
   const step=size/grid;
+  // A one-sample halo keeps the edge normals continuous. Sample each
+  // terrain node once instead of repeating the same five height queries.
+  const side=grid+3,heights=new Float64Array(side*side);
+  for(let j=-1;j<=grid+1;j++)for(let i=-1;i<=grid+1;i++){
+    heights[(j+1)*side+i+1]=data.getHeight(originX+i*step,originZ+j*step);
+  }
   for(let i=0;i<pos.count;i++) {
     const x=pos.getX(i),z=pos.getZ(i);
+    const k=(Math.floor(i/(grid+1))+1)*side+i%(grid+1)+1;
     const surface=data.leftHandTraffic?data.getCell(x,z,true):0;
-    pos.setY(i,data.getHeight(x,z)+(data.leftHandTraffic&&surface===3?.07:0));
+    pos.setY(i,heights[k]+(data.leftHandTraffic&&surface===3?.07:0));
     uv.setXY(i,x*.34,z*.34);
     // A shared elevation sample on both sides keeps adjoining tiles lit the same way.
-    const dx=(data.getHeight(x-step,z)-data.getHeight(x+step,z))/(2*step);
-    const dz=(data.getHeight(x,z-step)-data.getHeight(x,z+step))/(2*step);
+    const dx=(heights[k-1]-heights[k+1])/(2*step);
+    const dz=(heights[k-side]-heights[k+side])/(2*step);
     const length=Math.hypot(dx,1,dz);
     normal.setXYZ(i,dx/length,1/length,dz/length);
   }
@@ -483,6 +515,7 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView) {
 
 function buildingMaterial(environment,textures,aerial,bounds,japan) {
   const wall=new THREE.MeshStandardMaterial({color:0xf9f7f2,roughness:.62,metalness:.11,envMapIntensity:.9,side:THREE.DoubleSide});
+  wall.customProgramCacheKey=()=> 'city-facade-'+Number(japan)+'-'+Number(!!aerial);
   wall.onBeforeCompile=shader=>{
     shader.uniforms.nightAmount=environment.night;
     shader.uniforms.wetness=environment.wet;
@@ -541,50 +574,69 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       float floorHeight=mix(mix(2.91,3.76,bayType),mix(3.62,4.42,elevationTypology),tower);
       float height=max(0.,p.y-vStreetHeight);
       float bay=mix(mix(1.62,2.93,elevationTypology),mix(2.31,3.38,seed),tower);
+      // The ESB spans two survey tiles. Keep its stone piers, setbacks
+      // and lit floors aligned across both, including the elevated crown.
+      vec2 esbOffset=p.xz-vec2(677.67,-1205.13);
+      vec2 esbPlan=abs(vec2(dot(esbOffset,vec2(.873,.488)),dot(esbOffset,vec2(-.488,.873))));
+      float empire=${japan?'0.':'step(esbPlan.x,69.)*step(esbPlan.y,34.)'};
+      floorHeight=mix(floorHeight,3.73,empire);
+      bay=mix(bay,2.29,empire);
+      height=mix(height,max(0.,p.y-14.),empire);
       float along=dot(p,tangent);
       vec2 cell=vec2(along/bay,mix(max(0.,height-3.6)/floorHeight+.15,(height-.22)/2.86,residential));
       vec2 f=fract(cell);
-      vec2 aa=clamp(fwidth(cell),vec2(.004),vec2(.18));
+      vec2 cellPixel=fwidth(cell);
+      vec2 aa=clamp(cellPixel,vec2(.004),vec2(.18));
+      float pixelSpan=max(cellPixel.x,cellPixel.y);
+      float unresolved=smoothstep(.22,.78,pixelSpan);
+      float trim=1.-smoothstep(.032,.22,pixelSpan);
+      float storeyDetail=1.-smoothstep(.05,.35,cellPixel.y);
+      float floorPixel=fwidth(height);
       float highrise=max(smoothstep(61.,110.,height),tower*smoothstep(4.1,12.0,height));
       float stores=(1.-smoothstep(3.45,4.1,height))*${japan?'max(1.-residential,step(.81,seed)*.76)':'(1.-residential)'};
       float curtain=max(highrise*.79,highrise*smoothstep(.21,.75,seed));
+      curtain*=1.-empire;
       float upperCeiling=1.-smoothstep(0.25,1.0,abs(height-vRise));
       float period=mix(mix(.22,.055,max(curtain,stores*.91)),.285,residential);
       vec2 windowDim=vec2(period,mix(.18+period*.25,.27,residential));
       vec2 border=abs(f-.5);
       vec2 cut=1.-smoothstep(.5-windowDim-aa,.5-windowDim+aa,border);
-      float pixelSpan=max(fwidth(cell.x),fwidth(cell.y));
-      float unresolved=smoothstep(.30,1.,pixelSpan);
       float paneArea=(1.-2.*windowDim.x)*(1.-2.*windowDim.y);
       float glass=mix(cut.x*cut.y,paneArea,unresolved)*vertical;
       float shopGlass=stores*vertical*smoothstep(.48,.65,height)*(1.-smoothstep(3.37,3.65,height))*
-        (1.-smoothstep(.385-aa.x,.445+aa.x,border.x));
-      float reveal=smoothstep(.08,.24,f.y)*(1.-smoothstep(.76,.96,f.y));
-      float coping=smoothstep(.014,.049,abs(fract(height/3.82)-.5));
-      float detail=1.-smoothstep(.24,1.0,max(fwidth(along),fwidth(height))*16.);
+        mix(1.-smoothstep(.385-aa.x,.445+aa.x,border.x),.83,unresolved);
+      float reveal=mix(.7,smoothstep(.08,.24,f.y)*(1.-smoothstep(.76,.96,f.y)),storeyDetail);
+      float coping=mix(.94,smoothstep(.014,.049,abs(fract(height/3.82)-.5)),storeyDetail);
+      float detail=1.-smoothstep(.24,1.0,max(fwidth(along),floorPixel)*16.);
       float grain=mix(.5,facadeRandom(floor(vec2(along*16.,height*16.))),detail);
       float cornice=1.-smoothstep(.17,.28,abs(height-(4.08+seed*.17)));
       float lintel=(1.-smoothstep(.045,.078,abs(f.y-.79)))*(1.-smoothstep(.24,.30,abs(f.x-.5)));
       float windowSill=(1.-smoothstep(.021,.045,abs(f.y-.20)))*(1.-smoothstep(.28,.33,abs(f.x-.5)));
-      float horizontalBand=1.-smoothstep(.012,.040,abs(fract(height*1.89)-.5));
+      float horizontalBand=(1.-smoothstep(.012,.040,abs(fract(height*1.89)-.5)))*(1.-smoothstep(.02,.15,floorPixel));
       float warmth=step(.41,seed);
       vec3 limestone=mix(vec3(.32,.32,.29),vec3(.48,.46,.41),seed);
       vec3 stone=mix(limestone,vec3(.46,.49,.49),warmth*.65);
-      vec2 brickUV=vec2(along*.53,height*${japan?'1.06':'.53'});
+      // 22 bricks by 46 courses per NYC texture. Keep the courses at
+      // architectural scale and align the six facade bays to the actual glass.
+      vec2 brickUV=${japan?'vec2(along*.53,height*1.06)':'vec2(along,height)*.25'};
       vec3 brick=texture2D(bricks,brickUV).rgb;
       vec3 masonry=mix(vec3(.22,.182,.159),stone,smoothstep(.15,.51,seed));
       masonry*=(.67+.66*brick)*(.83+.12*reveal+.11*grain)*(.74+coping*.26);
+      ${japan?'':`float brickWall=(1.-smoothstep(.22,.53,seed))*(1.-curtain);
+      masonry=mix(masonry,brick*mix(vec3(.72,.68,.58),vec3(1.18,1.08,.96),seed*2.)*(.84+.16*reveal),brickWall*.83);`}
       vec3 siding=mix(${japan?'vec3(.46,.43,.38),vec3(.28,.33,.34)':'vec3(.38,.35,.29),vec3(.22,.30,.32)'},smoothstep(.45,.92,seed));
-      float sidingSeam=1.-smoothstep(.04,.14,abs(fract(height*4.35)-.08));
+      float sidingSeam=(1.-smoothstep(.04,.14,abs(fract(height*4.35)-.08)))*(1.-smoothstep(.022,.16,floorPixel));
       float lintelCourse=(1.-smoothstep(.025,.085,abs(fract(height/floorHeight)-.49)))*smoothstep(4.,10.,height);
       float pillar=1.-smoothstep(.075,.16,min(f.x,1.-f.x));
       float masonryOffice=vertical*bayType*(1.-curtain)*(1.-residential);
-      masonry*=1.+masonryOffice*(pillar*.29+lintelCourse*.29);
+      masonry*=1.+masonryOffice*mix(.075,pillar*.29+lintelCourse*.29,1.-unresolved);
       masonry=mix(masonry,siding*(.88+.12*grain-.15*sidingSeam),residential*smoothstep(.44,.62,seed));
       masonry=mix(masonry,vec3(.075,.086,.090)*(1.+grain*.35),stores*.67*step(.31,seed));
-      masonry*=1.+cornice*.58+(lintel*.33+windowSill*.43)*(1.-curtain)-horizontalBand*(1.-curtain)*.085;
-      float darkGlass=facadeRandom(floor(cell)+vec2(22.3*seed,34.));
-      vec2 facadeUV=vec2(along*.12,p.y*.106);
+      masonry*=1.+cornice*.58+(lintel*.33+windowSill*.43)*(1.-curtain)*trim-horizontalBand*(1.-curtain)*.085;
+      masonry*=mix(.76,1.,smoothstep(.04,1.55,height));
+      masonry=mix(masonry,vec3(.67,.601,.481)*(.79+.21*pillar+.05*grain),empire*vertical);
+      float darkGlass=mix(facadeRandom(floor(cell)+vec2(22.3*seed,34.)),.5,unresolved);
+      vec2 facadeUV=${japan?'vec2(along*.12,p.y*.106)':'(cell-.5)/6.'};
       vec3 facade=texture2D(curtainWall,facadeUV).rgb;
       vec3 reflection=vec3(.12,.22,.30)*(.34+.28*highrise+.36*darkGlass);
       vec3 view=normalize(cameraPosition-p);
@@ -597,32 +649,33 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       vec2 recessed=f+vec2(dot(view,tangent),view.y)*.12/faceView;
       float interiorWall=smoothstep(.73,.91,abs(recessed.x-.5)*2.);
       float blindEdge=mix(.16,.74,darkGlass);
-      float shade=step(.68,darkGlass)*smoothstep(blindEdge,blindEdge+.035,recessed.y);
+      float shade=step(.68,darkGlass)*smoothstep(blindEdge,blindEdge+.035,recessed.y)*(1.-unresolved);
       glassCol=mix(glassCol,vec3(.31,.29,.255),(.09*interiorWall+.25*shade)*(1.-glancing)*(1.-unresolved));
-      glassCol*=mix(.93,1.08,smoothstep(.12,.77,recessed.y));
+      glassCol*=mix(1.,mix(.93,1.08,smoothstep(.12,.77,recessed.y)),storeyDetail);
 
       float interiorBlind=smoothstep(.12,.28,1.-f.y)*step(.79,darkGlass)*(.42-.21*highrise);
       glassCol=mix(glassCol,vec3(.25,.238,.205),interiorBlind*.22);
       float frame=max(1.-smoothstep(.011+aa.x*.1,.031+aa.x,abs(f.x-.5)),
-        residential*(1.-smoothstep(.012,.045+aa.y,abs(f.y-.53))));
+        residential*(1.-smoothstep(.012,.045+aa.y,abs(f.y-.53))))*trim;
       // Recessed jamb and head shadows give street-level windows depth.
       vec2 edge=(.5-windowDim)-border;
       vec2 interior=vec2(f.x,1.-f.y)-windowDim;
       float recess=smoothstep(.0,.055+aa.x,min(interior.x,interior.y));
-      glassCol*=mix(.71,1.,recess)*(1.-frame*.40);
-      float casing=(1.-smoothstep(.012,.04+max(aa.x,aa.y),abs(min(edge.x,edge.y))))*vertical;
+      glassCol*=mix(.71,1.,mix(recess,.85,unresolved))*(1.-frame*.40);
+      float casing=(1.-smoothstep(.012,.04+max(aa.x,aa.y),abs(min(edge.x,edge.y))))*vertical*trim;
       masonry+=casing*(1.-curtain)*vec3(.066,.061,.05);
       glassCol+=vec3(.26,.16,.071)*stores*(.13+.41*darkGlass);
       float sill=smoothstep(.18,.28,f.y)*smoothstep(.035,.095,abs(f.x-.5));
-      glassCol*=mix(.58,1.,sill);
-      float mullion=1.-smoothstep(.012+aa.x*.5,.029+aa.x,abs(f.x-.5));
-      float spandrel=1.-smoothstep(.045,.105,min(f.y,1.-f.y));
+      glassCol*=mix(.58,1.,mix(sill,.84,unresolved));
+      float mullion=mix(.04,1.-smoothstep(.012+aa.x*.5,.029+aa.x,abs(f.x-.5)),trim);
+      float spandrel=mix(.15,1.-smoothstep(.045,.105,min(f.y,1.-f.y)),storeyDetail);
       float serviceFloor=1.-smoothstep(.16,.51,abs(fract(height/(floorHeight*12.))-.5));
       glassCol=mix(glassCol,vec3(.091,.113,.12),curtain*step(.42,serviceFloor)*spandrel*.27);
       glassCol=mix(glassCol,vec3(.084,.103,.114),curtain*max(mullion*.92,spandrel*.74));
       float useGlass=max(shopGlass,max(glass*mix(.92,1.,highrise),curtain*vertical*.80)*(1.-upperCeiling*.62));
       vec2 slab=abs(fract(p.xz*.39)-.5);
-      float joints=smoothstep(.468,.496,max(slab.x,slab.y));
+      vec2 roofPixel=fwidth(p.xz)*.39;
+      float joints=mix(smoothstep(.468,.496,max(slab.x,slab.y)),.07,smoothstep(.035,.22,max(roofPixel.x,roofPixel.y)));
       vec3 roof=mix(vec3(.12,.132,.14),vec3(.34,.35,.31),seed)*(1.-joints*.22);
       ${japan?'roof=mix(roof,mix(vec3(.12,.145,.17),vec3(.31,.25,.22),seed)*(1.-.13*horizontalBand),residential*.75);':''}
       vec2 roofUV=(p.xz-roofFrame.xy)/roofFrame.zw;
@@ -631,8 +684,8 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       roof=mix(roof,vec3(.71,.79,.85),smoothstep(.08,.80,roofSnow)*(1.-.11*grain));
       diffuseColor.rgb*=mix(roof,mix(masonry,glassCol,useGlass)*mix(1.,.63,nightAmount),vertical);
       float room=facadeRandom(floor(cell)+vec2(seed*26.,46.));
-      float lamp=mix(step(.70,room),.30,smoothstep(.22,.95,max(fwidth(cell.x),fwidth(cell.y))))*(.71+.25*darkGlass);
-      vec3 lampColor=mix(vec3(1.,.56,.23),vec3(.68,.83,1.),step(.60,darkGlass));
+      float lamp=mix(step(.70,room),.30,unresolved)*(.71+.25*darkGlass);
+      vec3 lampColor=mix(vec3(1.,.56,.23),vec3(.68,.83,1.),mix(step(.60,darkGlass),.40,unresolved));
     `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
       roughnessFactor=${japan?'mix(.83+grain*.12,mix(.25,.15,wetness),useGlass)':
         'mix(mix(.88,mix(.58,.98,texture2D(brickRoughness,brickUV).g),vertical),mix(.19,.56,texture2D(facadeRoughness,facadeUV).g)-wetness*.09,useGlass)'};
@@ -644,7 +697,9 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
     `).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
       metalnessFactor=mix(.05,mix(.47,.72,curtain),useGlass);
     `).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-      float pane=max(glass,curtain*vertical*(1.-max(mullion,spandrel))*step(.22,f.y));
+      float pane=max(glass,curtain*vertical*(1.-max(mullion,spandrel))*mix(step(.22,f.y),.78,unresolved));
+      float crown=smoothstep(269.,320.,height)*empire;
+      totalEmissiveRadiance+=nightAmount*crown*vec3(1.,.81,.55)*(.28+.49*pillar);
       totalEmissiveRadiance+=nightAmount*(lamp*pane*(1.-.33*shade)*(1.-frame*.38)*mix(vec3(1.,.82,.62),lampColor,.47)*1.48+
         shopGlass*(.20+.30*darkGlass)*vec3(1.,.68,.37));
     `);
@@ -725,7 +780,7 @@ function decodeSurveyTile(buffer,tile,data) {
   return positions.subarray(0,used);
 }
 
-async function buildingsForTile(tile,data,mat,signal,makeFallback) {
+async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yieldFrame) {
   let positions=new Float32Array();
   let surveyed=!tile.faces;
   if(tile.faces){
@@ -742,6 +797,8 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
     }
   }
   if(!surveyed&&!makeFallback)return {mesh:null,surveyed};
+  if(yieldFrame)await yieldFrame();
+  signal.throwIfAborted();
   const size=data.meta.tileSize,originX=tile.x*size,originZ=tile.z*size,step=data.leftHandTraffic?4:1;
   const stride=Math.ceil(size/step),covered=new Uint8Array(stride*stride);
   const cell=(value,origin)=>Math.floor((value-origin)/step);
@@ -776,7 +833,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
     missing=new Uint8Array(candidates.length);
     for(let v=0;v<stride;v++)for(let u=0;u<stride;u++){
       const i=v*stride+u,x=originX+u+.5,z=originZ+v+.5;
-      if(covered[i]||data.getCell(x,z)!==5)continue;
+      if(covered[i]||(district?district[i]<128:data.getCell(x,z)!==5))continue;
       if(data.isCoastalLand(x,z))candidates[i]=1;
     }
     // Remove the rounding fringe only beside surveyed buildings. Isolated small
@@ -796,7 +853,10 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
     for(let i=0;i<missing.length;i++)if(missing[i])footprint[i]=1;
   }
   const infill=[];
-  if(missing)extrudeParcels(missing,stride,originX,originZ,data,infill);
+  let parcels,parcelIndex=0;
+  if(yieldFrame)await yieldFrame();
+  signal.throwIfAborted();
+  if(missing)parcels=extrudeParcels(missing,stride,originX,originZ,data,infill);
   else if(!data.readBuildings||!positions.length){
     const resolution=data.leftHandTraffic?step:1,dimension=Math.ceil(size/resolution);
     const occupied=(u,v)=>{
@@ -858,7 +918,8 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
   const offshore=(x,z)=>!data.getCell(x,z,true)&&!data.isCoastalLand(x,z)&&data.waterDepth(x,z)>2.4;
   for(let i=0;i<positions.length;i+=9){
     const cx=(positions[i]+positions[i+3]+positions[i+6])/3,cz=(positions[i+2]+positions[i+5]+positions[i+8])/3;
-    const building=i<surveyedLength?buildingAt(i/9):null;
+    if(parcels&&i>=surveyedLength)while(i-surveyedLength>=parcels[parcelIndex].end)parcelIndex++;
+    const building=i<surveyedLength?buildingAt(i/9):parcels?.[parcelIndex];
     if(!data.leftHandTraffic&&building?.roadOnly)continue;
     if(offshore(cx,cz)&&offshore(positions[i],positions[i+2])&&offshore(positions[i+3],positions[i+5])&&offshore(positions[i+6],positions[i+8]))continue;
     const top=Math.max(positions[i+1]-groundLevels[i/3],positions[i+4]-groundLevels[i/3+1],positions[i+7]-groundLevels[i/3+2]);
@@ -878,11 +939,14 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback) {
     kept+=9;
   }
   if(!kept)return {mesh:null,surveyed,footprint};
+  if(yieldFrame)await yieldFrame();
+  signal.throwIfAborted();
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.BufferAttribute(positions.subarray(0,kept),3));
   geometry.setAttribute('facadeStyle',new THREE.BufferAttribute(styles.subarray(0,kept/3),1));
   geometry.setAttribute('groundLevel',new THREE.BufferAttribute(groundLevels.subarray(0,kept/3),1));
   geometry.setAttribute('localRise',new THREE.BufferAttribute(localRise.subarray(0,kept/3),1));
+  if(!data.leftHandTraffic)carveDoorways(geometry,tile,data);
   geometry.computeVertexNormals();
   const mesh=new THREE.Mesh(geometry,mat);
   mesh.castShadow=true;mesh.receiveShadow=true;
@@ -1012,8 +1076,10 @@ function makeSkyline(scene,data,quality,environment) {
         vec2 window=vec2(dot(skylineWorld.xz,vec2(abs(skylineNormal.z),abs(skylineNormal.x)))/3.4,skylineWorld.y/3.35);
         vec2 w=abs(fract(window)-.5);
         float lamp=step(.72,fract(sin(dot(floor(window),vec2(33.7,17.3)))*7842.4));
-        float density=mix(lamp,.26,smoothstep(.20,1.0,max(fwidth(window.x),fwidth(window.y))));
-        float shape=mix(1.-smoothstep(.25,.39,max(w.x,w.y)),.52,smoothstep(.20,1.0,fwidth(window.y)));
+        float unresolved=smoothstep(.19,.71,max(fwidth(window.x),fwidth(window.y)));
+        float density=mix(lamp,.26,unresolved);
+        float shape=mix(1.-smoothstep(.25,.39,max(w.x,w.y)),.42,unresolved);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.57,.71,.82),shape*(1.-abs(skylineNormal.y)));
         totalEmissiveRadiance+=cityNight*(1.-abs(skylineNormal.y))*density*shape*vec3(.92,.65,.39)*.48;
       `);
   };
@@ -1059,12 +1125,24 @@ function makeSkyline(scene,data,quality,environment) {
   mesh.count=0;mesh.frustumCulled=false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(mesh);
+  const previousView=new THREE.Vector3();
+  let previous=null;
   return (camera,range,known,flying,detailScale)=>{
     if(illumination)illumination.visible=flying;
     let i=0;
     const limit=Math.floor(capacity*detailScale);
     const sectors=[]; const {x,z}=camera.position;
     camera.getWorldDirection(view);
+    // Avoid rebuilding and uploading every skyline instance while parked.
+    if(previous&&previous.limit===limit&&previous.flying===flying&&
+      Math.abs(range-previous.range)<8&&Math.hypot(x-previous.x,z-previous.z)<6&&
+      previousView.dot(view)>.998&&known.size===previous.known.size){
+      let changed=false;
+      for(const key of known)if(!previous.known.has(key)){changed=true;break;}
+      if(!changed)return;
+    }
+    previous={x,z,range,limit,flying,known};
+    previousView.copy(view);
     for(const bucket of buckets.values()){
       const distance=Math.hypot(bucket.x-x,bucket.z-z);
       if(distance>range+sector)continue;
@@ -1612,14 +1690,22 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     item.failures++;
     item.retryAt=performance.now()+1000*2**Math.min(5,item.failures-1);
   }
-  function load(item) {
+  // During play, spread decoding, parcel filling and GPU buffer creation
+  // across frames. Starting/teleporting still awaits the complete 3x3 area.
+  let sliceStart=0;
+  function yieldFrame(){
+    if(performance.now()-sliceStart<4)return;
+    return new Promise(resolve=>requestAnimationFrame(()=>{sliceStart=performance.now();resolve();}));
+  }
+  function load(item,streaming=false) {
     if(item.task)return item.task;
     if(item.complete||isDisposed)return Promise.resolve();
     active++;
     const task=(async()=>{
+      const district=data.readDistrict?.(item.tile);
       if(!item.group){
         const group=new THREE.Group();
-        item.ground=groundGeometry(item.tile,data,quality,textures,environment,aerial,flightView);
+        item.ground=groundGeometry(item.tile,data,quality,textures,environment,aerial,flightView,district);
         group.add(item.ground);
         const lines=makeMarkings(item.tile,data,[mats.mark,mats.whiteMark]);
         const trees=makeTileTrees(item.tile,data,quality,mats,course,debris);
@@ -1635,7 +1721,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
         setCoverage(item,item.ground.visible&&group.visible);
       }
       const group=item.group;
-      const {mesh,surveyed,footprint}=await buildingsForTile(item.tile,data,mats.buildings,controller.signal,!item.buildings);
+      const {mesh,surveyed,footprint}=await buildingsForTile(item.tile,data,mats.buildings,controller.signal,!item.buildings,district,streaming===true?yieldFrame:null);
       if(isDisposed||item.group!==group){releaseBuilding(mesh);return;}
       if(footprint&&data.buildingMasks){
         const key=item.tile.x*131072+item.tile.z;
@@ -1643,6 +1729,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
         group.userData.release=()=>{if(data.buildingMasks.get(key)===footprint)data.buildingMasks.delete(key);};
       }
       if(surveyed&&!mesh&&item.buildings){
+        if(!data.leftHandTraffic)releaseDoorways(item.tile,data);
         group.remove(item.buildings);releaseBuilding(item.buildings);item.buildings=null;
       }
       if(mesh){
@@ -1711,7 +1798,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     const altitude=flying?Math.max(0,vehicle.y-vehicle.ground):0;
     const distantFlight=flying&&(altitude>55||surveyView);
     distant.visible=!!coverage||distantFlight;
-    const coarseFlight=distantFlight&&(altitude>375||surveyView);
+    const coarseFlight=distantFlight&&(altitude>(quality.performance?450:1150)||surveyView);
     if(flying!==lastFlightMode||coarseFlight!==lastCoarseFlight){
       lastFlightMode=flying;lastCoarseFlight=coarseFlight;pumpTime=-1;
     }
@@ -1794,6 +1881,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
           if(!item.task&&item.distance>detailedRange+1200) {
             setCoverage(item,false);
             resident.delete(item);
+            if(!data.leftHandTraffic)releaseDoorways(item.tile,data);
             item.group.traverse(o=>{
               o.userData.removeSolids?.();
               o.userData.release?.();
@@ -1823,7 +1911,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
       const nextX=carPosition.x+Math.sin(yaw)*lead,nextZ=carPosition.z+Math.cos(yaw)*lead;
       const priority=({tile})=>Math.hypot((tile.x+.5)*meta.tileSize-nextX,(tile.z+.5)*meta.tileSize-nextZ);
       empty.sort((a,b)=>Number(b.distance<295)-Number(a.distance<295)||priority(a)-priority(b));
-      for(let i=0;i<empty.length&&active<2;i++) load(empty[i]);
+      if(empty.length&&active<2)load(empty[0],true);
       updateSkyline(camera,flying?Math.min(72000,scene.fog.far):scene.fog.far,known,flying,viewScale);
     }
   }
@@ -1831,6 +1919,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     isDisposed=true;
     controller.abort();
     coverage?.texture.dispose();
+    if(!data.leftHandTraffic)for(const item of resident)releaseDoorways(item.tile,data);
     for(const item of resident) item.group?.traverse(o=>{o.userData.removeSolids?.();o.userData.release?.();o.material?.userData?.terrainMask?.dispose();});
     for(const tex of Object.values(textures)) tex.dispose();
     for(const mat of Object.values(mats)) mat.dispose();

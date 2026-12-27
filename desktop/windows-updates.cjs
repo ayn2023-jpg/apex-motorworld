@@ -1,8 +1,9 @@
 const { spawn } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { createReadStream, createWriteStream } = require('node:fs');
-const { mkdir, readFile, rm, stat } = require('node:fs/promises');
+const { mkdir, readFile, rm, stat, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { pipeline } = require('node:stream/promises');
 const { Readable, Transform } = require('node:stream');
 
@@ -26,7 +27,7 @@ function identify(releases, installed) {
     const asset = release.assets.find(candidate => candidate.browser_download_url === url &&
       candidate.name === 'Grand.Touring.Setup.exe' && candidate.state === 'uploaded' &&
       /^sha256:[a-f0-9]{64}$/.test(candidate.digest ?? '') &&
-      Number.isSafeInteger(candidate.size) && candidate.size > 0 && candidate.size < 2_000_000_000);
+      Number.isSafeInteger(candidate.size) && candidate.size > 0 && candidate.size < 2 ** 31);
     return asset ? [{version, url, size: asset.size, sha: asset.digest.slice(7)}] : [];
   }).sort((a, b) => versionOrder(b.version, a.version))[0];
 }
@@ -77,9 +78,57 @@ async function fetchSetup(release,staged,signal,activity,progress){
   }
 }
 
+// A spawned PowerShell process may still fail to parse its script or read the
+// installer. Keep the game open until the helper confirms a second checksum.
+async function handoff(config, helperPath = join(__dirname, 'restart-update.ps1')) {
+  const ticket = randomBytes(16).toString('hex');
+  const ready = join(config.state, ticket + '.ready');
+  const helper = await readFile(helperPath, 'utf8');
+  const data = Buffer.from(JSON.stringify({...config, ticket})).toString('base64');
+  // Detached Windows PowerShell can silently exit without running a script.
+  // Give it a hidden command host that survives the game's process tree.
+  // Pass only a fixed bootstrap to cmd, keeping paths and release metadata
+  // out of shell parsing and below its 8191 character command-line limit.
+  const bootstrap = '$source=$env:GT_UPDATE_SOURCE; Remove-Item Env:GT_UPDATE_SOURCE; & ([scriptblock]::Create($source))';
+  const command = Buffer.from(bootstrap, 'utf16le').toString('base64');
+  const args = '""%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -EncodedCommand ' + command + '"';
+  const child = spawn(join(process.env.SystemRoot, 'System32', 'cmd.exe'), ['/d', '/s', '/c', args], {
+    cwd: config.state, detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments:true,
+    env: {...process.env, GT_UPDATE_SOURCE:helper.replace('__UPDATE_DATA__', data)},
+  });
+  let failure;
+  child.once('error', error => { failure = error; });
+  child.once('exit', () => { failure ??= new Error('Windows could not start the update helper.'); });
+  try {
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline) {
+      if (failure) throw failure;
+      const status = await readFile(ready, 'utf8').catch(error => {
+        if (error.code !== 'ENOENT' && error.code !== 'EBUSY') throw error;
+      });
+      if (status === config.version) {
+        await writeFile(join(config.state, ticket + '.commit'), config.version);
+        child.unref();
+        return child;
+      }
+      await sleep(150);
+    }
+    throw new Error('Windows was unable to prepare the update in time.');
+  } catch (error) {
+    if (child.pid && !failure) child.kill();
+    throw error;
+  } finally {
+    await rm(ready, {force:true}).catch(() => {});
+  }
+}
+
 function register({app, ipcMain, window}) {
   const installed = app.getVersion();
-  let offered, busy = false, activeDownload;
+  const state = join(process.env.LOCALAPPDATA, 'GT 101');
+  const blocked = join(state, 'failed-update.txt');
+  const smoke = process.argv.includes('--smoke-test');
+  let ticket = process.argv.find(arg => /^--gt-updated=[a-f0-9]{32}$/.test(arg))?.split('=')[1];
+  let offered, verified, busy = false, activeDownload;
   function authorize(event) {
     const contents = window()?.webContents;
     if (event.sender !== contents || event.senderFrame !== contents.mainFrame ||
@@ -88,13 +137,21 @@ function register({app, ipcMain, window}) {
 
   ipcMain.handle('apex-update-check', async event => {
     authorize(event);
+    // Only the packaged launcher's initialized UI sends this request. Never
+    // acknowledge success just because the process was created or a file exists.
+    if (ticket) {
+      await writeFile(join(state, ticket + '.launched'), installed);
+      ticket = undefined;
+    }
+    if (smoke) return {installed, available:null};
     if (busy) return {installed, available: offered?.version ?? null};
     try{
       const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`,
         {signal: AbortSignal.timeout(12_000), headers: {Accept: 'application/vnd.github+json'}});
       if(!response.ok)throw new Error('GitHub could not check for an update.');
       offered=identify(await response.json(),installed);
-      return {installed,available:offered?.version??null};
+      const previous = await readFile(blocked, 'utf8').catch(() => '');
+      return {installed,available:offered?.version??null,retryOnly:previous.trim() === offered?.version};
     }catch{
       return {installed,available:offered?.version??null,offline:true};
     }
@@ -109,7 +166,6 @@ function register({app, ipcMain, window}) {
     authorize(event);
     if (!offered || busy) throw new Error('No update is ready to install.');
     const release = offered;
-    const state = join(process.env.LOCALAPPDATA, 'GT 101');
     const staged = join(state, `gt-setup-${release.version}-${release.sha.slice(0,16)}.exe`);
     busy = true;
     const download=new AbortController();
@@ -125,28 +181,41 @@ function register({app, ipcMain, window}) {
       await mkdir(state, {recursive: true});
       await fetchSetup(release,staged,download.signal,resetTimeout,(bytes,size,phase)=>{
         if(phase==='verify')activeDownload=undefined;
+        window()?.setProgressBar(phase==='verify' ? 2 : bytes / size);
         if(!event.sender.isDestroyed())event.sender.send('apex-update-progress',bytes,size,phase);
       });
-      const helper = await readFile(join(__dirname, 'restart-update.ps1'), 'utf8');
-      const configuration = Buffer.from(JSON.stringify({pid: process.pid, current: process.execPath,
-        staged, sha: release.sha, state, version: release.version, relaunch: true})).toString('base64');
-      const command = Buffer.from(helper.replace('__UPDATE_DATA__', configuration), 'utf16le').toString('base64');
-      const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', command],
-        {detached: true, stdio: 'ignore', windowsHide: true});
-      await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
-      child.unref();
-      setImmediate(() => app.quit());
+      verified = {staged, release};
+      return {ready:release.version};
     } catch (error) {
       if(download.signal.aborted)return {interrupted:true};
       throw error;
     } finally {
+      window()?.setProgressBar(-1);
       clearTimeout(idle);
       app.removeListener('before-quit',cancel);
       busy = false;
       activeDownload=undefined;
     }
   });
+
+  ipcMain.handle('apex-update-restart', async event => {
+    authorize(event);
+    if (!verified || verified.release !== offered || busy || smoke) throw new Error('Verify Setup again.');
+    busy = true;
+    const {staged, release} = verified;
+    try {
+      // Only a successful launch clears this guard. A failed install must not
+      // automatically close the same older build again on its next launch.
+      await writeFile(blocked, release.version);
+      event.sender.session.flushStorageData();
+      await handoff({pid: process.pid, current: process.execPath, staged, sha: release.sha,
+        state, version: release.version, relaunch:true});
+      setImmediate(() => app.quit());
+    } catch (error) {
+      busy = false;
+      throw error;
+    }
+  });
 }
 
-module.exports = {register,fetchSetup};
+module.exports = {register,fetchSetup,identify,handoff};

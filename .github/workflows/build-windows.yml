@@ -1,9 +1,6 @@
 name: GT native DirectX preview
 on:
   workflow_dispatch:
-  push:
-    branches: [windows-installer]
-    paths: ['native-win/**', '.github/workflows/build-windows.yml', 'dist/physics.js', 'dist/course.js', 'dist/assets/**']
 permissions:
   contents: read
 jobs:

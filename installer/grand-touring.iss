@@ -1,5 +1,8 @@
 #ifdef BrowserDemo
 #define ProductName "GT 1:1"
+#ifndef GameRoot
+#define GameRoot "..\dist"
+#endif
 #else
 #define ProductName "Grand Touring 1:1"
 #endif
@@ -28,7 +31,11 @@ DefaultGroupName=Grand Touring 1-1
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#ifdef BrowserDemo
+UninstallDisplayIcon={app}\resources\app\grand-touring.ico
+#else
 UninstallDisplayIcon={app}\Grand.Touring.exe
+#endif
 SetupIconFile=..\site\grand-touring.ico
 OutputDir=..\dist
 OutputBaseFilename=Grand.Touring.Setup
@@ -47,8 +54,8 @@ Source: "{#BuildRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 #ifndef BrowserVersionFile
 #error BrowserVersionFile must identify the compatibility version marker
 #endif
-Source: "..\dist\*"; DestDir: "{app}\resources\game"; Excludes: "*.exe,*.sha256,*.glb.part*"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\assets\cars\*.glb.part*"; DestDir: "{app}\resources\game\assets\cars"; Flags: ignoreversion nocompression
+Source: "{#GameRoot}\*"; DestDir: "{app}\resources\game"; Excludes: "*.exe,*.sha256,*.glb.part*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#GameRoot}\assets\cars\*.glb.part*"; DestDir: "{app}\resources\game\assets\cars"; Flags: ignoreversion nocompression
 Source: "{#BrowserVersionFile}"; DestDir: "{app}\_internal"; DestName: "VERSION"; Flags: ignoreversion
 
 [InstallDelete]
@@ -67,8 +74,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Icons]
 #ifdef BrowserDemo
-Name: "{userprograms}\GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"
-Name: "{userdesktop}\GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon
+Name: "{userprograms}\GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; IconFilename: "{app}\resources\app\grand-touring.ico"; AppUserModelID: "GrandTouring11.Windows"
+Name: "{userdesktop}\GT 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; IconFilename: "{app}\resources\app\grand-touring.ico"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon
 #else
 Name: "{userprograms}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"
 Name: "{userdesktop}\Grand Touring 1-1"; Filename: "{app}\Grand.Touring.exe"; WorkingDir: "{app}"; AppUserModelID: "GrandTouring11.Windows"; Tasks: desktopicon

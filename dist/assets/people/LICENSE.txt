@@ -1,0 +1,49 @@
+GT 1:1 • On-foot character assets
+
+Models, armatures and animation clips by Quaternius, released under CC0 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+casual.glb — Ultimate Modular Women Pack
+https://quaternius.com/packs/ultimatemodularwomen.html
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularwomen/models/casual/casual.glb
+SHA-256 b1d68cda26ce82dff6c6cefa0b5fd70cd023e8dab9fdf4dc0d0ee77792b3e3a8
+
+casual_hoodie.glb — Ultimate Modular Men Pack
+https://quaternius.com/packs/ultimatemodularcharacters.html
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularcharacters/models/casual_hoodie/casual_hoodie.glb
+SHA-256 e530effbc445661f74bec429616eee5a277c813862c09305d8805f7fbf233943
+
+All ten GLBs are unmodified. GT 1:1 selects and blends animations and adjusts
+the colors of the clothing in memory.
+
+m_punk.glb
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularcharacters/models/punk/punk.glb
+SHA-256 ae84ab1dea733e2148103f931bd389223ae5d84bc6488004d388fd62c71479a9
+
+f_suit.glb
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularwomen/models/suit/suit.glb
+SHA-256 3c40f0b2df41f93c368e57571b421d1fcdf396239226645985caea15e0d6acb6
+
+m_worker.glb
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularcharacters/models/worker/worker.glb
+SHA-256 8c407942b4221efb0f23ad257330c683b730b9c4b45e107ad07e61f6c23e4382
+
+f_punk.glb
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularwomen/models/punk/punk.glb
+SHA-256 dd98efe2dc9c31bb7b865f019de3ccc38b9afc295ac190f7210dddef08ce673d
+
+f_formal.glb
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularwomen/models/formal/formal.glb
+SHA-256 d2e0862b3fa453fb2d6d7073791918beca5f9f7ff1606d556090810eef128151
+
+m_casual_2.glb
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularcharacters/models/casual_2/casual_2.glb
+SHA-256 7f8413fb57afcc76b4f88963e109513d78b60b89756b97d919b071766bd1aaa9
+
+m_suit.glb
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularcharacters/models/suit/suit.glb
+SHA-256 d5314826aaaa96b361350e857f056ae65724b0da4cc5843116b1f19e89d110f8
+
+f_adventurer.glb
+https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/main/packs/quaternius-ultimatemodularwomen/models/adventurer/adventurer.glb
+SHA-256 7992a8586ac3d88b51c287230941d88606f4fc88d766e04aba8cd8abb8e766af

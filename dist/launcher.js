@@ -114,7 +114,7 @@ function buildDrive() {
   retry.hidden = true;
   retry.onclick = () => {
     byId('cancel-load').click();
-    const values = {ultraFx:'off',quality:'balanced', resolution:'720', viewDistance:'compact', frameLimit:'30'};
+    const values = {quality:'balanced', resolution:'720', viewDistance:'compact', frameLimit:'30'};
     for (const [id, value] of Object.entries(values)) {
       byId(id).value = value;
       byId(id).dispatchEvent(new Event('input', { bubbles: true }));
@@ -253,7 +253,7 @@ function buildSettings() {
   mirror(audio,'engineMix','Powertrain','Engine, intake and electric motor');
   mirror(audio,'effectsMix','Road and effects','Tires, weather and impacts');
   mirror(audio,'musicMix','Music','Local tracks and playlists');
-  for(const names of [['quality','resolution','frameLimit','adaptiveResolution','viewDistance','shadowDetail','foliageDensity','lightingStyle','ultraFx','camera'],
+  for(const names of [['quality','resolution','frameLimit','adaptiveResolution','viewDistance','shadowDetail','foliageDensity','lightingStyle','camera'],
     ['transmission','steeringFeel','assist','abs','repair','units','traffic','pursuit','weather','daylight']]){
     for(const name of names){const row=byId(name).closest('label');row.parentNode.append(row);}
   }
@@ -377,31 +377,111 @@ function bindWindowsUpdates() {
     tab.focus();
   };
   document.querySelector('.desktop-sidebar-footer').prepend(shortcut);
+  const automatic = panel('label', '', `<span>Automatic updates</span>
+    <select aria-label="Automatic updates"><option value="on">Download and restart in menu</option>
+      <option value="off">Check only</option></select>`);
+  section.insertBefore(automatic, status);
+  const policy = automatic.querySelector('select');
+  const later = panel('button','desktop-secondary','Restart later');
+  later.type = 'button';
+  later.hidden = true;
+  shortcut.after(later);
+  const key = 'gt.windows.automatic';
+  try { if (localStorage.getItem(key) === 'off') policy.value = 'off'; } catch {}
+  const inMenu = () => !byId('menu').hidden && byId('game').hidden;
+  let countdown, deferred = false, ready, downloading = false;
+  function postpone() {
+    clearInterval(countdown);
+    countdown = undefined;
+    deferred = true;
+    later.hidden = true;
+    if (ready) {
+      shortcut.textContent = 'Restart to update';
+      status.textContent = `Version ${ready} verified. Restart when you're ready.`;
+      install.textContent = 'Restart and install';
+      install.hidden = false;
+      install.disabled = false;
+    }
+  }
+  later.onclick = postpone;
+  policy.onchange = () => {
+    try { localStorage.setItem(key,policy.value); } catch {}
+    if (policy.value === 'off') {
+      postpone();
+      if (downloading) void updates.pause();
+    } else deferred = false;
+  };
+  new MutationObserver(() => {
+    if (!inMenu()) {
+      if (countdown) postpone();
+      if (downloading) void updates.pause();
+    }
+  }).observe(byId('menu'), {attributes:true,attributeFilter:['hidden']});
+  async function restart() {
+    postpone();
+    if (!inMenu()) return;
+    const menu = byId('menu');
+    menu.inert = true;
+    shortcut.textContent = 'Preparing Setup…';
+    status.textContent = 'Preparing Windows Setup. GT 1:1 will reopen after installation.';
+    try {
+      await updates.restart();
+    } catch {
+      menu.inert = false;
+      ready = undefined;
+      check.disabled = install.disabled = false;
+      shortcut.textContent = 'Retry update';
+      install.textContent = 'Retry update';
+      status.textContent = 'Windows could not start Setup. Your game is still open. Retry or use Download Windows installer.';
+    }
+  }
+  function scheduleRestart() {
+    if (!inMenu() || document.hidden || deferred || policy.value === 'off') return postpone();
+    let seconds = 15;
+    later.hidden = false;
+    function tick() {
+      if (!inMenu() || document.hidden) return postpone();
+      if (!seconds) return void restart();
+      shortcut.textContent = `Restart in ${seconds}s`;
+      status.textContent = `Version ${ready} verified. Restarting in ${seconds--} seconds. Select Restart later to keep playing.`;
+    }
+    countdown = setInterval(tick, 1000);
+    tick();
+  }
   updates.onProgress((received, size, phase) => {
     progress.max = size;
     progress.value = received;
     pause.hidden=phase==='verify';
+    shortcut.textContent = phase === 'download' ? `Updating · ${Math.floor(100 * received / size)}%` : 'Verifying…';
     status.textContent = phase==='download'
       ? `Downloading update · ${Math.floor(100 * received / size)}% · ${(received/1048576).toFixed(0)} of ${(size/1048576).toFixed(0)} MiB`
-      : 'Verifying Setup and preparing to restart…';
+      : 'Verifying the downloaded installer…';
   });
   pause.onclick=()=>{pause.hidden=true;void updates.pause();};
-  check.onclick = async () => {
+  async function checkRelease(auto) {
+    if (check.disabled || ready) return;
     check.disabled = true;
+    let start = false;
     status.textContent = 'Checking GitHub for updates…';
     try {
-      const {installed, available, offline} = await updates.check();
+      const {installed, available, offline, retryOnly} = await updates.check();
+      document.querySelector('.system-label').textContent = `Windows edition · Hudson ${installed}`;
       status.textContent = offline ? `Installed ${installed} · Can't reach GitHub right now` :
+        retryOnly ? `Installed ${installed} · Version ${available} did not finish installing. Retry when ready.` :
         available ? `Installed ${installed} · Version ${available} available` : `Version ${installed} is up to date.`;
       install.hidden = !available;
-      shortcut.textContent=available?`Update to ${available}`:'Updates';
+      shortcut.textContent=retryOnly?'Retry update':available?`Update to ${available}`:'Updates';
+      start = auto && available && !offline && !retryOnly && !deferred &&
+        policy.value === 'on' && inMenu() && !document.hidden;
     } catch {
       status.textContent = 'Could not check for an update. Try again online.';
     } finally {
       check.disabled = false;
     }
-  };
-  install.onclick = async () => {
+    if (start) await download(true);
+  }
+  async function download(auto) {
+    downloading = true;
     check.disabled = install.disabled = true;
     progress.hidden = false;
     progress.removeAttribute('value');
@@ -410,19 +490,30 @@ function bindWindowsUpdates() {
     try {
       const result=await updates.install();
       if(result?.interrupted){
+        deferred = true;
+        shortcut.textContent = 'Resume update';
         status.textContent='Download interrupted. Resume to continue from the saved progress.';
         install.textContent='Resume download';
         check.disabled=install.disabled=false;
+      } else {
+        ready = result.ready;
+        if (auto) scheduleRestart();
+        else await restart();
       }
     } catch {
+      deferred = true;
+      shortcut.textContent = 'Retry update';
       status.textContent = 'Setup could not finish. Retry to resume the download or verify Setup again.';
       check.disabled = install.disabled = false;
     } finally {
+      downloading = false;
       pause.hidden=true;
     }
   };
-  void check.onclick();
+  check.onclick = () => checkRelease(false);
+  install.onclick = () => ready ? restart() : download(false);
+  void checkRelease(true);
   setInterval(()=>{
-    if(!check.disabled&&!document.hidden&&!byId('menu').hidden)void check.onclick();
+    if(!document.hidden && inMenu())void checkRelease(true);
   },15*60_000);
 }

@@ -604,3 +604,12 @@
   .game-launcher .desktop-settings .setting-panel:not([hidden]) { animation:profile-show .2s ease-out; }
   @keyframes profile-show { from { opacity:.4; transform:translateY(5px); } }
 }
+#next-turn {
+  position:absolute; top:5%; left:50%; transform:translateX(-50%);
+  border:1px solid #94e5da55; border-radius:12px; padding:10px 19px;
+  color:#a3f5de; background:#0c1829e6; box-shadow:0 5px 20px #0616225c;
+  font:600 16px 'Instrument Sans',system-ui,sans-serif;
+}
+.game-launcher #hud-notice { white-space:normal; width:max-content; max-width:min(540px,65vw); }
+#hud .gauges[hidden], #hud .in-game-keys[hidden] { display:none; }
+@media(max-width:1050px){#next-turn{top:25%;font-size:14px}}

@@ -7,6 +7,24 @@ GT 1:1 is an open-world driving and flight app. Under **Drive**, choose **World*
 - **Garage** includes the van, Bentley Mulliner, Lotus 77, Mercedes-Benz EQS, Mercedes-AMG GT, Ford Mustang, Nissan Titan, Tesla Model X, and Toyota Supra.
 - **Settings → Windows updates** checks the installed version against GitHub and can install and restart when a newer release is available.
 
+### Hudson · 1.10.0
+
+[Install GT 1:1 on Windows](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) and open **GT 1-1** from Start. If a previous update kept looping, close the game and run Setup once. Use the same install folder to keep your settings. A downloaded preview ZIP can stay closed.
+
+Hudson continues the original 1.9.32 game. The installer bundles the desktop runtime, nine full-detail imported cars, NYC survey and seven Japanese regions. A single indexed archive serves the original 12,364 survey tiles. The separate native preview is excluded.
+
+| Action | Control |
+| --- | --- |
+| Change camera or look up at the skyline | C or hold U |
+| Plan a drive | M to open the map |
+| Enter or leave your stopped car | Enter |
+| Walk, run or look around | WASD, Shift or drag |
+| Cycle the ten drivers | I while on foot |
+| Use a marked NYC entrance, seat, light, lift or stairs | E nearby |
+| Return to your car | R |
+
+The 150 interior layouts are generated for suitable street-facing NYC entrances. Some walls have no safe doorway. The interiors are fictional. See [Hudson release notes](docs/driving-update.md) for coverage and checks.
+
 ### What changed in 1.9
 
 [Read the driving update](docs/driving-update.md) for changes to lane keeping, overtaking, braking, terrain contact, map guidance and vehicle interiors. To update an existing installation, choose **Settings → Windows updates**. Setup keeps your driver profile.

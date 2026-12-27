@@ -791,10 +791,11 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       }
       targetShift=npc.tacticalShift??0;
     }
-    if(!npc.turn&&remain<35&&(!npc.planned&&!npc.noExit||emergency&&remain>10&&time>=(npc.replanAt??-Infinity))){
+    // Retry a temporary dead end once traffic clears or a new tile connects.
+    if(!npc.turn&&remain<35&&(!npc.planned&&(!npc.noExit||time>=npc.replanAt)||emergency&&remain>10&&time>=(npc.replanAt??-Infinity))){
       npc.planned=chooseRoute(npc,player);
       npc.noExit=!npc.planned;
-      npc.replanAt=time+.38;
+      npc.replanAt=time+(npc.noExit?1.5+.07*(npc.id%9):.38);
     }
     // Reconsider a blocked exit before entering the junction. Never replan mid-turn.
     if(!npc.turn&&npc.planned&&npc.speed<.85&&remain<27&&time>=(npc.rerouteAt??0)){

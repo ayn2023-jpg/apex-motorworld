@@ -9,6 +9,7 @@ on:
       - 'engine/restart-update.ps1'
       - 'dist/**'
       - 'tools/build-browser-windows.ps1'
+      - 'tools/pack-game.mjs'
       - '.github/workflows/native-gt-release.yml'
   workflow_dispatch:
 permissions:
@@ -30,15 +31,19 @@ jobs:
         run: |
           $base = (Get-Content VERSION -Raw).Trim()
           if ($base -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw 'Invalid VERSION file.' }
-          $version = "{0}.{1}.{2}" -f $Matches[1],$Matches[2],([int]$Matches[3] + [int]$env:GITHUB_RUN_NUMBER)
+          $version = $base
           "BUILD_VERSION=$version" >> $env:GITHUB_ENV
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: Test lane keeping, traffic, speed targets and turns
         run: node tools/check-driving.mjs
+      - name: Load all ten rigs and test all room plans
+        run: node tools/check-rooms.mjs
       - name: Check interrupted downloads and checksum enforcement
         run: node tools/check-download.cjs
+      - name: Verify the update handoff and recovery
+        run: node tools/check-update-handoff.cjs
       - name: Download and verify Electron
         shell: pwsh
         run: |
@@ -76,6 +81,7 @@ jobs:
               throw 'The browser updater is missing or obsolete native files survived.'
           }
           if ((Get-Content "$testDir/_internal/VERSION" -Raw).Trim() -ne $env:BUILD_VERSION) { throw 'Installed version is incorrect.' }
+          if (!(Test-Path "$testDir/resources/game/survey.pak") -or (Get-ChildItem "$testDir/resources/game" -Recurse -Filter '*.bin.gz')) { throw 'Loose or missing survey assets.' }
           $env:GT_PROFILE_RUN = [guid]::NewGuid().ToString('N')
           $seed = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test','--seed-profile' -Wait -PassThru -WindowStyle Hidden
           if ($seed.ExitCode -ne 0) { throw 'Creating the test driver profile failed.' }
@@ -97,10 +103,25 @@ jobs:
         shell: pwsh
         run: |
           $tag = "grand-touring-v$env:BUILD_VERSION"
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-              Write-Output "Version $env:BUILD_VERSION already exists."
-              exit 0
+          $setup = 'build/browser-setup/Grand.Touring.Setup.exe'
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          $release = gh release view $tag --json isDraft,targetCommitish 2>$null
+          if ($LASTEXITCODE -ne 0) {
+              gh release create $tag --target $env:GITHUB_SHA --title "GT 1:1 Hudson v$env:BUILD_VERSION" --notes-file docs/driving-update.md --draft
+              if ($LASTEXITCODE -ne 0) { throw 'Release draft failed.' }
+          } else {
+              $info = $release | ConvertFrom-Json
+              if (!$info.isDraft -or $info.targetCommitish -ne $env:GITHUB_SHA) { throw 'Version already used. Increment VERSION.' }
           }
-          gh release create $tag 'build/browser-setup/Grand.Touring.Setup.exe' 'build/browser-setup/Grand.Touring.Setup.exe.sha256' --target $env:GITHUB_SHA --title "GT 1:1 v$env:BUILD_VERSION" --notes-file docs/driving-update.md --latest
+          for ($i = 0; $i -lt 3; $i++) {
+              gh release upload $tag $setup "$setup.sha256" --clobber
+              if ($LASTEXITCODE -eq 0) { break }
+              Start-Sleep -Seconds 12
+          }
+          $assets = (gh release view $tag --json assets | ConvertFrom-Json).assets
+          $exe = $assets | Where-Object name -eq 'Grand.Touring.Setup.exe'
+          if ($exe.size -ne (Get-Item $setup).Length -or $exe.digest -ne "sha256:$hash" -or 'Grand.Touring.Setup.exe.sha256' -notin $assets.name) {
+              throw 'Setup upload size or SHA-256 verification failed.'
+          }
+          gh release edit $tag --draft=false --latest
           if ($LASTEXITCODE -ne 0) { throw 'GitHub did not publish the release.' }

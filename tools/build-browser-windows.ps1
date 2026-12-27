@@ -13,6 +13,9 @@ Push-Location $root
 try {
     $build = New-Item -ItemType Directory -Path (Join-Path 'build' ("browser-" + [guid]::NewGuid().ToString('N')))
     $runtime = Join-Path $build.FullName 'runtime'
+    $game = Join-Path $build.FullName 'game'
+    & node 'tools/pack-game.mjs' $game
+    if ($LASTEXITCODE -ne 0) { throw 'Game data packaging failed.' }
     Expand-Archive -LiteralPath $archive -DestinationPath $runtime
     Move-Item -LiteralPath (Join-Path $runtime 'electron.exe') -Destination (Join-Path $runtime 'Grand.Touring.exe')
     $app = New-Item -ItemType Directory -Path (Join-Path $runtime 'resources/app')
@@ -31,7 +34,7 @@ try {
     }
     if (!$compiler) { throw 'Install Inno Setup 6 to build Windows Setup.' }
     $output = Join-Path $root 'build/browser-setup'
-    $flags = @('/DBrowserDemo', "/DBuildRoot=$runtime", "/DAppVersion=$ReleaseVersion", "/DBrowserVersionFile=$marker", "/O$output")
+    $flags = @('/DBrowserDemo', "/DGameRoot=$game", "/DBuildRoot=$runtime", "/DAppVersion=$ReleaseVersion", "/DBrowserVersionFile=$marker", "/O$output")
     if ($TestInstaller) { $flags += @('/DTestBuild', '/FGrand.Touring.Setup.Test') }
     & $compiler @flags 'installer/grand-touring.iss'
     if ($LASTEXITCODE -ne 0) { throw 'Windows Setup compilation failed.' }

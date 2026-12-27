@@ -1,8 +1,15 @@
-## GT 1:1 | Cinematic water
+## GT 1:1 Hudson · 1.10.0
 
-Press **F10** to toggle cinematic effects. This adds GPU FFT wave detail, nearby scenery reflections, soft bloom and luminance sharpening. The reflection uses the vehicle's local environment capture, so its perspective is approximate. Turn effects off for lower GPU load.
+Download **Grand.Touring.Setup.exe** under Assets. Close any running game and open Setup once. Launch **GT 1-1** from Start. There is no preview ZIP to extract or DirectX launcher to choose.
 
-The shaders run inside the game. No ReShade installation is required. Ocean references include [Jerry Tessendorf's course notes](https://people.computing.clemson.edu/~jtessen/reports/papers_files/coursenotes2004.pdf) and [Rastertek's DirectX 11 water tutorial](https://www.rastertek.com/dx11win10tut31.html).
+Hudson continues the 1.9.32 desktop game on Electron and Three.js. It keeps World, Japan, the surveyed NYC map, cockpit views, flight, your music controls and the original Garage. The experimental standalone launcher is excluded.
+
+- **Explore** by pressing Enter while stopped, WASD to walk, Shift to run, I to cycle the ten animated drivers, E to interact, and R to return. Hold U from the car for the skyline.
+- **New York** includes textured survey buildings, illuminated floors and 150 room plans using a library of 554 CC0 model entries. Suitable street-facing walls have interactive entrances. Layouts, floor counts and lighting are approximations. The lift and stair interactions switch floors.
+- **Navigation** adds next-turn distance and the offline city background behind the street graph. Online destinations outside bundled regions need an internet connection.
+- **Installing** now uses an indexed pack for 12,364 tiles. Settings includes automatic menu updates, resumable downloads and a manual retry after a failed update. If a previous version is looping, run this Setup directly.
+
+The Windows build checks driving, rigs, interiors, installation, profile preservation and the update helper before publishing. Performance varies by hardware and traffic density.
 
 ### Included from the previous update
 

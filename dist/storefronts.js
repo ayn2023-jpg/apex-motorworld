@@ -13,10 +13,10 @@ const sapporo=[
   ['MITSUKOSHI','札幌三越',43.05996,141.35274,'#482820','#f0deb5','✦'],
 ];
 const ads=[
-  ['APEX MOTORCLUB','NIGHT RUNS  /  OPEN GARAGE','#242a36','#ff997a','01'],
+  ['GT 1:1','NIGHT RUNS  /  OPEN GARAGE','#242a36','#ff997a','01'],
   ['COASTLINE AUDIO','TURN UP THE DRIVE','#214043','#b9d999','FM'],
   ['NORTHLINE','MADE FOR THE ROAD','#2c263f','#edb3e0','N'],
-  ['APEX GARAGE','チューニング  /  SERVICE','#233944','#8cc6e6','A'],
+  ['GT GARAGE','チューニング  /  SERVICE','#233944','#8cc6e6','G'],
 ];
 
 // NAD83 / New York Long Island. This is the projection used by the city assets.

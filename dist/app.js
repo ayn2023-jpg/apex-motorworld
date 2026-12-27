@@ -414,7 +414,8 @@ function prepareMinimap(course) {
       flightMapCache=copy;
     };
     mapCache=image;
-    if(course.data.image)image.src=course.data.image;
+    const source=course.data.image??course.data.survey?.image;
+    if(source)image.src=source;
     return;
   }
   activeCity=null;
@@ -467,7 +468,9 @@ function drawMinimap(race,now) {
   lastMap=now;
   minimap.clearRect(0,0,240,184);
   if(activeCity){
-    const meta=activeCity.meta;
+    const survey=activeCity.usingSurvey&&activeCity.survey;
+    const meta=survey?.meta??activeCity.meta;
+    if(survey?.image&&!mapCache.getAttribute('src'))mapCache.src=survey.image;
     const target=waypoint??(race.flying?midtown:null);
     const targetDistance=target?Math.hypot(race.x-target.x,race.z-target.z):0;
     const scale=race.flying?105/Math.max(1200,race.altitude*2.1,Math.min(13500,targetDistance)):
@@ -479,7 +482,13 @@ function drawMinimap(race,now) {
     const sw=240/scale*width/meta.width;
     const sh=184/scale*height/meta.depth;
     minimap.fillStyle='#141d27';minimap.fillRect(0,0,240,184);
-    if(activeCity.live){
+    if(survey&&mapCache.complete&&mapCache.naturalWidth){
+      // Use the NYC raster's own bounds. The live atlas spans the whole planet.
+      minimap.save();
+      minimap.globalAlpha=.74;
+      minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
+      minimap.restore();
+    }else if(activeCity.live){
       // Survey streets and live road graphs remain available independently of aerial imagery.
       minimap.save();
       minimap.globalAlpha=.46;
@@ -492,7 +501,7 @@ function drawMinimap(race,now) {
       minimap.restore();
     }
     else if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
-    if(!race.flying&&!race.boating){
+    if(!race.flying&&!race.boat){
       const nearby=roadsInView(activeCity,race.x,race.z,145/scale);
       minimap.save();minimap.beginPath();minimap.lineCap='round';
       for(const [a,b] of nearby){
@@ -547,6 +556,11 @@ function drawMinimap(race,now) {
       minimap.fillStyle='#06161fea';minimap.fillRect(6,158,Math.ceil(minimap.measureText(label).width)+14,20);
       minimap.fillStyle='#6cffda';minimap.fillText(label,13,172);minimap.restore();
     }
+    if(target&&!race.flying&&targetDistance>1){
+      const pin=mapEdgePoint((target.x-race.x)*scale,(target.z-race.z)*scale,107,78);
+      minimap.beginPath();minimap.arc(120+pin.x,92+pin.y,4.6,0,Math.PI*2);
+      minimap.fillStyle='#ffc17c';minimap.fill();minimap.strokeStyle='#1b2631';minimap.lineWidth=2;minimap.stroke();
+    }
     minimap.fillStyle='#ced9e5';minimap.font='bold 11px sans-serif';minimap.fillText('N',9,16);
     minimap.save();
     minimap.translate(120,92);
@@ -599,8 +613,21 @@ function updateHud(race) {
   $('speed-unit').textContent=flying?'KIAS':boating?'KN':units?'MPH':'KM/H';
   $('gear-label').textContent=flying?'LANDING GEAR':boating?'PROPULSION':'GEAR';
   $('gear').textContent=flying?(race.gearExtension>.96&&race.gearDown?'DOWN':race.gearExtension<.04&&!race.gearDown?'UP':'TRANSIT'):boating?(race.parked?'⚓':race.gear<0?'R':'D'):race.parked?'P':race.gear<0?'R':race.gear;
-  $('hud-mode').textContent=flying?race.plane.name:boating?race.boatName:'Open world';
+  const walking=!!race.onFoot;
+  $('hud-mode').textContent=walking?'On foot':flying?race.plane.name:boating?race.boatName:'Open world';
   const gauges=document.querySelector('.gauges');
+  gauges.hidden=walking;
+  $('walk-keys').hidden=!walking;
+  $('console-open').hidden=walking;
+  const instruction=$('next-turn');
+  instruction.hidden=walking||!directions||!Number.isFinite(directions.turnMeters);
+  if(!instruction.hidden){
+    const m=directions.turnMeters;
+    const distance=units?(m<161?Math.round(m*3.28084/10)*10+' ft':(m/1609.344).toFixed(1)+' mi'):
+      (m<1000?Math.round(m/5)*5+' m':(m/1000).toFixed(1)+' km');
+    const text=directions.maneuver+' · '+distance;
+    if(instruction.textContent!==text)instruction.textContent=text;
+  }
   gauges.classList.toggle('flight-panel',flying);
   gauges.classList.toggle('cockpit-instruments',boating?race.boatCabin:race.camera===1);
   $('flight-instruments').hidden=!flying;
@@ -627,8 +654,8 @@ function updateHud(race) {
   }
   $('flight-keys').hidden=!race.flying;
   $('mouse-flight-label').textContent=race.mouseFlight?'Mouse flight on · click to turn off':'Click to fly with mouse';
-  document.querySelector('.in-game-keys').hidden=flying||boating;
-  $('park-brake').hidden=flying||boating;
+  document.querySelector('.in-game-keys').hidden=flying||boating||walking;
+  $('park-brake').hidden=flying||boating||walking;
   $('flight-switch').hidden=!race.canFly;
   $('flight-switch').disabled=!!race.boarding;
   $('flight-switch').textContent=race.flying?'Return to car (G)':race.boarding?'Loading aircraft…':race.flyover?'Scenic flight (G)':'Fly the airliner (G)';
@@ -650,7 +677,7 @@ function updateHud(race) {
   }
   $('vignette').style.setProperty('--impact',String(clamp(race.hit*.73,0,.58)));
   $('hud-weather').textContent=race.weather;
-  $('hud-camera').textContent=race.flying?['Chase','Flight deck','Wing','City overview'][race.camera]:boating?(race.boatCabin?'Helm':'Chase'):cameraNames[race.camera];
+  $('hud-camera').textContent=walking?'Third person':race.flying?['Chase','Flight deck','Wing','City overview'][race.camera]:boating?(race.boatCabin?'Helm':'Chase'):cameraNames[race.camera];
   $('hud-notice').textContent=race.notice;
   $('signal-left').classList.toggle('lit',race.signal===-1||race.signal===2);
   $('signal-right').classList.toggle('lit',race.signal===1||race.signal===2);

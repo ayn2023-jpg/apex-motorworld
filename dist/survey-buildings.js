@@ -1,8 +1,13 @@
 /** Group connected survey triangles so a facade has one floor datum and material. */
 export function surveyBuildings(points, terrain, grades) {
   const faces = points.length / 9;
-  const parent = Uint32Array.from({length: faces}, (_, i) => i);
-  const vertices = new Map();
+  const parent = new Uint32Array(faces);
+  for (let i = 0; i < faces; i++) parent[i] = i;
+  // Keep a short chain of unique heights at each horizontal location.
+  // The bucket key is only a lookup aid. Check all three original values
+  // before welding so even very close balcony and roof edges stay distinct.
+  const columns = new Map();
+  const next = new Int32Array(points.length / 3);
   function root(i) {
     while (parent[i] !== i) {
       parent[i] = parent[parent[i]];
@@ -12,10 +17,20 @@ export function surveyBuildings(points, terrain, grades) {
   }
   for (let i = 0; i < points.length; i += 3) {
     const face = Math.floor(i / 9);
-    const key = points[i] + '/' + points[i + 1] + '/' + points[i + 2];
-    const adjacent = vertices.get(key);
-    if (adjacent === undefined) vertices.set(key, face);
-    else parent[root(face)] = root(adjacent);
+    const x = points[i], y = points[i + 1], z = points[i + 2];
+    const key = Math.floor(x * 32) * 4194304 + Math.floor(z * 32);
+    const first = columns.get(key) ?? -1;
+    let adjacent = -1, ground;
+    for (let k = first; k >= 0; k = next[k / 3]) {
+      if (points[k] !== x || points[k + 2] !== z) continue;
+      ground = grades[k / 3];
+      if (points[k + 1] === y) { adjacent = Math.floor(k / 9); break; }
+    }
+    grades[i / 3] = ground ?? terrain.getHeight(x, z);
+    if (adjacent < 0) {
+      next[i / 3] = first;
+      columns.set(key, i);
+    } else parent[root(face)] = root(adjacent);
   }
   const groups = [];
   for (let face = 0; face < faces; face++) {
@@ -23,9 +38,7 @@ export function surveyBuildings(points, terrain, grades) {
     const g = groups[id] ??= {base: Infinity, top: -Infinity, west: Infinity, north: Infinity, roadOnly: true};
     for (let j = face * 9; j < face * 9 + 9; j += 3) {
       const x = points[j], y = points[j + 1], z = points[j + 2];
-      const ground = terrain.getHeight(x, z);
-      grades[j / 3] = ground;
-      g.base = Math.min(g.base, ground);
+      g.base = Math.min(g.base, grades[j / 3]);
       g.top = Math.max(g.top, y);
       g.west = Math.min(g.west, x);
       g.north = Math.min(g.north, z);
@@ -45,6 +58,7 @@ export function surveyBuildings(points, terrain, grades) {
 export function extrudeParcels(mask, width, originX, originZ, terrain, output) {
   const visited = new Uint8Array(mask.length);
   const queue = new Int32Array(mask.length);
+  const parcels = [];
   for (let first = 0; first < mask.length; first++) {
     if (!mask[first] || visited[first]) continue;
     queue[0] = first;
@@ -67,17 +81,37 @@ export function extrudeParcels(mask, width, originX, originZ, terrain, output) {
     function wall(x,z,X,Z) {
       output.push(x,base,z, X,base,Z, X,roof,Z, x,base,z, X,roof,Z, x,roof,z);
     }
+    // A single quad per uninterrupted edge keeps the exact raster outline
+    // (including courtyards) without thousands of one-metre wall seams.
+    function exposed(i,side){
+      if(!mask[i])return false;
+      if(side===-1&&i%width===0||side===1&&i%width===width-1)return true;
+      return !mask[i+side];
+    }
     for (let j = 0; j < count; j++) {
       const i = queue[j], u = i%width, x = originX+u, z = originZ+Math.floor(i/width);
       if (!u || !mask[i-1]) {
         let span = 1;
         while (u+span < width && mask[i+span]) span++;
         output.push(x,roof,z, x,roof,z+1, x+span,roof,z+1, x,roof,z, x+span,roof,z+1, x+span,roof,z);
-        wall(x,z,x,z+1);
       }
-      if (u+1 === width || !mask[i+1]) wall(x+1,z+1,x+1,z);
-      if (!mask[i-width]) wall(x+1,z,x,z);
-      if (!mask[i+width]) wall(x,z+1,x+1,z+1);
+      for(const side of [-1,1]){
+        if(exposed(i,side)&&!exposed(i-width,side)){
+          let span=1;
+          while(exposed(i+span*width,side))span++;
+          if(side<0)wall(x,z,x,z+span);
+          else wall(x+1,z+span,x+1,z);
+        }
+        if(exposed(i,side*width)&&(!u||!exposed(i-1,side*width))){
+          let span=1;
+          while(u+span<width&&exposed(i+span,side*width))span++;
+          if(side<0)wall(x+span,z,x,z);
+          else wall(x,z+1,x+span,z+1);
+        }
+      }
     }
+    const hash=Math.sin((originX+first%width)*.831+(originZ+Math.floor(first/width))*.297)*43758.5453;
+    parcels.push({end:output.length,base:minGrade,top:roof,style:hash-Math.floor(hash)});
   }
+  return parcels;
 }
