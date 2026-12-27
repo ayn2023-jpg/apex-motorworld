@@ -88,7 +88,7 @@ export function streetCast({scene,course,audio,disposeScene,message,fx,struck}){
         if(a.down>.74&&!a.pooled){a.pooled=true;fx.spatter(a.arms[0][0].getWorldPosition(point),pos.y,true);}
         if(a.down>19){remove(a);actors.splice(i,1);}continue;
       }
-      for(const arm of a.arms)arm[2].userData.grip?.quaternion.identity();
+      for(const arm of a.arms)arm[2].userData.grip?.forEach(finger=>finger.quaternion.identity());
       if(a.mode==='return'&&a.time>0&&p.onFoot&&d<31){
         a.time-=dt;a.cool-=dt;const yaw=Math.atan2(dx,dz),angle=yaw-a.root.rotation.y;
         a.root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-11*dt));

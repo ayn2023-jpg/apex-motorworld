@@ -207,7 +207,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     return true;
   }
   function step(dt,held,pad,yawOffset,armed=false){
-    if(current?.arms)for(const arm of current.arms)arm[2].userData.grip?.quaternion.identity();
+    if(current?.arms)for(const arm of current.arms)arm[2].userData.grip?.forEach(finger=>finger.quaternion.identity());
     if(passage){
       const p=passage;
       p.time+=dt;

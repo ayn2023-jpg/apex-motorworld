@@ -22,19 +22,19 @@ export function jumpBody(){
       }else if(launch){
         time+=dt;
         air=Math.max(0,time*(launch-4.905*time));
-        if(!air){land=.22;launch=0;}
+        if(!air){land=Math.max(0,.26-(time-launch/4.905));launch=0;}
       }else if(land){
-        land=Math.max(0,land-dt);crouch=Math.sin(Math.PI*land/.22);
+        land=Math.max(0,land-dt);crouch=Math.sin(Math.PI*land/.26);
       }
-      const offset=air-.103*crouch;
+      const offset=air-(land?.153:.103)*crouch;
       if(!offset)return 0;
       actor.root.position.y+=offset;
-      const tuck=Math.min(1,air*2.25);
+      const tuck=T.MathUtils.smoothstep(air,0,.64);
       const forward=right.clone().applyQuaternion(actor.root.quaternion);
       for(const s of ['Left','Right']){
         const suffix=s[0],get=k=>actor.root.getObjectByName(k);
-        flex(get(s+'UpLeg')||get('UpperLeg'+suffix),forward,-.48*crouch-tuck*(suffix==='R'?.88:.32));
-        flex(get(s+'Leg')||get('LowerLeg'+suffix),forward,.95*crouch+.81*tuck);
+        flex(get(s+'UpLeg')||get('UpperLeg'+suffix),forward,-.38*crouch-tuck*(suffix==='R'?.38:.2));
+        flex(get(s+'Leg')||get('LowerLeg'+suffix),forward,.78*crouch+.38*tuck);
         flex(get(s+'Foot')||get('Foot'+suffix),forward,-.47*crouch+.12*tuck);
         flex(get(s+'Arm')||get('Arm'+suffix),forward,(suffix==='L'?-1:1)*.42*tuck);
       }
@@ -49,12 +49,19 @@ export function fallBody(actor,direction,ground){
   const root=actor.root,nodes=[],edges=[],index=new Map();
   root.updateMatrixWorld(true);
   for(const name of ['Hips','Spine','Chest','Neck','Head','ArmL','ElbowL','HandL','ArmR','ElbowR','HandR','UpperLegL','LowerLegL','FootL','UpperLegR','LowerLegR','FootR']){
-    const bone=root.getObjectByName(name);if(!bone)continue;
+    const aliases={
+      ArmL:'LeftArm',ElbowL:'LeftForeArm',HandL:'LeftHand',
+      ArmR:'RightArm',ElbowR:'RightForeArm',HandR:'RightHand',
+      UpperLegL:'LeftUpLeg',LowerLegL:'LeftLeg',FootL:'LeftFoot',
+      UpperLegR:'RightUpLeg',LowerLegR:'RightLeg',FootR:'RightFoot'
+    };
+    const bone=root.getObjectByName(name)||root.getObjectByName(aliases[name]||name);
+    if(!bone)continue;
     const p=bone.getWorldPosition(new T.Vector3()),prev=p.clone().addScaledVector(direction,-(.008+.019*(p.y-root.position.y)));
     prev.x+=.003*Math.sin(nodes.length*2.3);prev.y-=.008;
     const n={p,prev,bone,r:name==='Hips'||name==='Chest'?.17:name==='Head'?.135:.064};
     index.set(name,n);nodes.push(n);
-    const parent=index.get(bone.parent.name);
+    const parent=nodes.find(node=>node.bone===bone.parent);
     if(parent)edges.push([parent,n,parent.p.distanceTo(p),true]);
   }
   for(const [a,b] of [['ArmL','ArmR'],['UpperLegL','UpperLegR'],['Hips','Chest'],['Chest','Head'],['ArmL','UpperLegR'],['ArmR','UpperLegL']]){
@@ -77,14 +84,20 @@ export function fallBody(actor,direction,ground){
         }
         for(const a of nodes){
           const y=ground(a.p.x,a.p.z)+a.r;
-          if(a.p.y<y){a.p.y=y;a.prev.lerp(a.p,.32);}
+          if(a.p.y<y){
+            const impact=Math.max(0,a.prev.y-a.p.y);
+            a.p.y=y;
+            a.prev.y=y+Math.min(.018,impact*.07);
+            a.prev.x=T.MathUtils.lerp(a.prev.x,a.p.x,.38);
+            a.prev.z=T.MathUtils.lerp(a.prev.z,a.p.z,.38);
+          }
         }
       }
     }
     const hips=index.get('Hips');
     hips.bone.position.copy(hips.bone.parent.worldToLocal(temp.copy(hips.p)));
     for(const [a,b,,drive] of edges){
-      if(!drive||/UpperLeg|Arm/.test(b.bone.name))continue;
+      if(!drive||/UpperLeg|UpLeg|^(Left|Right)?Arm/.test(b.bone.name))continue;
       const bone=a.bone;
       bone.getWorldPosition(temp);b.bone.getWorldPosition(w);
       rotation.setFromUnitVectors(w.sub(temp).normalize(),delta.subVectors(b.p,a.p).normalize());
