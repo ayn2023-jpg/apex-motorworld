@@ -650,3 +650,26 @@
 .range-shop-pin { z-index:2; background:#27334c; border-color:#fae4ad; }
 #range-gear[data-pulse] .range-card { border-color:#b8ffe8; }
 #range-gear[data-pulse][data-aim] .range-reticle { filter:drop-shadow(0 0 5px #9affdf); }
+#range-gear[data-armed]::after {
+  content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;
+  transform:translate(-50%,-50%);background:#fff;border-radius:50%;box-shadow:0 0 3px 1px #000b;
+}
+#range-gear[data-armed][data-hit]::after {background:#ff9169;outline:2px solid #ff9169;outline-offset:6px}
+#range-gear[data-aim]:not([data-scope]) .range-reticle {display:none}
+#lift-panel,.gt-dial {
+  position:absolute;left:50%;top:49%;transform:translate(-50%,-50%);pointer-events:none;
+  z-index:6;background:#101924cc;color:#f9faff;box-shadow:0 12px 65px #0006;
+  border:1px solid #f3fbff52;backdrop-filter:blur(10px);
+}
+#lift-panel {top:24%;padding:16px 22px;border-radius:12px;font:600 18px/1.35 system-ui;letter-spacing:.05em}
+.gt-dial {width:min(65vh,70vw,550px);aspect-ratio:1;border-radius:50%;
+  background:repeating-conic-gradient(from -30deg,#b9d9f454 0 .4deg,#081525cf .5deg 60deg)}
+.gt-slot,.gt-choice {position:absolute;transform:translate(-50%,-50%);text-align:center;line-height:1.25}
+.gt-slot {width:25%;font-size:clamp(11px,1.9vh,16px);transition:color .09s,scale .09s}
+.gt-slot svg {display:block;width:72%;margin:auto;fill:currentColor;filter:drop-shadow(0 2px 3px #0009)}
+.gt-slot.locked {opacity:.5}
+.gt-slot.chosen {color:#83f1d5;text-shadow:0 0 12px #67e5c8a8}
+.gt-slot.chosen svg {transform:scale(1.16)}
+.gt-choice {background:#101e2c;left:50%;top:50%;width:38%;aspect-ratio:1;display:grid;place-items:center;
+  border-radius:50%;padding:5%;font-weight:750;font-size:clamp(13px,2.2vh,22px);border:2px solid #85e6cc}
+.gt-dial[hidden],#lift-panel[hidden] {display:none}

@@ -2,8 +2,11 @@ import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { keepChaseClear, orbitCamera } from './camera-rig.js';
 import {prepareActor} from './actor-motion.js';
+import {soldier} from './soldier.js';
 
 export const drivers = [
+  {name:'Trevor',file:'trevor',height:1.78,actor:true,hair:.28,spread:.18},
+  {name:'Mason',file:'mason',height:1.80,soldier:true},
   {name:'Freya',file:'freya',height:1.72,actor:true,hair:1.1},
   {name:'Beau',file:'beau',height:1.81,actor:true,hair:.65,spread:.24},
   {name:'Belle',file:'belle',height:1.76,actor:true,hair:1.15,spread:.36},
@@ -49,6 +52,7 @@ function sit(rig) {
 }
 
 export function prepareDriver(index, {scene:rig, animations}){
+  if(drivers[index].soldier)return soldier(rig,animations,drivers[index]);
   if(drivers[index].actor)return prepareActor(drivers[index],rig);
   const driver=drivers[index], root=new THREE.Group(), mixer=new THREE.AnimationMixer(rig);
   root.name='Driver · '+driver.name;
@@ -128,7 +132,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
   function retire(model){
     model.dispose();scene.remove(model.root);disposeScene(model.root);
   }
-  try{const saved=localStorage.getItem('gt11.driver');index=Math.max(0,drivers.findIndex(d=>d.name===saved));}catch{}
+  try{index=localStorage.getItem('gt11.driver')===drivers[1].name?1:0;}catch{}
   function ground(point,previousY,yaw){
     const road=course.locate(point.x,point.z,previousY,yaw);
     if(!Number.isFinite(road?.y)||road.waterDepth>.1||Math.abs(road.y-previousY)>.54)return false;
@@ -177,7 +181,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       index=which;current=cache.get(index);current.root.visible=true;
       current.root.position.copy(pos);current.root.rotation.y=facing;
       try{localStorage.setItem('gt11.driver',current.name);}catch{}
-      message(current.name+' · WASD walk · Shift run · Drag to look · I change driver',4);
+      message(current.name+' · WASD walk · Shift run · Tab weapons · I switch',4);
     }catch(error){
       if(!disposed){console.warn('Driver unavailable',error);message('Driver unavailable · try again');}
     }finally{if(epoch===token)loading=false;}
@@ -200,7 +204,8 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     message('Back in your car');
     return true;
   }
-  function step(dt,held,pad,yawOffset){
+  function step(dt,held,pad,yawOffset,armed=false){
+    if(current?.arms)for(const arm of current.arms)arm[2].userData.grip?.quaternion.identity();
     if(passage){
       const p=passage;
       p.time+=dt;
@@ -219,7 +224,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     }
     const axis=i=>Math.abs(pad?.axes[i]||0)>.17?pad.axes[i]:0;
     bearing=(bearing+dt*2.45*(held('ArrowLeft')-held('ArrowRight')-axis(2)))%halfTurn;
-    const yaw=bearing+yawOffset;
+    let yaw=bearing+yawOffset,turned=false;
     const ahead=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-axis(1);
     const right=held('KeyD')-held('KeyA')+axis(0);
     const pace=held('ShiftLeft','ShiftRight')||pad?.buttons[0]?.pressed?4.9:1.67;
@@ -232,6 +237,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       next.set(pos.x+dx/steps,pos.y,pos.z+dz/steps);
       const info=rooms.move(pos,next,dt/steps,yaw)??{};
       hint=info.notice||'';inside=!!info.inside;seated=!!info.seated;
+      if(Number.isFinite(info.turn)){yaw=facing=info.turn;bearing=yaw-yawOffset;turned=true;}
       if(seated&&Number.isFinite(info.yaw))facing=info.yaw;
       if(!inside&&!info.exited&&(dx||dz||next.distanceToSquared(pos)>.000001)&&!ground(next,pos.y,yaw)){
         const x=next.x,z=next.z;
@@ -243,7 +249,8 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       }
       traveled+=Math.hypot(next.x-pos.x,next.z-pos.z);pos.copy(next);
     }
-    if(!seated&&traveled>.00001){
+    if(armed&&!seated)facing=yaw;
+    else if(!turned&&!seated&&traveled>.00001){
       const turn=Math.atan2(dx,dz)-facing;
       facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-17*dt));
     }
@@ -253,18 +260,23 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     current.animate(dt,pose.v,seated,{reach:Math.sin(Math.PI*reachTime/.56),carry:rooms.carrying});
     rooms.followHand?.(current.hand,dt);
   }
-  function cameraView(camera,pitch,floor,wall,aiming=false){
+  function cameraView(camera,pitch,floor,wall,aiming=false,armed=false,scope=false){
     camera.layers.set(inside?6:0);
-    if(aiming){
+    if(armed){
       camera.position.copy(pos);
       camera.position.y+=seated?1.05:1.61;
+      const side=scope?0:(aiming?.46:.53),back=scope?0:(aiming?1.06:inside?1.62:2.48);
+      camera.position.x-=Math.cos(pose.yaw)*side+Math.sin(pose.yaw)*back;
+      camera.position.z+=Math.sin(pose.yaw)*side-Math.cos(pose.yaw)*back;
+      camera.position.y+=Math.tan(clamp(pitch,-.75,.75))*back+(scope?0:.09);
       if(inside)rooms.clampCamera?.(camera.position);
+      else keepChaseClear(camera.position,pos,floor,wall,.18,.2);
       target.copy(camera.position);
       target.x+=Math.sin(pose.yaw)*12;
       target.z+=Math.cos(pose.yaw)*12;
       target.y-=Math.tan(clamp(pitch,-.75,.75))*12;
       camera.lookAt(target);
-      current.root.visible=false;
+      current.root.visible=!scope&&Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z)>.44;
       return;
     }
     target.copy(pos);target.y+=seated?.93:1.29;
@@ -282,7 +294,11 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
   return {
     get active(){return !!current;},get loading(){return loading;},pose,position:pos,step,cameraView,leave,
     get notice(){return hint||current.name+' · E interact · I switch · Enter drive · R return';},
-    enter:()=>select(current?(index+1)%drivers.length:index),
+    get inside(){return inside;},
+    get busy(){return !!passage||!!seated||rooms.carrying||!!rooms.inLift;},
+    get actor(){return current;},get inLift(){return rooms.inLift;},
+    floorKey:code=>rooms.floorKey(code),shatter:ray=>rooms.shatter(ray),
+    enter:()=>select(current?1-index:index),
     interact(){
       if(passage?.entering)return;
       const note=rooms.interact(pos,pose.yaw);

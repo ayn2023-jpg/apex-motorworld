@@ -105,6 +105,7 @@
         <div class="settings-grid">
           <section class="setting-panel"><h2>Display</h2>
             <label for="lightingStyle"><span>Lighting palette</span><select id="lightingStyle"><option value="blue">Clear Blue</option><option value="natural">Natural</option><option value="warm">Warm Film</option></select></label>
+            <label for="rayGlass"><span>Atrium reflections</span><select id="rayGlass"><option value="on">Ray traced &middot; skylight and shops</option><option value="off">Off</option></select></label>
             <label for="shadowDetail"><span>Dynamic shadows</span><select id="shadowDetail"><option value="on">On</option><option value="off">Off</option></select></label>
             <label for="foliageDensity"><span>Vegetation density<small>Controls how far grass and detailed trees draw.</small></span><select id="foliageDensity"><option value="low">Low</option><option value="normal">Normal</option><option value="dense">Dense</option></select></label>
             <label for="quality"><span>Graphics quality<small>Auto adjusts resolution, shadows and scenery as you drive. Applies when you start a session.</small></span><select id="quality"><option value="auto">Auto · Adaptive graphics</option><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
@@ -186,9 +187,10 @@
       <div class="in-game-keys"><span>Drag to look</span><span><kbd>C</kbd> Camera</span><span id="map-key"><kbd>M</kbd> Map</span><span><kbd>Enter</kbd> Step out</span><span><kbd>P</kbd> Park</span><span><kbd>R</kbd> Reset car</span><span><kbd>ESC</kbd> Session</span></div>
       <div class="in-game-keys" id="walk-keys" hidden><span><kbd>WASD</kbd> Walk</span><span><kbd>Shift</kbd> Run</span><span><kbd>E</kbd> Use</span><span><kbd>G</kbd> Pick up / return</span><span><kbd>I</kbd> Change driver</span><span><kbd>Enter</kbd> Drive</span><span><kbd>R</kbd> Return</span></div>
       <div id="next-turn" hidden></div>
+      <output id="lift-panel" hidden></output>
       <div id="range-gear" hidden>
         <div class="range-reticle" aria-hidden="true"></div>
-        <div class="range-card"><strong>Unarmed</strong><small>Scroll to select · RMB aim · LMB test pulse</small></div>
+        <div class="range-card"><strong>Unarmed</strong><small>Tab wheel &#183; RMB aim &#183; LMB fire</small></div>
       </div>
       <section id="destroyer-keypad" aria-label="Destroyer display controls" hidden>
         <output id="destroyer-mount-position"></output>

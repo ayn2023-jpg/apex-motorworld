@@ -365,7 +365,8 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       if(!source&&(Math.floor(u*262144)!==roofs.center.x||Math.floor(v*262144)!==roofs.center.y||key!==roofRetryKey)){roofs.update(u,v);roofRetryKey=key;}
       if(graphDirty&&t-graphTime>2){roads();graphTime=t;}
       rain=wet;dark=options.daylight==='night'?1:options.daylight==='cycle'?(1-Math.cos(t*.006))*.5:0;
-      ambient.intensity=1.69-dark*1.21;sun.intensity=(3.96-dark*3.6)*(1-.46*wet);
+      ambient.intensity=1.82-dark*1.21;sun.intensity=(3.96-dark*3.6)*(1-.46*wet);
+      ambient.groundColor.setRGB(.62-.53*dark,.42-.35*dark,.296-.21*dark);
       const palette=options.lightingStyle;
       const sunset=options.daylight==='golden'?(palette==='blue'?.33:1):
         options.daylight==='cycle'?Math.pow(Math.sin(t*.006),2)*.85:palette==='warm'?.28:0;

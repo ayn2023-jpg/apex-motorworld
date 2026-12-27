@@ -22,7 +22,7 @@ function segment(parent,child,sign){
 export function prepareActor(driver,rig){
   const root=new THREE.Group(), b={};
   root.name='Driver · '+driver.name;
-  root.add(rig);rig.scale.setScalar(driver.height);
+  root.add(rig);rig.scale.setScalar(driver.file==='trevor'?1:driver.height);
   rig.traverse(node=>{
     node.layers.enable(6);
     if(node.isBone)b[node.name]=node;
@@ -53,8 +53,9 @@ export function prepareActor(driver,rig){
     phase=(phase+dt*PI*2*speed/(driver.height*lerp(.99,1.83,run)))%(2*PI);
     const swing=sin(phase)*moving, lift=cos(phase*2)*moving;
     const crouch=Math.max(sit,boarding);
-    b.Hips.position.y=hipY+(.003*breath+.008*lift+.006*run*lift)*(1-crouch)
-      -crouch*(hipY-.28)-reach*.012-.018*moving;
+    const scale=driver.height/rig.scale.y;
+    b.Hips.position.y=hipY+(.003*breath+.008*lift+.006*run*lift)*(1-crouch)*scale
+      -crouch*(hipY-.28*scale)-(reach*.012+.018*moving)*scale;
     b.Hips.position.x=.012*swing;
     b.Hips.rotation.set(0,-.09*swing,.033*swing);
     b.Spine.rotation.set(.035+.16*run+.22*reach+.21*boarding,.14*swing,-.022*swing);
@@ -86,7 +87,7 @@ export function prepareActor(driver,rig){
   }
   const temp=new THREE.Quaternion();
   animate(0,0,false);
-  return {root,animate,name:driver.name,hand:b.HandR,dispose(){
+  return {root,animate,name:driver.name,arms:[[b.ArmR,b.ElbowR,b.HandR],[b.ArmL,b.ElbowL,b.HandL]],hand:b.HandR,dispose(){
     const skins=new Set();
     rig.traverse(o=>{if(o.skeleton)skins.add(o.skeleton);});
     for(const skin of skins)skin.dispose();

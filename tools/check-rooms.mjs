@@ -3,11 +3,14 @@ import fs from 'node:fs/promises';
 import * as THREE from '../dist/vendor/three.module.js';
 import {GLTFLoader} from '../dist/vendor/loaders/GLTFLoader.js';
 import {drivers,prepareDriver,createWalker} from '../dist/on-foot.js';
+import {poseGear} from '../dist/aim-rig.js';
+import {rangeGear,rangeShops,buildRangeModel} from '../dist/range-gear.js';
+import {floorsFor} from '../dist/floor-records.js';
 import {plans} from '../dist/room-plans.js';
 import {prepareFurniture,furniture} from '../dist/room-furniture.js';
 import {createRooms,carveDoorways,releaseDoorways} from '../dist/rooms-nyc.js';
 
-assert.equal(new Set(drivers.map(d=>d.file)).size,16);
+assert.equal(new Set(drivers.map(d=>d.file)).size,18);
 // Node lacks an image decoder. Verify embedded image headers here. Decoding
 // and sampling the images requires the separate renderer smoke test.
 globalThis.self=globalThis;
@@ -26,6 +29,19 @@ for(const [i,d] of drivers.entries()){
   const bytes=await fs.readFile(new URL('../dist/assets/people/'+d.file+'.glb',import.meta.url));
   const model=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
   const actor=prepareDriver(i,model);
+  if(i<2){
+    actor.root.rotation.y=1.8;
+    for(let j=1;j<rangeGear.length;j++){
+      const gear=buildRangeModel(rangeGear[j]);
+      actor.animate(.02,3.8,false);
+      poseGear(actor,gear,j,1,-.24,.2);
+      const hand=actor.hand.getWorldPosition(new THREE.Vector3());
+      assert.ok(hand.distanceTo(gear.position)<.12);
+      const forward=new THREE.Vector3(0,0,-1).applyQuaternion(gear.quaternion);
+      assert.ok(forward.dot(new THREE.Vector3(0,0,1).applyQuaternion(actor.root.quaternion))>.9);
+      assert.ok(new THREE.Box3().setFromObject(gear).getSize(new THREE.Vector3()).length()>.18);
+    }
+  }
   if(d.actor){
     assert.ok(actor.hand?.isBone);
     if(d.file!=='juno')assert.ok(images>0,d.file);
@@ -48,7 +64,7 @@ for(const [i,d] of drivers.entries()){
   }
   actor.dispose();
 }
-console.log('All sixteen driver rigs passed idle, walk, run and seat transitions.');
+console.log('Both players and all sixteen pedestrian rigs passed idle, walk, run and seat transitions.');
 const previous=globalThis.fetch;
 // Drive the real exit and re-entry state machine with a paired set of hinges.
 {
@@ -93,9 +109,8 @@ carveDoorways(geo,tile,data);
 const rooms=createRooms({scene,course:{data}}),p=new THREE.Vector3(0,0,2);
 const move=()=>rooms.move(p.clone(),p,.2);
 move();await new Promise(resolve=>setImmediate(resolve));
-assert.match(move().notice,/Enter/);
-rooms.interact(p);
-assert.ok(move().inside);
+assert.match(move().notice,/Walk in/);
+assert.ok(rooms.move(p.clone(),p.set(0,0,1.35),.2).inside);
 let picked=false;
 for(const x of [-.94,.94])for(const z of [-1,-2.8,-4.8]){
   p.set(x,0,z);
@@ -108,11 +123,37 @@ for(const x of [-.94,.94])for(const z of [-1,-2.8,-4.8]){
 }
 assert.ok(picked);
 p.set(0,0,-7);
-assert.match(move().notice,/top floor/);
-rooms.interact(p);assert.match(move().notice,/8\/8/);
-assert.ok(p.y>20);
+assert.match(move().notice,/open lift/);rooms.interact(p);
+p.z=-9;move();assert.ok(rooms.inLift);
+rooms.floorKey('Digit9');assert.match(rooms.floorKey('Enter'),/1 to 8/);
+rooms.floorKey('Digit8');rooms.floorKey('Enter');
+for(let j=0;j<20;j++)move();
+assert.match(move().notice,/8\/8/);assert.ok(p.y>20);
 p.set(0,p.y,-.4);rooms.interact(p);move();
-p.set(0,0,-.4);rooms.interact(p);
+p.set(0,0,-.4);
 assert.ok(move().exited);assert.equal(p.z,2);
 releaseDoorways(tile,data);rooms.dispose();assert.equal(scene.children.length,0);
 console.log('150 interior plans, sockets, building entry, lift, street return and disposal passed.');
+assert.equal(rangeShops({meta:{spawns:Array.from({length:64},(_,id)=>({id}))}}).length,15);
+assert.equal(floorsFor({landmark:'Empire State Building'}),102);
+const tower=createRooms({scene,course:{data}});
+const shell=geo.clone();
+// Short front segment and distant rear edge on a shared survey shell.
+shell.setAttribute('position',new THREE.Float32BufferAttribute([-3,0,0,3,0,0,3,42,0,-13,0,-44,13,0,-44,13,42,-44],3));
+carveDoorways(shell,tile,data);
+p.set(0,0,2);
+const go=(x,z)=>tower.move(p.clone(),p.set(x,p.y,z),.15);
+go(0,2);await new Promise(resolve=>setImmediate(resolve));
+assert.ok(go(0,1.42).inside);
+scene.updateMatrixWorld();
+const ray=new THREE.Raycaster(new THREE.Vector3(0,1.4,-2.65),new THREE.Vector3(1,0,0));
+ray.layers.set(6);assert.ok(tower.shatter(ray));
+for(let j=2;j<=42;j++)go(0,-j);
+assert.equal(p.z,-42);
+assert.match(go(0,-42).notice,/open lift/);
+go(3.95,-36);go(3.95,-39);assert.ok(p.y>1);
+assert.match(go(3.95,-43).notice,/2\/8/);
+go(0,-35);go(-3.95,-36);assert.match(go(-3.95,-43).notice,/1\/8/);
+tower.dispose();releaseDoorways(tile,data);
+assert.equal(scene.children.length,0);
+console.log('Atrium depth, glass, stairs both ways, weapon mounts and shop count passed.');

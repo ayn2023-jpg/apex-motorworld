@@ -18,10 +18,13 @@ import { keepChaseClear, lookAround, mouseFlightAxis, orbitCamera } from './came
 
 import { driverAssistance } from './driver-assist.js?v=31';
 import { frameBudget } from './frame-budget.js';
-import { rangeGear, rangeShops, buildRangeModel } from './range-gear.js';
+import { rangeGear, rangeShops, weaponDial, buildRangeModel } from './range-gear.js';
 import { readController } from './controller.js';
 import {setModelXDoors} from './vehicle-trim.js';
 import {createWalker} from './on-foot.js';
+import {streetCast} from './street-cast.js';
+import {poseGear} from './aim-rig.js';
+import {hudsonLight} from './hudson-light.js';
 import {createRooms} from './rooms-nyc.js';
 
 const HANDLED=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','KeyR','KeyQ','KeyE','KeyH','KeyV','KeyM','KeyF','KeyB','KeyZ','KeyX','KeyK','KeyJ','KeyP','KeyL','KeyI','KeyU','KeyO','Comma','Period','KeyG','KeyT','KeyY','KeyN','Home']);
@@ -359,6 +362,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     course.openWorld?loadTrafficModels():[],
   ]);
   const renderer=rendererFor(quality,host,!!course.data?.tileSource);
+  hudsonLight(renderer);
   renderer.shadowMap.enabled=options.shadowDetail!=='off';
   const canvas=renderer.domElement;
   canvas.tabIndex=-1;
@@ -441,12 +445,31 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const heatLimit=()=>options.pursuit==='six'?6:5;
   const addHeat=amount=>{if(options.pursuit!=='off'){wantedHeat=Math.min(heatLimit(),wantedHeat+amount);lastOffense=gameTime;}};
   let walker=null;
-  let gearIndex=0, gearUnlocked=false, gearAim=false, gearModel=null;
+  let gearIndex=0, gearUnlocked=localStorage.getItem('gt11.minigun')==='1', gearAim=false, gearModel=null;
   let lastCycle=-Infinity,lastPulse=-Infinity;
   const rangeHud=document.getElementById('range-gear');
   const rangeName=rangeHud.querySelector('strong');
   scene.add(camera);
+  const dial=weaponDial(rangeHud),cast=open?streetCast({scene,course,audio,disposeScene,message}):null;
+  const shotRay=new THREE.Raycaster(),center=new THREE.Vector2();
+  let trigger=false,lookYaw=0,lookPitch=0,aimBlend=0,hitTime=-Infinity;
+  const limit=()=>rangeGear.length-(gearUnlocked?0:1);
+  const armed=()=>!!(walker?.active&&!walker.busy&&gearIndex&&!controlsLocked&&!isDialogOpen());
+  function lockLook(){
+    if(!document.pointerLockElement&&!controlsLocked&&!isDialogOpen())canvas.requestPointerLock?.()?.catch(()=>{});
+  }
+  function releaseLook(){if(document.pointerLockElement===canvas)document.exitPointerLock();}
+  function shoot(){
+    if(!armed()||dial.open)return;
+    const now=performance.now(),g=rangeGear[gearIndex];
+    if(now-lastPulse<g.gap)return;
+    lastPulse=now;audio.rangePulse(g.pitch);
+    camera.updateMatrixWorld();shotRay.layers.set(walker.inside?6:0);shotRay.setFromCamera(center,camera);
+    if(walker.inside){if(walker.shatter(shotRay)){hitTime=now;audio.glass();}}
+    else if(cast?.shot(shotRay.ray,walker.pose))hitTime=now;
+  }
   function setGear(index){
+    gearAim=trigger=false;
     if(gearModel){
       gearModel.removeFromParent();
       disposeScene(gearModel);
@@ -455,27 +478,32 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     gearModel=index?buildRangeModel(rangeGear[index]):null;
     if(gearModel){
       gearModel.traverse(o=>o.layers.enable(6));
-      camera.add(gearModel);
+      scene.add(gearModel);
     }
     rangeName.textContent=rangeGear[index].name;
   }
   function updateGear(){
-    rangeHud.hidden=!walker?.active||!gearUnlocked||controlsLocked||isDialogOpen();
+    rangeHud.hidden=!walker?.active||walker.busy||controlsLocked||isDialogOpen();
+    if(rangeHud.hidden){gearAim=trigger=false;if(dial.open)dial.close();}
+    if(isDialogOpen())releaseLook();
+    rangeHud.toggleAttribute('data-hit',performance.now()-hitTime<185);
+    rangeHud.toggleAttribute('data-armed',!!gearIndex&&!dial.open);
     rangeHud.toggleAttribute('data-aim',!rangeHud.hidden&&gearAim&&gearIndex>0);
     rangeHud.toggleAttribute('data-scope',gearAim&&gearIndex===3);
     rangeHud.toggleAttribute('data-pulse',!rangeHud.hidden&&performance.now()-lastPulse<75);
-    if(gearModel)gearModel.visible=!rangeHud.hidden&&!gearAim;
+    if(gearModel)gearModel.visible=!rangeHud.hidden&&!(gearAim&&gearIndex===3);
   }
   function nearbyRangeShop(){
     return rangeShops(course.data).find(p=>Math.hypot(p.x-walker.position.x,p.z-walker.position.z)<18);
   }
   function cycleGear(event){
-    if(!walker?.active||!gearUnlocked||controlsLocked||isDialogOpen()||!event.deltaY)return;
+    if(!walker?.active||walker.busy||controlsLocked||isDialogOpen()||!event.deltaY)return;
     event.preventDefault();
     const now=performance.now();
-    if(now-lastCycle<175)return;
+    if(now-lastCycle<96)return;
+    if(dial.open){dial.scroll(Math.sign(event.deltaY));lastCycle=now;return;}
     lastCycle=now;gearAim=false;
-    setGear((gearIndex+Math.sign(event.deltaY)+rangeGear.length)%rangeGear.length);
+    setGear((gearIndex+Math.sign(event.deltaY)+limit())%limit());
     audio.rangeSelect();
     updateGear();
   }
@@ -483,7 +511,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(walker?.active){
       const {x,z,yaw,v}=walker.pose;
       Object.assign(race,{onFoot:true,x,z,yaw,speed:v,camera:0,canFly:false,district:course.district(x,z),
-        notice:noticeTime?notice:(!gearUnlocked&&nearbyRangeShop()?'Range shop · Press E to equip':walker.notice),
+        notice:noticeTime?notice:(!walker.inside&&!gearUnlocked&&nearbyRangeShop()?'Range shop · Press E to equip':walker.notice),
         engineRPM:0,rpm:0,parked:false,driverAssist:null});
     }
     drawHud({...race,renderHeight:canvas.height,wanted:Math.ceil(wantedHeat),wantedLimit:heatLimit()});
@@ -529,10 +557,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(Math.hypot(state.v,state.lateral)>.6||state.waterDepth>0){
       message('Stop on dry ground to step out');return;
     }
-    walker??=createWalker({scene,course,vehicle,traffic,rooms:createRooms({scene,course}),message,disposeScene,
+    walker??=createWalker({scene,course,vehicle,traffic,rooms:createRooms({scene,course,rayGlass:options.rayGlass!=='off'}),message,disposeScene,
       doors:visual.doors,finishEntry:()=>backToCar(true)});
     clearInput();driver.clear();radar=null;
-    await walker.enter();
+    lockLook();await walker.enter();
+    if(!walker.active||disposed)releaseLook();
     if(!disposed&&walker.active){
       recenter();accumulator=0;hudTime=-Infinity;effects.reset();tyreParticles.clear();
       renderer.shadowMap.needsUpdate=true;
@@ -541,14 +570,15 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function backToCar(force=true){
     if(!walker?.active&&!walker?.loading)return;
     if(walker.leave(force)){
+      setGear(0);releaseLook();
       camera.layers.set(0);recenter();clearInput();accumulator=0;hudTime=-Infinity;
       renderer.shadowMap.needsUpdate=true;
     }
   }
   function neutralMouse() {mousePitch=mouseRoll=0;}
-  function recenter() {orbitYaw=orbitPitch=0;cameraFresh=true;neutralMouse();}
+  function recenter() {orbitYaw=orbitPitch=lookYaw=lookPitch=0;cameraFresh=true;neutralMouse();}
   function stopDrag(e) {
-    if(!e||drag?.id===e.pointerId)gearAim=false;
+    if(!e||drag?.id===e.pointerId)gearAim=trigger=false;
     if(drag&&(!e||drag.id===e.pointerId)){
       const id=drag.id;drag=null;
       if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
@@ -562,17 +592,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function pointerDown(e) {
     if(controlsLocked||isDialogOpen())return;
-    if(walker?.active&&gearIndex&&e.button===0){
-      e.preventDefault();
-      const now=performance.now();
-      if(now-lastPulse>=310){
-        lastPulse=now;
-        audio.rangePulse(rangeGear[gearIndex].pitch);
-        updateGear();
-      }
-      return;
-    }
-    if(walker?.active&&gearIndex&&e.button===2)gearAim=true;
+    if(walker?.active){lockLook();return;}
     const screens=flight?(flightCamera===1&&flightDeck.consoleSurfaces):boat?(boatCabin&&boatDeck.consoleSurfaces):cameraMode===1&&visual.consoleSurfaces;
     if(!walker?.active&&e.button===0&&screens?.length){
       const rect=canvas.getBoundingClientRect();
@@ -597,6 +617,12 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function pointerMove(e) {
     if(controlsLocked||isDialogOpen()){disarmMouse();return;}
+    if(walker?.active&&e.pointerType==='mouse'){
+      if(dial.open){dial.move(e.movementX,e.movementY);return;}
+      const speed=gearAim?(gearIndex===3?.00085:.0021):.0035;
+      lookYaw-=clamp(e.movementX,-180,180)*speed;
+      lookPitch=clamp(lookPitch+clamp(e.movementY,-180,180)*speed,-.58,1.02);return;
+    }
     if(drag?.id===e.pointerId){
       orbitYaw=(orbitYaw-(e.clientX-drag.x)*.006)%(Math.PI*2);
       orbitPitch=clamp(orbitPitch+(e.clientY-drag.y)*.005,-1.3,1.3);
@@ -688,6 +714,14 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     disarmMouse();clearInput();message(flight.toggleAutoland(destination??options.landingAirport??'KJFK'),4);
   }
   function keydown(e) {
+    if(walker?.active&&!controlsLocked&&!isDialogOpen()&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+      if(walker.inLift&&/^(Digit[0-9]|Numpad[0-9]|Enter|NumpadEnter|Backspace|KeyE)$/.test(e.code)){
+        e.preventDefault();if(!e.repeat){const result=walker.floorKey(e.code);if(typeof result==='string')message(result);}return;
+      }
+      if(e.code==='Tab'){
+        e.preventDefault();if(!e.repeat&&!walker.busy){trigger=gearAim=false;dial.show(gearIndex,limit());audio.rangeSelect();}return;
+      }
+    }
     if(!HANDLED.has(e.code)||isDialogOpen()||e.target?.closest?.('select,input')||e.ctrlKey||e.metaKey||e.altKey) return;
     if(e.code==='Enter'&&(!open||flight||boat||e.target?.closest?.('button,a')))return;
     if (!controlsLocked||e.target===canvas) e.preventDefault();
@@ -703,11 +737,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(walker?.active){
       if(e.code==='KeyE'){
         const shop=nearbyRangeShop();
-        if(shop&&!gearUnlocked){
+        if(shop&&!gearUnlocked&&!walker.inside){
           gearUnlocked=true;
-          if(!gearIndex)setGear(1);
+          localStorage.setItem('gt11.minigun','1');setGear(rangeGear.length-1);
           audio.rangeSelect();
-          message('Range gear equipped · Scroll to select · Hold RMB to aim',4);
+          message('Minigun unlocked · Hold Tab to select',4);
         }else walker.interact();
       }
       if(e.code==='KeyI')walker.enter();
@@ -781,13 +815,14 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(manual&&e.code==='KeyE') vehicle.changeGear(1);
   }
   const keyup=e=>{
+    if(e.code==='Tab'&&dial.open){const i=dial.close();if(i>=0)setGear(i);else message('Find a range shop on the map');audio.rangeSelect();}
     keys.delete(e.code);
     if(e.code!=='KeyN'||cruisePressed===null)return;
     const held=performance.now()-cruisePressed;
     cruisePressed=null;
     if(held>=3000)toggleRoute();else toggleCruise();
   };
-  const clearInput=()=>{keys.clear();cruisePressed=null;padNeutralRequired=true;disarmMouse();};
+  const clearInput=()=>{releaseLook();dial.close();keys.clear();cruisePressed=null;padNeutralRequired=true;disarmMouse();};
   const enabled=(...codes)=>codes.some(c=>keys.has(c));
   function pollController() {
     const pad=readController();
@@ -1009,11 +1044,13 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     updateGear();
     if(walker?.active){
       setCameraLens(gearAim?rangeGear[gearIndex].zoom:61,.05,16000*(viewDistances[options.viewDistance]??1));
-      walker.cameraView(camera,orbitPitch,cameraFloor,cameraWall,gearAim);
-      if(gearModel){
+      walker.cameraView(camera,orbitPitch,cameraFloor,cameraWall,gearAim,armed(),gearAim&&gearIndex===3);
+      aimBlend=THREE.MathUtils.damp(aimBlend,gearAim?1:0,19,dt);
+      if(trigger&&rangeGear[gearIndex].auto)shoot();
+      if(gearModel?.visible){
         const kick=Math.max(0,1-(performance.now()-lastPulse)/115);
-        gearModel.position.set(.21,-.22,-.63+kick*.035);
-        gearModel.rotation.set(.08+kick*.09,-.14,-.11);
+        poseGear(walker.actor,gearModel,gearIndex,aimBlend,orbitPitch,kick);
+        gearModel.visible=walker.actor.root.visible;
       }
       world.update(camera,walker.position,gameTime,weather.rain,weather.fog,walker.pose,flightTime,fps);
       rain(camera.position,dt,weather.rain,walker.pose.v);
@@ -1087,7 +1124,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(!document.hidden)flightTime+=Math.min(measured,1.5);
     const weather=raceWeather(options.weather,course.spec.weather,gameTime);
     state.snow=winter.amount.value;state.snowGrip=car.gripSnow??.46;
-    if(walker?.active)walker.step(dt,enabled,pad,orbitYaw);
+    if(walker?.active){
+      orbitYaw=THREE.MathUtils.damp(orbitYaw,lookYaw,29,dt);orbitPitch=THREE.MathUtils.damp(orbitPitch,lookPitch,29,dt);
+      walker.step(dt,enabled,pad,orbitYaw,armed());
+    }
+    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||walker?.inside));
     if(dt>0&&open&&!walker?.active){
       const targetState=flight?.state??boat?.state??state;
       const airResponse=world.airports?.updateResponse(targetState,gameTime,options.pursuit==='six'&&wantedHeat>5);
@@ -1247,7 +1288,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function dispose() {
     disposed=true;
-    walker?.dispose();
+    releaseLook();dial.dispose();cast?.dispose();walker?.dispose();
     setGear(0);
     rangeHud.hidden=true;
     
@@ -1289,6 +1330,13 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   host.addEventListener('pointerdown',audio.wake);
   const pointerOptions={signal:pointerEvents.signal};
   canvas.addEventListener('pointerdown',pointerDown,pointerOptions);
+  canvas.addEventListener('mousedown',e=>{
+    if(!armed()||dial.open)return;
+    if(e.button===2)gearAim=true;
+    if(e.button===0){trigger=true;shoot();}
+  },pointerOptions);
+  window.addEventListener('mouseup',e=>{if(e.button===0)trigger=false;if(e.button===2)gearAim=false;},pointerOptions);
+  document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement)trigger=gearAim=false;},pointerOptions);
   canvas.addEventListener('wheel',cycleGear,{...pointerOptions,passive:false});
   canvas.addEventListener('pointermove',pointerMove,pointerOptions);
   canvas.addEventListener('pointerup',e=>{if(drag)stopDrag(e);},pointerOptions);

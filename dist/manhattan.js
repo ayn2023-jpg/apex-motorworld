@@ -1422,11 +1422,11 @@ function makeRiver(mood,env,data) {
         float nv=clamp(dot(normalWave,viewDir),0.,1.);
         vec3 reflected=reflect(-viewDir,normalWave);
         float pathLength=max(.0,depth)/sqrt(.44+.56*nv*nv);
-        vec3 passLight=exp(-vec3(.39,.15,.09)*pathLength);
+        vec3 passLight=exp(-vec3(.31,.122,.077)*pathLength);
         vec3 volume=mix(mix(salt,vec3(.014,.11,.18),.52),salt,passLight);
         vec3 skyLight=mix(horizon,vec3(.06,.29,.67),sqrt(clamp(reflected.y,0.,1.)));
-        vec3 color=mix(volume*faces,coastalSky(skyLight,reflected,range),.024+.976*pow(1.-nv,5.));
-        color+=vec3(1.,.78,.46)*pow(clamp(dot(reflected,waterSun),0.,1.),155.)*2.4*(1.-wetness)*(1.-nightAmount);
+        vec3 color=mix(volume*faces,coastalSky(skyLight,reflected,range),.021+.68*pow(1.-nv,5.));
+        color+=vec3(1.,.78,.46)*pow(clamp(dot(reflected,waterSun),0.,1.),181.)*1.17*(1.-wetness)*(1.-nightAmount);
         float ripple=sin(depth*.92-clock*1.15+sin(p.x*.095+p.y*.103)*1.32);
         float shoreFoam=exp(-depth*.23)*smoothstep(.72,1.,ripple)*smoothstep(-.29,.74,crosswind)*.47;
         float breaking=smoothstep(.10,.25,dot(slope,vec2(.87,.49)))*smoothstep(.37,.91,current)*(.15+wetness*.17);
@@ -1445,7 +1445,7 @@ function makeRiver(mood,env,data) {
         if(!gl_FrontFacing)color=mix(color,vec3(.023,.087,.09),.55);
         color*=1.-nightAmount*.56-wetness*.12;
         float fog=smoothstep(horizonDistance*.12,horizonDistance,range);
-        float absorption=mix(.60,.98,smoothstep(.6,8.,depth));
+        float absorption=mix(.37,.97,smoothstep(.6,9.,depth));
         float transmission=(1.-smoothstep(28.,56.,patchExtent))*(1.-smoothstep(.25,.94,1.-abs(normalize(cameraPosition-vRiver).y)));
         float alpha=1.-(1.-absorption)*transmission*nearPatch*(1.-clamp(foam+propFoam,0.,1.));
         gl_FragColor=vec4(mix(color,horizon,fog),alpha);
@@ -1584,7 +1584,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   const night=options.daylight==='night';
   const day=options.daylight==='day';
   const mood=night?{sky:[0x101e39,0x456580,0xb4d3f5],sun:[.34,.40,-.75]}:day?
-    {sky:[0x457fae,0xb0c8d7,0xffebcb],sun:[-.55,.68,.48]}:{sky:[0x48698c,0xb9a9a0,0xffc798],sun:[-.64,.37,.62]};
+    {sky:[0x457fae,0xb0c8d7,0xffebcb],sun:[-.55,.68,.48]}:{sky:[0x515f99,0xf39994,0xffbd8c],sun:[-.64,.37,.62]};
   const cycling=options.daylight==='cycle';
   const environment={wet:{value:0},snow:{value:0},night:{value:night?1:0},clock:{value:0},cycling};
   const aerial=data.aerial?await loadAerialTexture(data.aerial,renderer).catch(error=>{
@@ -1600,7 +1600,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   scene.background=baseFog.clone();
   scene.fog=new THREE.Fog(baseFog,40,2450);
   const {sky,uni}=makeSky(mood,quality,night,14300);
-  const dayHorizon=new THREE.Color(0xb0c8d7),duskHorizon=new THREE.Color(0xc28570),nightHorizon=new THREE.Color(0x29394f);
+  const dayHorizon=new THREE.Color(0xb0c8d7),duskHorizon=new THREE.Color(0xf18d97),nightHorizon=new THREE.Color(0x29394f);
   const daySky=new THREE.Color(0x457fae),nightSky=new THREE.Color(0x0b142c);
   const noonSun=new THREE.Color(0xffebcb),eveningSun=new THREE.Color(0xffa269);
   const river=makeRiver(mood,environment,data);
@@ -1812,7 +1812,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     if(cycling){
       const light=cycleLight(clock);
       environment.night.value=1-light.day;
-      baseFog.copy(nightHorizon).lerp(dayHorizon,light.day).lerp(duskHorizon,light.twilight*.62);
+      baseFog.copy(nightHorizon).lerp(dayHorizon,light.day).lerp(duskHorizon,light.twilight*.81);
       uni.night.value=environment.night.value;
       uni.sunDir.value.set(Math.cos(light.angle),Math.max(.06,Math.sin(light.angle)),.36).normalize();
       sunlight.copy(uni.sunDir.value).multiplyScalar(490);
@@ -1838,7 +1838,8 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     scene.fog.color.copy(uni.horizon.value);
     const darkness=environment.night.value;
     sun.intensity=mix(day||cycling?3.96:3.48,.52,darkness)*(1-rain*.69-fog*.23);
-    fill.intensity=mix(1.62,.63,darkness)*(1-rain*.29);
+    fill.intensity=mix(1.81,.72,darkness)*(1-rain*.29);
+    fill.groundColor.setRGB(.63-.54*darkness,.42-.36*darkness,.295-.22*darkness);
     structures.light.emissiveIntensity=.05+4*dusk(darkness);
     structures.lamps.update(carPosition,clock,darkness);
     river.userData.materials[0].uniforms.waterSun.value.copy(sunlight).normalize();

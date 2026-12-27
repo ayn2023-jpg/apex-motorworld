@@ -82,13 +82,13 @@ export function makeAudio(volume,initialMix={}) {
     if(!context) {
       try {
         context=new AudioCtor();
-        master=context.createGain();master.gain.value=0;master.connect(context.destination);
+        master=context.createGain();master.gain.value=active?volume*.78:0;master.connect(context.destination);
         const limiter=context.createDynamicsCompressor();limiter.threshold.value=-10;limiter.knee.value=14;limiter.ratio.value=4;
         limiter.connect(master);
         cabinFilter=filter('lowpass',13200,.62);cabinFilter.connect(limiter);
         engineBus=context.createGain();engineBus.connect(cabinFilter);
         ambientBus=context.createGain();ambientBus.connect(cabinFilter);
-        fxBus=context.createGain();fxBus.connect(cabinFilter);
+        fxBus=context.createGain();fxBus.gain.value=mix.effects;fxBus.connect(cabinFilter);
         musicBus=context.createGain();musicBus.gain.value=mix.music*.79;musicBus.connect(master);connectMusic();
         wetFilter=filter('lowpass',470);
         const resonance=filter('peaking',130,.95);resonance.gain.value=5;
@@ -207,14 +207,28 @@ export function makeAudio(volume,initialMix={}) {
     tone(610,940,gain,.56,pan,'triangle');
     tone(940,610,gain,.63,pan,'triangle',.53);
   }
-  return {wake,tick,horn,siren,
+  const streetVoices=new Map();
+  async function shout(female,index){
+    wake();if(!context||!active)return false;
+    const key=female?'b':'a';
+    try{
+      if(!streetVoices.has(key))streetVoices.set(key,fetch(new URL('./assets/people/street-'+key+'.wav',import.meta.url))
+        .then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b)));
+      const clip=await streetVoices.get(key);
+      if(!active||context.state==='closed')return false;
+      const source=context.createBufferSource();source.buffer=clip;source.connect(fxBus);
+      source.start(0,2.5*(index%4),2.44);return true;
+    }catch(e){streetVoices.delete(key);console.warn('Street audio',e);return false;}
+  }
+  return {wake,tick,horn,siren,shout,
+    glass(){if(context){burst('highpass',3450,.32,.44);tone(2210,1740,.052,.21);tone(3710,3560,.038,.23,0,'sine',.09);}},
     rangeSelect(){wake();if(context)tone(480,710,.071,.083,0,'triangle');},
     rangePulse(pitch){
       wake();
       if(!context)return;
       tone(pitch,pitch*.38,.14,.16,0,'triangle');
       tone(pitch*2.8,pitch*.8,.065,.095,0,'sine',.018);
-      burst('bandpass',pitch*3,.08,.09);
+      burst('lowpass',pitch*12,.49,29/pitch);burst('highpass',pitch*16,.19,.074);
     },
     setTracks(files){
       const current=tracks[trackIndex];

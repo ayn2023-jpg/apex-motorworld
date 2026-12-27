@@ -38,7 +38,7 @@ jobs:
           node-version: 24
       - name: Test lane keeping, traffic, speed targets and turns
         run: node tools/check-driving.mjs
-      - name: Load all sixteen rigs and test all room plans
+      - name: Check 18 rigs, weapon mounts, atrium glass, stairs and room plans
         run: node tools/check-rooms.mjs
       - name: Check interrupted downloads and checksum enforcement
         run: node tools/check-download.cjs
