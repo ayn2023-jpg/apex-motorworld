@@ -1,0 +1,105 @@
+import * as T from './vendor/three.module.js';
+import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
+
+const loader=new GLTFLoader(),stock=new Map();
+export function model(name){
+  if(!stock.has(name)){
+    const url=new URL('./assets/city/'+name+'.glb',import.meta.url);
+    stock.set(name,loader.loadAsync(url.href).then(({scene})=>{
+      const bounds=new T.Box3().setFromObject(scene);
+      const size=bounds.getSize(new T.Vector3());
+      const center=bounds.getCenter(new T.Vector3());
+      scene.position.sub(center);
+      scene.position.y+=size.y/2;
+      return {scene,size};
+    }).catch(error=>{stock.delete(name);console.warn('City asset',name,error);return null;}));
+  }
+  return stock.get(name);
+}
+
+// Loaded once per asset. Instances share the immutable meshes and textures.
+export function placeModel(root,name,x,z,width,y=0,yaw=0,ready){
+  if(typeof document==='undefined')return;
+  const group=new T.Group();
+  group.name=name;group.position.set(x,y,z);group.rotation.y=yaw;
+  root.add(group);
+  model(name).then(source=>{
+    if(!source||!group.parent||root.userData.retired)return;
+    const {scene,size}=source;
+    const child=scene.clone(true);
+    group.scale.setScalar(width/Math.max(size.x,size.z));
+    group.add(child);
+    group.traverse(o=>o.layers.mask=root.layers.mask);
+    ready?.(group,size);
+  });
+  return group;
+}
+
+export function streetDetails(tile,data,parent){
+  if(typeof document==='undefined'||data.leftHandTraffic)return;
+  const size=data.meta.tileSize;
+  const seed=Math.abs(tile.x*97+tile.z*17);
+  const stock=['bench','fire-hydrant','mailbox','bike-rack','street-planter','cone','prop_bollard',
+    'hot-dog-cart','detail_dumpster_closed','newspaper-stand','bus-stop-shelter','sign_no_parking','street-name-sign',
+    'subway-station-entrance','scaffolding','street-light','taxi'];
+  const widths=[1.8,.62,.7,1.7,1.1,.43,.31,2.35,2,2.6,4,.64,1.25,6.5,5.2,2.15,4.45];
+  let placed=0;
+  for(let i=0;i<96&&placed<8;i++){
+    const x=tile.x*size+6+(seed+i*37)%(size-12);
+    const z=tile.z*size+6+(seed*3+i*61)%(size-12);
+    if(data.getCell(x,z)!==3)continue;
+    const k=(seed+i)%stock.length;
+    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      if(data.getCell(x+dx*2.1,z+dz*2.1)!==2)continue;
+      const along=k===13||k===16;
+      const reach=widths[k]*.5;
+      const clear=[-1,0,1].every(sign=>[-1,1].every(side=>{
+        const u=reach*sign,v=(along?reach*(k===13?.59:.46):.32)*side;
+        return data.getCell(x+dz*u+dx*v,z-dx*u+dz*v)===3;
+      }));
+      if(!clear)continue;
+      placeModel(parent,stock[k],x,z,widths[k],data.getHeight(x,z),Math.atan2(dx,dz)+(along?Math.PI/2:0));
+      if(!placed){
+        const mx=x+dx*3.5,mz=z+dz*3.5;
+        if(data.getCell(mx,mz)===2)placeModel(parent,'prop_manhole_cover',mx,mz,.68,data.getHeight(mx,mz)+.035);
+      }
+      placed++;break;
+    }
+  }
+}
+
+export function treeStand(group,positions,parts){
+  if(typeof document==='undefined')return;
+  const batches=new Map();
+  positions.forEach((p,i)=>{
+    const k=Math.abs(Math.floor(p.x*7+p.z*13))%10;
+    const name=(k<5?'common_tree_':'pine_')+(k%5+1);
+    if(!batches.has(name))batches.set(name,[]);
+    batches.get(name).push([p,i]);
+  });
+  for(const [name,rows] of batches)model(name).then(source=>{
+    if(!source||group.userData.retired)return;
+    const {scene,size}=source;
+    scene.updateMatrixWorld(true);
+    scene.traverse(o=>{
+      if(!o.isMesh)return;
+      const mesh=new T.InstancedMesh(o.geometry,o.material,rows.length);
+      mesh.userData.cityTree=true;
+      mesh.castShadow=mesh.receiveShadow=true;
+      const t=new T.Object3D(),hidden=new T.Matrix4().makeScale(0,0,0);
+      rows.forEach(([p,i],j)=>{
+        t.position.set(p.x,p.y,p.z);t.rotation.y=p.x+p.z;
+        t.scale.setScalar(p.height/size.y);t.updateMatrix();
+        mesh.setMatrixAt(j,p.broken?hidden:t.matrix.multiply(o.matrixWorld));
+        parts[i].push([mesh,j]);
+      });
+      group.add(mesh);
+    });
+    for(const [,i] of rows){
+      for(const [mesh,j] of parts[i].splice(0,4)){
+        mesh.setMatrixAt(j,new T.Matrix4().makeScale(0,0,0));
+        mesh.instanceMatrix.needsUpdate=true;
+      }
+    }
+  });
+}

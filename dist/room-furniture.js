@@ -1,3 +1,4 @@
+import {placeModel} from './city-models.js';
 import * as THREE from './vendor/three.module.js';
 import {plans} from './room-plans.js';
 
@@ -44,7 +45,7 @@ export function furniture(box,material,library,state){
  return function fill(r,index,id){
    let random=index+31;for(const c of id)random=(Math.imul(random,31)+c.charCodeAt(0))>>>0;
    function pick(pool){random=(Math.imul(1664525,random)+1013904223)>>>0;return pool[random%pool.length]}
-   const plan=plans[index],g=r.content,side=index%2?1:-1;
+   const plan=r.apartment?{...plans[index],focus:'cabinetTelevision',seat:'loungeSofa',top:index%2?'televisionVintage':'televisionModern',rear:'lampRoundFloor'}:plans[index],g=r.content,side=index%2?1:-1;
    const sockets=[],objects=[],ticks=[];
    r.portables=[];
    r.plan=plan;r.sockets=sockets;r.objects=objects;r.tick=dt=>{for(const fn of ticks)fn(dt)};
@@ -93,6 +94,17 @@ export function furniture(box,material,library,state){
      panel.userData.screen=true;
      ticks.push(dt=>{panel.visible=sw.on;if(sw.on)mat.uniforms.time.value+=dt});
    }
+   if(r.apartment){
+     item('bedDouble',1.35,-6.77,2.2,1.63);
+     item('toilet',-1.92,-6.05,.86,.83);
+     item('bathtub',-1.59,-7.51,1.95,1.06,0,0);
+     item('bathroomSink',-.75,-5.9,.81,.62,0,0);
+     item('rugRectangle',0,-3.2,1.55,1.87,0,0);
+     item('kitchenStove',-.65,-.69,.75,.68,0,Math.PI);
+     item('kitchenFridge',.45,-.7,.78,.74,0,Math.PI);
+     item('bookcaseOpen',1.45,-.56,1.05,.65,0,Math.PI);
+
+   }
    const x=1.82*side,z=-2.98;
    const home=plan.category==='home',dining=['cafe','dining','shop','nightlife'].includes(plan.category);
    const extra=stocked&&random%3===0&&/^chair/.test(plan.seat);
@@ -100,7 +112,8 @@ export function furniture(box,material,library,state){
    const seat=item(extra?pick(chairs):plan.seat,x,z,2.24,1.08,0,-side*Math.PI/2,extra?3:1,1.12);
    const big=plan.focus==='cinema';
    const focus=item(plan.focus,-x,z,2.19,1.07,0,side*Math.PI/2,big?1.4:1);
-   const front=item(stocked&&home?'kaykit-restaurant-bits_kitchencounter_sink':plan.front,-x,-1.03,1.23,1.04,0,side*Math.PI/2,1,home?.95:2.42);
+   const front=item(r.apartment?'kitchenCabinet':stocked&&home?'kaykit-restaurant-bits_kitchencounter_sink':plan.front,-x,-1.03,1.23,1.04,0,side*Math.PI/2,1,home?.95:2.42);
+   if(r.apartment)placeModel(g,'kitchen_microwave',front.x,front.z,.53,front.h,side*Math.PI/2);
    const rear=plan.category==='penthouse'?item(plan.rear,x,-4.93,1.25,1.06):station?null:item(stocked&&plan.rear.startsWith('bookcase')?pick(storage):plan.rear,x,-4.93,1.25,1.06);
    const desk=/desk|workbench|trading|table|kitchenBar|coffee|register|cabinetTelevision/.test(plan.focus)&&!big;
    const shelf=desk||station?focus:item(index%2?'sideTable':'sideTableDrawers',-x,-4.86,1.06,.98);
@@ -185,7 +198,7 @@ export function furniture(box,material,library,state){
    if(plan.light==='industrial')item('ceilingFan',0,-1.6,1.2,1.2,2.27,0);
    if(plan.category==='office')item('lampSquareTable',x,-1.12,.4,.4);
    const sign=plan.focus==='atm'?'24/7':plan.name.startsWith('Pizza')?'PIZZA':plan.category==='nightlife'?'BAR':plan.category==='shop'||plan.category==='cafe'?'OPEN':'';
-   if(sign){
+   if(sign&&r.large){
      const font={P:[6,5,6,4,4],I:[7,2,2,2,7],Z:[7,1,2,4,7],A:[2,5,7,5,5],O:[7,5,5,5,7],E:[7,4,6,4,7],N:[5,7,7,7,5],B:[6,5,6,5,6],R:[6,5,6,5,5],2:[7,1,7,4,7],4:[5,5,7,1,1],7:[7,1,2,2,2],'/':[1,1,2,4,4]};
      const pixels=[];
      box(g,1.3,.42,.04,1.68,1.92,.015,'#142536');

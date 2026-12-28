@@ -1,41 +1,61 @@
+import {cityWalker} from './city-walker.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {fallBody} from './body-physics.js';
 import {poseGear} from './aim-rig.js';
 import {buildRangeModel,rangeGear} from './range-gear.js';
-import {drivers,prepareDriver} from './on-foot.js';
+
 
 export function streetCast({scene,course,audio,disposeScene,message,fx,struck}){
   const actors=[],loader=new GLTFLoader(),point=new T.Vector3(),box=new T.Box3();
   let wait=0,next=0,loading=false,disposed=false,voice=0;
-  const order=[2,5,3,7,4,6],body={collisionLength:.42,collisionWidth:.45,roadY:0};
+  let space=null,previousLine=-1;
+  const local=new T.Vector3(),body={collisionLength:.42,collisionWidth:.45,roadY:0};
   const data=()=>course.data?.usingSurvey?course.data.survey:course.data;
-  function remove(a){if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();disposeScene(a.root);}
+  function remove(a){if(a.seat)a.seat.occupied=false;if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();disposeScene(a.root);}
   function valid(x,z,y){
+    if(space){
+      space.root.worldToLocal(local.set(x,y,z));
+      const {half,depth,objects,ramps}=space;
+      if(Math.abs(local.x)>half-1.95||local.z>-.84||local.z< -depth+2.65)return false;
+      const gap=space.void;
+      if(gap&&Math.abs(local.x)<gap.gap+.32&&local.z<gap.front+.32&&local.z>gap.back-.32)return false;
+      if(ramps.some(r=>Math.abs(local.x-r.x)<1.1&&local.z<r.start+.2&&local.z>r.start-r.run-.35))return false;
+      return !objects.some(o=>Math.abs(local.x-o.x)<o.d/2+.29&&Math.abs(local.z-o.z)<o.w/2+.29);
+    }
     const map=data();
-    if(![1,3,4,6].includes(map?.getCell?.(x,z)))return false;
+    if(map?.getCell?.(x,z)!==3)return false;
     body.roadY=map.getHeight(x,z);
     return Math.abs(body.roadY-y)<1.6&&!course.blocked?.(x,z,0,body);
   }
   async function spawn(p){
     const map=data();
     if(!map?.getCell||!map.getHeight)return;
+    const floor=space;
+    const seat=floor?.seats?.find(s=>!s.occupied&&!actors.some(a=>a.seat===s));
     let found=false,x,z,y;
-    for(let j=0;j<56;j++){
+    if(seat&&actors.length<5){
+      floor.root.localToWorld(point.set(seat.x,0,seat.z));
+      ({x,y,z}=point);found=true;
+    }
+    for(let j=0;!found&&j<56;j++){
       const f=7+Math.random()*19,l=(next%2?-1:1)*(3+Math.random()*13);
       x=p.x+f*Math.sin(p.yaw)+l*Math.cos(p.yaw);z=p.z+f*Math.cos(p.yaw)-l*Math.sin(p.yaw);
-      y=map.getHeight(x,z);
-      if((j>34||map.getCell(x,z)===3)&&valid(x,z,y)&&!actors.some(a=>a.root.position.distanceToSquared(point.set(x,y,z))<9)){found=true;break;}
+      y=floor?floor.root.position.y:map.getHeight(x,z);
+      if(valid(x,z,y)&&!actors.some(a=>a.root.position.distanceToSquared(point.set(x,y,z))<9)){found=true;break;}
     }
     if(!found)return;
-    const i=order[next++%order.length],driver=drivers[i];
+    const i=next++%30,female=i%2===0;
+    const file=(female?'Female':'Male')+'_Adult_'+String(1+Math.floor(i/2)).padStart(2,'0');
+    const sitting=seat&&actors.length<5?seat:null;
     loading=true;
     try{
-      const model=await loader.loadAsync(new URL('./assets/people/'+driver.file+'.glb',import.meta.url).href);
-      const a=prepareDriver(i,model);
-      if(disposed||map!==data()){remove(a);return;}
-      a.root.position.set(x,y,z);a.root.rotation.y=p.yaw+Math.PI;
-      Object.assign(a,{armed:i===5||i===7,cool:.67,life:2,female:[2,4,6].includes(i),yaw:a.root.rotation.y,mode:'walk',time:0,brave:i===7||i===5||Math.random()<.2,hit:0,pace:1.05+Math.random()*.54});
+      const model=await loader.loadAsync(new URL('./assets/city/'+file+'.glb',import.meta.url).href);
+      const a=cityWalker(model.scene);
+      if(disposed||map!==data()||floor!==space){remove(a);return;}
+      a.root.position.set(x,y,z);a.root.rotation.y=sitting?floor.root.rotation.y+sitting.yaw:p.yaw+Math.PI;
+      if(sitting){if(sitting.occupied){remove(a);return;}sitting.occupied=true;a.animate(1,0,true);}
+      Object.assign(a,{seat:sitting,armed:!floor&&(i%6===1||i%13===5),cool:.67,life:2,female,yaw:a.root.rotation.y,mode:'walk',time:0,brave:i===7||i===5||Math.random()<.2,hit:0,pace:1.05+Math.random()*.54});
       actors.push(a);scene.add(a.root);
     }catch(err){console.warn('Pedestrian',err);}finally{loading=false;}
   }
@@ -49,7 +69,7 @@ export function streetCast({scene,course,audio,disposeScene,message,fx,struck}){
       const d=point.distanceTo(ray.origin);
       if(d>=nearest)continue;
       let clear=true;
-      for(let t=.5;t<d;t+=.55){
+      for(let t=.5;!space&&t<d;t+=.55){
         ray.at(t,point);
         if(data().getCell(point.x,point.z)===5){clear=false;break;}
       }
@@ -59,30 +79,44 @@ export function streetCast({scene,course,audio,disposeScene,message,fx,struck}){
       if(!a.root.visible||a.fall)continue;
       const d=Math.hypot(a.root.position.x-p.x,a.root.position.z-p.z);
       if(d>30&&a!==hit)continue;
+      if(a.seat){
+        const seat=a.seat;seat.occupied=false;a.seat=null;
+        space.root.localToWorld(point.set(seat.x,0,seat.z+.82));
+        a.root.position.copy(point);
+      }
       a.mode=a.armed?'return':a.brave&&a!==hit?'fight':'flee';a.time=4+Math.random()*5;
       if(a===hit){
         a.hit=.58;a.life--;fx.spatter(a.root.position,a.root.position.y);
         if(a.life<=0){
-          a.fall=fallBody(a,ray.direction,(x,z)=>T.MathUtils.clamp(data().getHeight(x,z),a.root.position.y-.22,a.root.position.y+.22));
+          a.fall=fallBody(a,ray.direction,(x,z)=>space?space.root.position.y:T.MathUtils.clamp(data().getHeight(x,z),a.root.position.y-.22,a.root.position.y+.22));
           a.down=0;if(a.gun)a.gun.visible=false;
         }
       }
       if(d<dist||a===hit){speaker=a;dist=a===hit?0:d;}
     }
     if(speaker&&voice<=0){
-      voice=2.46;audio.shout(speaker.female,speaker.mode==='fight'||speaker.mode==='return'?1:speaker===hit?0:Math.random()<.5?2:3);
+      voice=2.5;
+      const pool=speaker.mode==='fight'||speaker.mode==='return'?[0,1,5]:speaker===hit?[0,3,6]:[2,3,4,5,6,7];
+      const choices=pool.filter(k=>k!==previousLine);
+      previousLine=choices[Math.floor(Math.random()*choices.length)];
+      audio.shout(speaker.female,previousLine);
     }
     return !!hit;
   }
-  function update(dt,p,hide=false){
+  function update(dt,p,hide=false,interior=null){
+    if(space!==interior){
+      actors.forEach(remove);actors.length=0;space=interior;wait=0;
+    }
+    const capacity=space?(space.large?10:1):14;
     wait-=dt;voice-=dt;
-    if(!hide&&!loading&&wait<=0&&actors.length<3&&Math.abs(p.v)<19){wait=1.4;spawn(p);}
+    if(!hide&&!loading&&wait<=0&&actors.length<capacity&&Math.abs(p.v)<19){wait=.48;spawn(p);}
     for(let i=actors.length-1;i>=0;i--){
       const a=actors[i],pos=a.root.position,dx=p.x-pos.x,dz=p.z-pos.z,d=Math.hypot(dx,dz);
       if(d>69){remove(a);actors.splice(i,1);continue;}
       a.root.visible=!hide;
       if(a.gun)a.gun.visible=false;
       if(hide)continue;
+      if(a.seat){a.animate(dt,0,true);continue;}
       if(a.fall){
         a.fall(dt);a.down+=dt;
         if(a.down>.74&&!a.pooled){a.pooled=true;fx.spatter(a.arms[0][0].getWorldPosition(point),pos.y,true);}
@@ -107,16 +141,34 @@ export function streetCast({scene,course,audio,disposeScene,message,fx,struck}){
       a.time-=dt;a.hit=Math.max(0,a.hit-dt);
       if(a.time<=0)a.mode='walk';
       const fight=a.mode==='fight',walking=a.mode==='walk',punch=fight&&d<1.26;
-      if(!walking)a.yaw=Math.atan2(dx,dz)+(fight?0:Math.PI);
+      const desired=walking?a.yaw:Math.atan2(dx,dz)+(fight?0:Math.PI);
       const speed=punch||a.hit>.29?0:walking?a.pace:fight?3.28:4.46;
       let travel=0;
-      for(const offset of [0,1.1,-1.1,1.83,-1.83,Math.PI]){
-        const dir=a.yaw+offset,u=Math.sin(dir),v=Math.cos(dir);
-        if(!valid(pos.x+.46*u,pos.z+.46*v,pos.y))continue;
-        a.yaw=dir;
-        if((d<1.15&&!punch&&u*dx+v*dz>0)||actors.some(b=>b!==a&&Math.hypot(pos.x+u*.47-b.root.position.x,pos.z+v*.47-b.root.position.z)<.68)) {a.yaw+=1.27;break;}
-        travel=speed;pos.x+=u*speed*dt;pos.z+=v*speed*dt;
-        pos.y=T.MathUtils.damp(pos.y,data().getHeight(pos.x,pos.z),18,dt);break;
+      a.routeTime=(a.routeTime||0)-dt;
+      if(a.routeTime<=0||!valid(pos.x+Math.sin(a.yaw)*.4,pos.z+Math.cos(a.yaw)*.4,pos.y)){
+        let best=-Infinity;
+        const previous=a.yaw;
+        for(let j=0;j<16;j++){
+          const yaw=desired+j*Math.PI/8,u=Math.sin(yaw),v=Math.cos(yaw);
+          let range=0;
+          for(let t=.36;t<=6;t+=.45){
+            if(!valid(pos.x+t*u,pos.z+t*v,pos.y))break;
+            range=t;
+          }
+          if(range<.35)continue;
+          const score=range+Math.cos(yaw-desired)*(walking?2.8:5)+Math.cos(yaw-previous)*1.5;
+          if(score>best){best=score;a.yaw=yaw;}
+        }
+        a.routeTime=walking?1.25:.44;
+      }
+      const u=Math.sin(a.yaw),v=Math.cos(a.yaw),step=Math.min(dt,.1)*speed;
+      const busy=actors.some(b=>b!==a&&Math.hypot(pos.x+u*.5-b.root.position.x,pos.z+v*.5-b.root.position.z)<.66);
+      if(!busy&&!(d<1.15&&!punch&&u*dx+v*dz>0)&&valid(pos.x+u*step,pos.z+v*step,pos.y)){
+        travel=speed;pos.x+=u*step;pos.z+=v*step;
+        if(!space)pos.y=T.MathUtils.damp(pos.y,data().getHeight(pos.x,pos.z),18,dt);
+        a.blocked=0;
+      }else if(busy&&(a.blocked=(a.blocked||0)+dt)>.75){
+        a.yaw+=Math.PI*.5;a.blocked=0;a.routeTime=0;
       }
       const angle=a.yaw-a.root.rotation.y;
       a.root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-11*dt));

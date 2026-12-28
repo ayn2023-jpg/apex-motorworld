@@ -210,9 +210,9 @@ export function makeAudio(volume,initialMix={}) {
   const streetVoices=new Map();
   async function shout(female,index){
     wake();if(!context||!active)return false;
-    const key=female?'b':'a';
+    const key=index>=4?'react-'+Number(female):female?'street-b':'street-a';
     try{
-      if(!streetVoices.has(key))streetVoices.set(key,fetch(new URL('./assets/people/street-'+key+'.wav',import.meta.url))
+      if(!streetVoices.has(key))streetVoices.set(key,fetch(new URL('./assets/people/'+key+'.wav',import.meta.url))
         .then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b)));
       const clip=await streetVoices.get(key);
       if(!active||context.state==='closed')return false;

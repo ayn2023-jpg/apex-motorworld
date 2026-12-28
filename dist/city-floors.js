@@ -1,0 +1,157 @@
+import * as T from './vendor/three.module.js';
+import {placeModel} from './city-models.js';
+import {fixtures} from './concourse.js';
+
+export function district(a,n,plan,ground=plan){
+  if(a.station)return 'station';
+  const kind=String(a.amenity||a.shop||a.office||'').toLowerCase();
+  if(kind==='mall')return 'mall';
+  if(n===1&&['restaurant','cafe','bar'].includes(kind))return 'dining';
+  if((ground.category==='shop'||a.landmark)&&n<=2)return 'mall';
+  if(a.levels>=4&&n===3)return 'dining';
+  if(a.office||a.landmark)return 'office';
+  if(['home','penthouse','hotel'].includes(plan.category))return 'home';
+  if(['cafe','nightlife','dining'].includes(plan.category))return 'dining';
+  return plan.category==='shop'?'mall':'office';
+}
+
+export function furnishFloor(r,a,n,box,fill){
+  const {root,half:w,depth:d,step:h}=r;
+  const wall=(x,z,width,depth)=>{
+    const mesh=box(root,width,h,depth,x,h/2,z,'#eee4d4');
+    mesh.material=r.plaster;
+    r.objects.push({x,z,d:width,w:depth});
+  };
+  const prop=(name,x,z,width,y=0,yaw=0)=>placeModel(root,name,x,z,width,y,yaw);
+  const block=(x,z,width,depth)=>r.objects.push({x,z,d:width,w:depth});
+  const office=r.kind==='office',dining=r.kind==='dining';
+  r.objects=[];r.sockets=[];r.portables=[];r.seats=[];
+  r.plan={name:office?'Office suites':dining?'Restaurant & kitchen':'Apartments'};
+  r.tick=()=>{};
+  // Keep the stair opening in the same lane as the walkable flight.
+  for(const dir of [-1,1]){
+    const y=dir<0?-.08:h-.08;
+    const color=dir>0?'#eaeae7':office?'#747e83':dining?'#986a49':'#b49475';
+    if(n+dir<1||n+dir>a.levels)box(root,w*2,.16,d,0,y,-d/2,color);
+    else{
+      box(root,w*2,.16,d-7.94,0,y,-(d-7.94)/2,color);
+      box(root,w-4.88,.16,7.94,dir*(w+4.88)/2,y,-d+3.97,color);
+      box(root,w+3.02,.16,7.94,-dir*(w-3.02)/2,y,-d+3.97,color);
+    }
+  }
+  for(const s of [-1,1]){
+    wall(s*w,-d/2,.12,d);
+    wall(s*(w+1.05)/2,-d,w-1.05,.12);
+    if(n+s>=1&&n+s<=a.levels){
+      for(let i=0;i<24;i++)box(root,1.86,.19,.29,s*3.95,s*(i+.5)*h/24,-d+7.8-i*.28,'#a59987');
+    }
+  }
+  const light=r.light;light.position.set(0,h-.5,-d*.4);light.intensity=48;light.distance=21;
+  if(office){
+    let desk=0;
+    for(const s of [-1,1]){
+      for(let z=-3.2;z>-d+9&&desk<40;z-=3.65){
+        for(let x=3.4;x<w-1.8&&desk<40;x+=3.4){
+          const u=x*s;
+          prop('office-divider',u,z-.67,2.25);
+          prop('office-desk',u,z,1.64);
+          prop('office-chair',u,z+1.07,.69,0,Math.PI);
+          prop('desk-lamp',u-.59,z-.08,.29,.76);
+          prop('stapler',u+.54,z+.22,.16,.76);
+          prop('office_folder',u+.55,z-.2,.31,.76);
+          prop('desk-organizer',u-.56,z+.23,.18,.76);
+          block(u,z-.23,2.26,1.29);block(u,z+1.07,.7,.7);
+          const seat={kind:'seat_socket',label:'sit',x:u,z:z+1.07,angle:Math.PI,yaw:Math.PI,height:1};
+          r.seats.push(seat);r.sockets.push(seat);
+          desk++;
+        }
+      }
+      prop('filing-cabinet',s*6,-d+1,.85);
+      prop('printer',s*7.6,-d+1,.86);
+      prop('whiteboard',s*7,-d+.24,2,1.32);
+      prop('water-cooler',s*2,-d+2,.58);
+      prop('coat-rack',s*(w-2),-2,.7);
+      prop('blinds',s*2.55,-.16,2.3,1.78,Math.PI);
+    }
+    fixtures(r,h,true);
+  }else if(dining){
+    for(const s of [-1,1]){
+      const x=s*(w-3.05);
+      for(let j=0;j<4;j++){
+        const z=-3.7-j*2.5;
+        prop('cafe-counter',x,z,2.5,0,-s*Math.PI/2);
+        prop(['coffee-machine','deep-fryer','environment_bottles','cash-register-cafe'][j],x,z,.53,1.01);
+        prop('bar-stool',x-s*1.15,z,.54);
+        if(!j)prop('metal_tray',x,z-.72,.48,1.02);
+        block(x,z,1.14,2.45);
+      }
+      prop('menu-board',x,-1.35,.85);
+      for(let z=-4;z>-d+9;z-=3.7){
+        const u=s*3.1;
+        prop('cafe-table',u,z,1.08);block(u,z,1.12,1.12);
+        for(const dir of [-1,1]){
+          if(z===-4){
+            prop('sofa_double',u,z+dir*.99,1.72,0,dir>0?Math.PI:0);
+            block(u,z+dir*.99,1.72,.7);
+          }else prop('environment_stool',u,z+dir*.91,.51);
+          prop('environment_plate',u,z+dir*.29,.29,.79);
+          prop('cutlery-set',u+.22,z+dir*.27,.17,.8);
+        }
+        prop('menu',u-.35,z+.26,.18,.8);
+        prop('condiment-bottles',u-.31,z,.2,.8);
+        prop('napkin-dispenser',u+.31,z,.21,.8);
+        prop('cafe-pendant-lamp',u,z,.62,h-1.18);
+      }
+      prop('decoration_plant1',s*2,-d+2,.84);
+    }
+  }else{
+    const suites=[];
+    for(const side of [-1,1]){
+      for(let j=0;j<Math.min(3,Math.floor((d-8)/9));j++){
+        const x=side*(w-4.2),z=-.55-j*9;
+        const content=new T.Group();
+        content.position.set(x,0,z);root.add(content);
+        const suite={apartment:true,content,light:new T.PointLight(0xffebc7,5,7)};
+        suite.light.position.set(0,2.8,-3);content.add(suite.light);
+        fill(suite,10+(j*3+n+(side+1))%10,r.key+'/'+side+'/'+j);
+        suites.push(suite);
+        prop('coffee_table',x,z-3.25,.84);
+        block(x,z-3.25,.84,.62);
+        prop('dining-table',x-side*2.47,z-1.25,1.13);
+        block(x-side*2.47,z-1.25,1.13,.84);
+        for(const list of ['objects','sockets','portables'])for(const o of suite[list])r[list].push({...o,x:o.x+x,z:o.z+z});
+        wall(x,z-8.5,7.8,.12);
+        wall(x-side*3.45,z-5.46,.1,5.98);
+        prop('curtains',x,z-.06,2.1,.27,Math.PI);
+        prop('nightstand',x+side*2.35,z-6.9,.63);
+        prop('desk-lamp',x+side*2.35,z-6.9,.34,.62);
+      }
+    }
+    r.tick=dt=>suites.forEach(s=>s.tick(dt));
+  }
+  for(const side of [-1,1])for(let z=-2;z>-d+3;z-=6)prop('potted_plant',side*(w-1.06),z,.78);
+}
+
+export function mallProps(r){
+  const {root,half:w,depth:d}=r;
+  for(const s of [-1,1]){
+    const x=s*(w-4);
+    for(let z=-5,j=0;z>-d+4;z-=6.4,j++){
+      const name=['cash_register','clothes-rack','stylized-mannequin','vending-machine','atm'][j%5];
+      placeModel(root,name,x,z,j%5===0?.55:1.04,j%5===0?.98:0,-s*Math.PI/2);
+    }
+    placeModel(root,'trashcan',s*(w-1.6),-1.6,.51);
+    if(d>30){
+      const u=s*(w-3.2);
+      placeModel(root,'cafe-table',u,-d+5.5,1.03);
+      for(const end of [-1,1])placeModel(root,'bar-stool',u+end*.89,-d+5.5,.48);
+      r.objects.push({x:u,z:-d+5.5,d:2.36,w:1.1});
+    }
+    placeModel(root,'wet-floor-sign',s*2.7,-2.2,.41);
+    placeModel(root,'street-planter',s*(w-4),-d+2,1.07);
+  }
+  if(r.floor===1&&d>27){
+    placeModel(root,'fountain',0,-d*.55,3.35);
+    r.objects.push({x:0,z:-d*.55,d:3.35,w:3.35});
+  }
+}

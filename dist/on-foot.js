@@ -265,7 +265,9 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     rooms.followHand?.(current.hand,dt);
   }
   function cameraView(camera,pitch,floor,wall,aiming=false,armed=false,scope=false){
-    camera.layers.set(inside?6:0);
+    camera.layers.set(0);
+    if(rooms.nearby)camera.layers.enable(6);
+    if(rooms.liftView?.(camera)){current.root.visible=false;return;}
     if(armed){
       camera.position.copy(pos);
       camera.position.y+=seated?1.05:1.61+liftY*.83;
@@ -301,7 +303,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     get inside(){return inside;},
     get busy(){return !!passage||!!seated||rooms.carrying||!!rooms.inLift;},
     get actor(){return current;},get inLift(){return rooms.inLift;},
-    floorKey:code=>rooms.floorKey(code),wallHit:ray=>rooms.wallHit(ray),shatter:ray=>rooms.shatter(ray),
+    get space(){return rooms.space;},selectFloor:rooms.selectFloor,floorKey:code=>rooms.floorKey(code),wallHit:ray=>rooms.wallHit(ray),paneHit:rooms.paneHit,shatter:rooms.shatter,
     enter:()=>select(current?1-index:index),
     interact(){
       if(passage?.entering)return;

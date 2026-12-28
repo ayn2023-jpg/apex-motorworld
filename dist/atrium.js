@@ -1,3 +1,4 @@
+import {placeModel} from './city-models.js';
 import * as T from './vendor/three.module.js';
 import {fixtures,concourse} from './concourse.js';
 const {clamp}=T.MathUtils;
@@ -18,7 +19,7 @@ export function makeAtrium(room,a,n,fill){
   function beam(x,y,z,sx,sy,sz,color,angle=0,lit=false){
     (lit?lamps:batch).push([x,y,z,sx,sy,sz,color,angle]);
   }
-  const box=own(new T.BoxGeometry()),leaf=own(new T.SphereGeometry(1,12,8)),leaves=[];
+  const box=own(new T.BoxGeometry());
   const glass=own(new T.MeshPhysicalMaterial({color:0x96d7e3,transparent:true,opacity:.29,depthWrite:false,
     side:T.DoubleSide,roughness:.13,metalness:.18,clearcoat:.7}));
   const panes=room.panes=[];
@@ -107,16 +108,9 @@ export function makeAtrium(room,a,n,fill){
   }
   for(let j=1;j<d;j+=2.2)beam(0,roof-.26,-j,w*.92,.13,.095,gold);
   for(const s of [-1,1]){
-    // Curtain wall, city silhouettes and glass balustrades.
-    beam(s*(w+5),4,-d/2,.2,23,d+1,0x8cc3df,0,true);
-    for(let j=1;j<d;j+=2){
-      const tall=3+Math.sin(j*14+s)*2.4-n*.085;
-      beam(s*(w+2.9),tall-5,-j,1.4,10,1.92,0x647883);
-      for(let k=0;k<5;k++)beam(s*(w+2.17),tall-.6-k*1.36,-j,.06,.64,1.6,k%3?0xacc5cf:0xefdca2,0,true);
-      beam(s*w,roof/2,-j,.12,roof,.12,bronze);
-    }
+    for(let j=1;j<d;j+=2)beam(s*w,roof/2,-j,.12,roof,.12,bronze);
     for(let j=2;j<d;j+=4)pane(s*w,roof/2,-j,.06,roof,3.98);
-    beam(s*(w/2+.62),roof/2,0,w-1.24,roof,.24,limestone);
+    if(roof>h)beam(s*(w/2+.62),(roof+h)/2,0,w-1.24,roof-h,.24,limestone);
     beam(s*(w/2+.64),roof/2,-d,w-1.28,roof,.25,limestone);
     beam(s*(w-1.18),roof/2,-d/2,.74,roof,d,0x5e483b);
     for(let z=-5;z> -d+3;z-=6.4){
@@ -127,13 +121,7 @@ export function makeAtrium(room,a,n,fill){
       beam(x,3.42,z,.86,.062,.86,0xffdc93,0,true);
       beam(x,4.04,z,.95,.44,.95,bronze);
       const px=x-s*.88;
-      beam(px,.39,z,.84,.78,.84,0x61503e);
-      beam(px,.79,z,.78,.04,.78,0x302d23);
-      for(let j=0;j<19;j++){
-        const angle=j*2.4,r=.15+j*.014;
-        leaves.push([px+r*Math.sin(angle),1.16+.22*Math.sin(j),z+r*Math.cos(angle),.11,.55,.07,
-          [0x287557,0x6c9146,0x1f5238][j%3],.33+j*.049,angle]);
-      }
+      placeModel(root,'decoration_plant1',px,z,.91);
     }
     for(let level=0;level<steps;level++){
       const y=level*h;
@@ -174,8 +162,8 @@ export function makeAtrium(room,a,n,fill){
     for(const s of [-1,1])beam(s*.6,roof-.8,-i,.02,1.5,.02,bronze);
   }
   if(a.levels>1)sign('L I F T     /     '+String(n).padStart(2,'0'),0,3.19,-d+.18,0,3.9,'#283243');
-  beam(0,roof/2+1.32,0,2.6,roof-2.64,.24,ink);
-  sign('E X I T',0,3,-.15,Math.PI,2.34,'#1a604d');
+  if(roof>h)beam(0,(roof+h)/2,0,2.6,roof-h,.24,ink);
+
   // Walkable separate stair flights on opposite sides of the lift.
   for(const s of [-1,1]){
     if(n+s<1||n+s>a.levels)continue;
@@ -210,7 +198,7 @@ export function makeAtrium(room,a,n,fill){
       room.sockets.push({kind:'seat_socket',label:'bench',x:s*x,z,height:1,angle:s>0?0:Math.PI});
     }
   }
-  stamp(batch,box,steel);stamp(lamps,box,glow);stamp(leaves,leaf,steel);
+  stamp(batch,box,steel);stamp(lamps,box,glow);
   room.plan={name:a.landmark||suites[1]?.plan.name||'Hudson Galleria'};
   room.tick=dt=>{room.roll(dt);suites.forEach(s=>s.tick(dt));};
   room.cleanup=()=>resources.forEach(r=>r.dispose());

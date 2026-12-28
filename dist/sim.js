@@ -482,11 +482,12 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     kickBack=Math.min(.085,kickBack+[0,.033,.026,.071,.029,.014][gearIndex]);
     fx.fire(gearModel,gearIndex,walker.position.y,walker.inside,!ammo[gearIndex]);
     if(!ammo[gearIndex])reload();
-    camera.updateMatrixWorld();shotRay.layers.set(walker.inside?6:0);shotRay.setFromCamera(center,camera);
+    camera.updateMatrixWorld();shotRay.layers.set(0);shotRay.layers.enable(6);shotRay.setFromCamera(center,camera);
     shotRay.far=145;const wall=walker.wallHit(shotRay);
     shotRay.far=wall?.distance??145;
-    if(walker.inside&&walker.shatter(shotRay)){hitTime=now;audio.glass();}
-    else if(!walker.inside&&cast?.shot(shotRay.ray,walker.pose,shotRay.far))hitTime=now;
+    const pane=walker.paneHit(shotRay);
+    if(cast?.shot(shotRay.ray,walker.pose,pane?.distance??shotRay.far))hitTime=now;
+    else if(pane&&walker.shatter(shotRay,pane)){hitTime=now;audio.glass();}
     else if(wall)fx.mark(wall,walker.inside);
   }
   function setGear(index){
@@ -512,6 +513,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(rangeHud.hidden){gearAim=trigger=false;if(dial.open)dial.close();}
     if(isDialogOpen())releaseLook();
     rangeHud.toggleAttribute('data-hit',performance.now()-hitTime<185);
+    rangeHud.toggleAttribute('data-locked',document.pointerLockElement===canvas&&!dial.open);
     rangeHud.toggleAttribute('data-armed',!!gearIndex&&!dial.open);
     rangeHud.toggleAttribute('data-aim',!rangeHud.hidden&&gearAim&&gearIndex>0);
     rangeHud.toggleAttribute('data-scope',gearAim&&gearIndex===3);
@@ -617,6 +619,15 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function pointerDown(e) {
     if(controlsLocked||isDialogOpen())return;
+    if(walker?.inLift){
+      if(e.button===0){
+        const rect=canvas.getBoundingClientRect();
+        screenPointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
+        walker.selectFloor(camera,screenPointer);
+        if(!walker.inLift)lockLook();
+      }
+      return;
+    }
     if(walker?.active){lockLook();return;}
     const screens=flight?(flightCamera===1&&flightDeck.consoleSurfaces):boat?(boatCabin&&boatDeck.consoleSurfaces):cameraMode===1&&visual.consoleSurfaces;
     if(!walker?.active&&e.button===0&&screens?.length){
@@ -643,6 +654,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function pointerMove(e) {
     if(controlsLocked||isDialogOpen()){disarmMouse();return;}
     if(walker?.active&&e.pointerType==='mouse'){
+      if(walker.inLift||document.pointerLockElement!==canvas)return;
       if(dial.open){dial.move(e.movementX,e.movementY);return;}
       const speed=gearAim?(gearIndex===3?.00085:.0021):.0035;
       lookYaw-=clamp(e.movementX,-180,180)*speed;
@@ -740,8 +752,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }
   function keydown(e) {
     if(walker?.active&&!controlsLocked&&!isDialogOpen()&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
-      if(walker.inLift&&/^(Digit[0-9]|Numpad[0-9]|Enter|NumpadEnter|Backspace|KeyE)$/.test(e.code)){
-        e.preventDefault();if(!e.repeat){const result=walker.floorKey(e.code);if(typeof result==='string')message(result);}return;
+      if(walker.inLift&&e.code==='KeyE'){
+        e.preventDefault();if(!e.repeat){const result=walker.floorKey(e.code);if(!walker.inLift)lockLook();if(typeof result==='string')message(result);}return;
       }
       if(e.code==='Tab'){
         e.preventDefault();if(!e.repeat&&!walker.busy){trigger=gearAim=false;dial.show(gearIndex,limit());audio.rangeSelect();}return;
@@ -1069,6 +1081,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     visual.update(state,walker?.active?0:cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),canOpenMap:open,trial,lap,groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
     updateGear();
     if(walker?.active){
+      if(walker.inLift)releaseLook();
       setCameraLens(gearAim?rangeGear[gearIndex].zoom:61,.05,16000*(viewDistances[options.viewDistance]??1));
       walker.cameraView(camera,orbitPitch-kickBack,cameraFloor,cameraWall,gearAim,armed(),gearAim&&gearIndex===3);
       aimBlend=THREE.MathUtils.damp(aimBlend,gearAim?1:0,19,dt);
@@ -1156,7 +1169,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       walker.step(dt,enabled,pad,orbitYaw,armed());
     }
     kickBack*=Math.exp(-dt*11);fx.tick(dt,walker?.inside);
-    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||walker?.inside));
+    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||walker?.inLift),walker?.space);
     if(dt>0&&open&&!walker?.active){
       const targetState=flight?.state??boat?.state??state;
       const airResponse=world.airports?.updateResponse(targetState,gameTime,options.pursuit==='six'&&wantedHeat>5);

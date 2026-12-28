@@ -1,0 +1,36 @@
+CC0 models by Quaternius, Kenney, Kay Lousberg (KayKit) and The Base Mesh. Source paths relative to https://github.com/Papyszoo/CC0-Public-Domain-Models/tree/main/
+packs/kaykit-restaurant-bits/models/menu/menu.glb
+packs/kenney-car-kit/models/cone/cone.glb
+packs/kenney-car-kit/models/taxi/taxi.glb
+packs/kenney-furniture-kit/models/bench/bench.glb
+packs/kenney-furniture-kit/models/potted_plant/potted_plant.glb
+packs/kenney-mini-arcade/models/cash_register/cash_register.glb
+packs/kenney-retro-urban-kit/models/detail_dumpster_closed/detail_dumpster_closed.glb
+packs/quaternius-downtown-city-megakit/models/prop_bollard/prop_bollard.glb
+packs/quaternius-downtown-city-megakit/models/prop_manhole_cover/prop_manhole_cover.glb
+packs/quaternius-modularstreets/models/sign_no_parking/sign_no_parking.glb
+packs/quaternius-stylized-nature-megakit/models/common_tree_1/common_tree_1.glb
+packs/quaternius-stylized-nature-megakit/models/common_tree_2/common_tree_2.glb
+packs/quaternius-stylized-nature-megakit/models/common_tree_3/common_tree_3.glb
+packs/quaternius-stylized-nature-megakit/models/common_tree_4/common_tree_4.glb
+packs/quaternius-stylized-nature-megakit/models/common_tree_5/common_tree_5.glb
+packs/quaternius-stylized-nature-megakit/models/pine_1/pine_1.glb
+packs/quaternius-stylized-nature-megakit/models/pine_2/pine_2.glb
+packs/quaternius-stylized-nature-megakit/models/pine_3/pine_3.glb
+packs/quaternius-stylized-nature-megakit/models/pine_4/pine_4.glb
+packs/quaternius-stylized-nature-megakit/models/pine_5/pine_5.glb
+packs/quaternius-sushirestaurantkit/models/decoration_plant1/decoration_plant1.glb
+packs/quaternius-sushirestaurantkit/models/environment_bottles/environment_bottles.glb
+packs/quaternius-sushirestaurantkit/models/environment_plate/environment_plate.glb
+packs/quaternius-sushirestaurantkit/models/environment_stool/environment_stool.glb
+packs/the-base-mesh/models/office_folder/office_folder.glb
+packs/the-base-mesh/models/stapler/stapler.glb
+packs/kenney-furniture-kit/models/kitchen_microwave/kitchen_microwave.glb
+packs/kenney-furniture-kit/models/trashcan/trashcan.glb
+packs/quaternius-furniture/models/coffee_table/coffee_table.glb
+packs/the-base-mesh/models/metal_tray/metal_tray.glb
+packs/quaternius-furniture/models/sofa_double/sofa_double.glb
+
+Plaster texture from Poly Haven, CC0, https://polyhaven.com/a/rough_plaster_03
+Adult pedestrian rigs, Microsoft Rocketbox, https://github.com/microsoft/Microsoft-Rocketbox
+Converted to GLB with embedded textures. See ROCKETBOX-LICENSE.txt for MIT terms.

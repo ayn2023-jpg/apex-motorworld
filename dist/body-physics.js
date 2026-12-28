@@ -48,7 +48,7 @@ export function jumpBody(){
 export function fallBody(actor,direction,ground){
   const root=actor.root,nodes=[],edges=[],index=new Map();
   root.updateMatrixWorld(true);
-  for(const name of ['Hips','Spine','Chest','Neck','Head','ArmL','ElbowL','HandL','ArmR','ElbowR','HandR','UpperLegL','LowerLegL','FootL','UpperLegR','LowerLegR','FootR']){
+  for(const name of ['Hips','Spine','Back','Chest','Neck','Head','ShoulderL','ShoulderR','ArmL','ElbowL','HandL','ArmR','ElbowR','HandR','UpperLegL','LowerLegL','FootL','UpperLegR','LowerLegR','FootR']){
     const aliases={
       ArmL:'LeftArm',ElbowL:'LeftForeArm',HandL:'LeftHand',
       ArmR:'RightArm',ElbowR:'RightForeArm',HandR:'RightHand',
@@ -97,7 +97,7 @@ export function fallBody(actor,direction,ground){
     const hips=index.get('Hips');
     hips.bone.position.copy(hips.bone.parent.worldToLocal(temp.copy(hips.p)));
     for(const [a,b,,drive] of edges){
-      if(!drive||/UpperLeg|UpLeg|^(Left|Right)?Arm/.test(b.bone.name))continue;
+      if(!drive||/Shoulder|UpperLeg|UpLeg|^(Left|Right)?Arm/.test(b.bone.name))continue;
       const bone=a.bone;
       bone.getWorldPosition(temp);b.bone.getWorldPosition(w);
       rotation.setFromUnitVectors(w.sub(temp).normalize(),delta.subVectors(b.p,a.p).normalize());

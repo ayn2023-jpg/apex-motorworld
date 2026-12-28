@@ -1,3 +1,5 @@
+import {frontage,opening} from './city-front.js';
+import {treeStand,streetDetails} from './city-models.js';
 import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
 import {carveDoorways,releaseDoorways} from './rooms-nyc.js';
 import {cycleLight} from './winter.js';
@@ -522,6 +524,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
     shader.uniforms.roofSnow=environment.snow;
     shader.uniforms.bricks={value:textures.masonry};
     shader.uniforms.curtainWall={value:textures.curtainWall};
+    shader.uniforms.portalFrame=frontage;shader.uniforms.portalSize=opening;
     shader.uniforms.surveyRoof={value:aerial??textures.curtainWall};
     shader.uniforms.roofFrame={value:new THREE.Vector4(bounds.minX,bounds.minZ,bounds.width,bounds.depth)};
     if(!japan)Object.assign(shader.uniforms,{brickNormal:{value:textures.masonryNormal},
@@ -554,6 +557,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       uniform sampler2D bricks;
       uniform sampler2D curtainWall;
       uniform sampler2D surveyRoof;
+      uniform vec4 portalFrame,portalSize;
       ${japan?'':'uniform sampler2D brickNormal,brickRoughness,facadeRoughness;'}
       uniform vec4 roofFrame;
       float facadeRandom(vec2 v) {
@@ -564,6 +568,14 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
     `).replace('#include <color_fragment>',`#include <color_fragment>
       vec3 fn=normalize(vFacadeNormal);
       vec3 p=vFacade;
+      if(portalSize.y>0.0){
+        vec2 off=p.xz-portalFrame.xy;
+        float heightHere=p.y-portalSize.x;
+        float u=abs(dot(off,vec2(portalFrame.w,-portalFrame.z)));
+        bool door=portalSize.w>.5&&u<portalSize.z;
+        bool bay=u>portalSize.z&&u<portalSize.y&&heightHere>.36&&heightHere<2.48;
+        if(abs(dot(off,portalFrame.zw))<.24&&heightHere>-.08&&heightHere<2.62&&(door||bay))discard;
+      }
       float vertical=1.-smoothstep(.16,.65,abs(fn.y));
       vec3 tangent=normalize(vec3(-fn.z+.00001,0.,fn.x));
       float seed=vStyle;
@@ -1322,21 +1334,27 @@ function makeTileTrees(tile,data,quality,mats,course,debris) {
   wood.receiveShadow=true;leaves.receiveShadow=true;
   group.add(wood,leaves);
   const hidden=new THREE.Matrix4().makeScale(0,0,0);
+  const treeParts=[];
   const release=positions.map((p,i)=>{
     const key='tree/'+tile.x+'/'+tile.z+'/'+i;
-    const parts=[[wood,i],[leaves,i*3],[leaves,i*3+1],[leaves,i*3+2]];
+    const parts=treeParts[i]=[[wood,i],[leaves,i*3],[leaves,i*3+1],[leaves,i*3+2]];
     if(course.brokenProps.has(key)){
+      p.broken=true;
       for(const [mesh,index] of parts)mesh.setMatrixAt(index,hidden);
       return ()=>{};
     }
     const mass=80+p.height*15;
     const remove=course.addSolid({x:p.x,z:p.z,width:.51,depth:.51,yaw:0,breakable:{kind:'wood',threshold:8+p.height*.9,mass,release(event){
       course.brokenProps.add(key);remove();
-      debris.breakParts(parts,p,event,mass,p.height);
+      p.broken=true;debris.breakParts(parts,p,event,mass,p.height);
     }}});
     return remove;
   });
-  group.userData.removeSolids=()=>release.forEach(fn=>fn());
+  if(!data.leftHandTraffic)group.userData.detail=()=>{
+    delete group.userData.detail;
+    treeStand(group,positions,treeParts);
+  };
+  group.userData.removeSolids=()=>{group.userData.retired=true;release.forEach(fn=>fn());};
   return group;
 }
 const waterTint=`
@@ -1881,18 +1899,27 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
           setCoverage(item,item.group.visible&&detailedGround);
           if(item.lines)item.lines.visible=item.ground.visible&&(!flying||altitude<43);
           const streetLevel=!flying||altitude<55;
+          if(streetLevel&&item.distance<110&&!item.details){
+            item.details=new THREE.Group();
+            item.group.add(item.details);
+            streetDetails(item.tile,data,item.details);
+          }
+          if(item.details)item.details.visible=streetLevel&&item.distance<165;
           if(item.curb)item.curb.visible=streetLevel&&item.distance<(rich?730:high?540:370)*viewScale;
+          if(item.trees&&streetLevel&&item.distance<145)item.trees.userData.detail?.();
           if(item.trees)item.trees.visible=(!flying||altitude<120)&&item.distance<(rich?1120:high?760:490)*viewScale;
           if(item.props)item.props.visible=streetLevel&&item.distance<(rich?860:high?570:420)*viewScale;
           if(coarseFlight&&item.buildings)item.buildings.visible=false;
           if(!item.task&&item.distance>detailedRange+1200) {
             setCoverage(item,false);
             resident.delete(item);
+            if(item.trees)item.trees.userData.retired=true;
+            if(item.details){item.details.userData.retired=true;item.details.removeFromParent();item.details=null;}
             if(!data.leftHandTraffic)releaseDoorways(item.tile,data);
             item.group.traverse(o=>{
               o.userData.removeSolids?.();
               o.userData.release?.();
-              o.geometry?.dispose();
+              if(!o.userData.cityTree)o.geometry?.dispose();
               if(o.isInstancedMesh)o.dispose();
               if(o.material?.userData.terrainMask){o.material.userData.terrainMask.dispose();o.material.dispose();}
             });

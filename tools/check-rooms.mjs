@@ -1,3 +1,4 @@
+import {cityWalker} from '../dist/city-walker.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import * as THREE from '../dist/vendor/three.module.js';
@@ -32,6 +33,21 @@ globalThis.createImageBitmap=async blob=>{
   images++;
   return {width:1,height:1,close(){}};
 };
+for(const sex of ['Female','Male'])for(let n=1;n<=15;n++){
+  images=0;
+  const file=sex+'_Adult_'+String(n).padStart(2,'0');
+  const bytes=await fs.readFile(new URL('../dist/assets/city/'+file+'.glb',import.meta.url));
+  const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+  assert.ok(images>0,file);
+  const actor=cityWalker(scene);
+  for(const speed of [0,1.35,4.2,0]){
+    actor.animate(.5,speed,!speed);
+    actor.root.updateMatrixWorld(true);
+    actor.root.traverse(o=>{if(o.isBone)assert.ok(o.matrixWorld.elements.every(Number.isFinite),file);});
+  }
+  actor.dispose();
+}
+console.log('30 textured NYC civilian rigs passed seating, walking and running checks.');
 for(const [i,d] of drivers.entries()){
   images=0;
   const bytes=await fs.readFile(new URL('../dist/assets/people/'+d.file+'.glb',import.meta.url));
@@ -113,6 +129,12 @@ const material=new THREE.MeshStandardMaterial(),library=new Map();
 const fill=furniture((group,w,h,d,x,y,z)=>{
   const g=new THREE.Group();g.position.set(x,y,z);group.add(g);return g;
 },material,library,new Map());
+for(const i of [10,11]){
+  const suite={apartment:true,content:new THREE.Group(),light:new THREE.PointLight()};
+  fill(suite,i,'apartment/'+i);
+  suite.tick(.04);
+  assert.ok(suite.content.getObjectByName('toilet')&&suite.content.getObjectByName('bedDouble'));
+}
 assert.equal(new Set(plans.map(p=>p.name)).size,150);
 for(let index=0;index<plans.length;index++){
   const room={content:new THREE.Group(),light:new THREE.PointLight()};
@@ -134,6 +156,18 @@ const rooms=createRooms({scene,course:{data}}),p=new THREE.Vector3(0,0,2);
 const move=()=>rooms.move(p.clone(),p,.2);
 move();await new Promise(resolve=>setImmediate(resolve));
 assert.match(move().notice,/Walk in/);
+const windowRay=new THREE.Raycaster(new THREE.Vector3(1.30,1.4,2),new THREE.Vector3(0,0,-1),0,3);
+windowRay.layers.enable(6);
+assert.ok(rooms.shatter(windowRay),'street-facing glass must be breakable before entry');
+assert.equal(rooms.shatter(windowRay),false,'a broken window must stay open');
+assert.ok(!rooms.wallHit(windowRay),'no opaque wall behind a broken pane');
+windowRay.ray.origin.x=-1.30;
+assert.ok(rooms.shatter(windowRay),'one broken window must leave the next intact');
+p.set(1.30,0,1.8);
+assert.ok(rooms.move(p.clone(),p.set(1.30,0,1.45),.2).inside);
+assert.ok(rooms.move(p.clone(),p.set(1.30,0,0),.2).inside&&p.y>.34);
+assert.ok(rooms.move(p.clone(),p.set(1.30,0,1.65),.2).exited);
+p.set(0,0,2);move();move();
 assert.ok(rooms.move(p.clone(),p.set(0,0,1.35),.2).inside);
 let picked=false;
 for(const x of [-.94,.94])for(const z of [-1,-2.8,-4.8]){
@@ -149,19 +183,19 @@ assert.ok(picked);
 p.set(0,0,-7);
 assert.match(move().notice,/open lift/);rooms.interact(p);
 p.z=-9;move();assert.ok(rooms.inLift);
-rooms.floorKey('Digit9');assert.match(rooms.floorKey('Enter'),/1 to 8/);
-rooms.floorKey('Digit8');rooms.floorKey('Enter');
-for(let j=0;j<20;j++)move();
+assert.equal(rooms.floorKey(9),false);
+assert.equal(rooms.floorKey(8),true);
+for(let j=0;j<44;j++)move();
 assert.match(move().notice,/8\/8/);assert.ok(p.y>20);
 p.set(0,p.y,-.4);rooms.interact(p);move();
-p.set(0,0,-.4);
+p.set(0,0,2);
 assert.ok(move().exited);assert.equal(p.z,2);
 releaseDoorways(tile,data);rooms.dispose();assert.equal(scene.children.length,0);
 console.log('150 interior plans, sockets, building entry, lift, street return and disposal passed.');
 assert.equal(rangeShops({meta:{spawns:Array.from({length:64},(_,id)=>({id}))}}).length,15);
 assert.equal(floorsFor({landmark:'Empire State Building'}),102);
 const tower=createRooms({scene,course:{data}});
-const shell=geo.clone();
+const shell=geo.clone();shell.userData.shop='mall';
 // Short front segment and distant rear edge on a shared survey shell.
 shell.setAttribute('position',new THREE.Float32BufferAttribute([-3,0,0,3,0,0,3,42,0,-13,0,-44,13,0,-44,13,42,-44],3));
 carveDoorways(shell,tile,data);

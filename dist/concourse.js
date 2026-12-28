@@ -1,8 +1,9 @@
+import {placeModel} from './city-models.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 
 const stock=new Map();
-export function fixtures(room,roof){
+export function fixtures(room,roof,office=false){
   if(typeof document==='undefined')return;
   const {root,half:w,depth:d}=room;
   function prop(name,size,x,y,z,angle=0,hang=false){
@@ -27,6 +28,14 @@ export function fixtures(room,roof){
       holder.add(scene.clone(true));holder.scale.setScalar(scale);holder.rotation.y=angle;
       holder.position.set(x,y+(hang?-.5:.5)*e.y*scale,z);root.add(holder);
     });
+  }
+  if(office){
+    for(const seat of room.seats){
+      prop('computer_screen',.61,seat.x,.76,seat.z-1.17);
+      prop('computer_keyboard',.46,seat.x,.76,seat.z-.82);
+      prop('computer_mouse',.11,seat.x+.34,.76,seat.z-.82);
+    }
+    return;
   }
   for(const s of [-1,1]){
     for(let i=4;i<d-2;i+=7)prop('modern_ceiling_lamp_01',1.67,s*(w-6.9),roof-.18,-i,0,true);
@@ -70,18 +79,22 @@ export function concourse(room,n,levels,slab,beam,pane,own,box){
       }
     }
   }
-  const run=7.2,start=-4.65,tilt=Math.atan2(h,run),diagonal=Math.hypot(h,run);
+  const run=7.2,start=-4.65;
   const steel=own(new T.MeshStandardMaterial({color:0x535b62,roughness:.34,metalness:.47}));
   for(const s of [-1,1]){
     if(n+s<1||n+s>levels)continue;
     const x=s*(gap+1.14),z=start-run*.5,y=s*h*.5;
     const belt=own(new T.InstancedMesh(box,steel,27));belt.frustumCulled=false;root.add(belt);
-    for(const edge of [-1,1]){
-      const u=x+edge*.78;
-      beam(u,y+.93,z,.12,.095,diagonal,0x222931,s*tilt);
-      beam(u,y-.1,z,.15,.42,diagonal,gold,s*tilt);
-      for(let j=0;j<=12;j++)beam(u,s*h*j/12+.4,start-run*j/12,.045,1,.045,0xb9b6a5);
-    }
+    placeModel(root,'escalator',x,z,run,Math.min(0,s*h),s<0?Math.PI:0,(group,size)=>{
+      group.scale.set(1.72/size.x,(h+1.02)/size.y,run/size.z);
+      const rail=group.getObjectByName('escalator_glass_balustrade');
+      if(rail){
+        rail.userData.glass=true;
+        rail.userData.key=room.key+'/escalator/'+s;
+        rail.visible=!room.broken.has(rail.userData.key);
+        room.panes.push(rail);
+      }
+    });
     ramps.push({x,start,run,s,belt});
   }
   const obj=new T.Object3D();obj.scale.set(1.44,.17,.29);
