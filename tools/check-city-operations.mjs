@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import {ignition,sweptHit,escapeAssist,patrolUnit} from '../dist/city-operations.js';
+import {schedule,addElevatedRail} from '../dist/rail.js';
+import {findRoadRoute,routeLength,stitchJunctions} from '../dist/road-navigation.js';
+import {Group,PerspectiveCamera,Vector3} from '../dist/vendor/three.module.js';
+const read=name=>JSON.parse(zlib.gunzipSync(fs.readFileSync('dist/assets/manhattan/'+name+'.json.gz')));
+const meta=read('world'),traffic=read('traffic');
+assert.equal(stitchJunctions(traffic,()=>0),0);
+assert.ok(stitchJunctions(traffic,()=>2)>0);
+for(const [i,max] of [[13,14],[18,12],[48,20],[62,50]]){
+  const route=findRoadRoute({traffic},meta.spawns[4],meta.spawns[i]);
+  assert.ok(route?.length>3&&routeLength(route)<max*1000);
+}
+const s={v:0,gear:1,x:0,y:0,z:0,yaw:0},motor=ignition({idle:800});
+assert.ok(motor(s,.25)&&s.cranking&&s.rpm<300);
+assert.ok(motor(s,.6)&&s.rpm>1000);assert.ok(!motor(s,.8));
+const backup=escapeAssist(),scan={lead:{speed:0,gap:2},lane:{escape:true}};
+for(let i=0;i<40;i++)assert.ok(!backup(s,.1,scan,false,()=>false));
+assert.ok(backup(s,.1,scan,false,()=>true));assert.equal(s.gear,-1);
+backup(s,.1,scan,false,()=>false);assert.equal(s.gear,1);
+s.v=36;assert.ok(sweptHit(s,{x:.4,y:0,z:-4},.14));assert.ok(!sweptHit(s,{x:.4,y:8,z:-4},.14));
+const scene=new Group(),course={data:{getHeight:()=>0,getCell:()=>3},blocked:()=>false,addSolid(){}};
+const unit={x:0,y:0,z:0,yaw:0,police:true,speed:0},p={x:0,z:10,v:0,road:{y:0}};
+const officer={root:new Group(),animate(){},fade:{}};
+const patrol=patrolUnit(scene,{acquire:async()=>officer,remove(){}},course,()=>{});
+patrol.update([unit],p,1,.1);await Promise.resolve();
+for(let i=0;i<15;i++)patrol.update([unit],p,1,.1);
+assert.ok(unit.officerOut&&officer.root.position.z>4);
+for(let i=0;i<30;i++)patrol.update([unit],p,0,.1);
+assert.ok(!unit.officerOut);patrol.dispose();
+const rail=addElevatedRail(scene,course,JSON.parse(fs.readFileSync('dist/assets/manhattan/rail-7.json')),false);
+rail.update(new Vector3(),2);
+const rider=rail.board(rail.stops[0]);assert.ok(rider&&rider.exit());
+rider.view(new PerspectiveCamera(),0,0);
+rail.update(new Vector3(),35);assert.ok(!rider.exit());
+let previous=schedule(7000,0).center;
+for(let i=1;i<15000;i++){const run=schedule(7000,i/10);assert.ok(Math.abs(run.center-previous)<1.71);previous=run.center;}
+console.log('Boroughs, ignition, reverse interlock, swept collision, officer pursuit and rail tests passed');

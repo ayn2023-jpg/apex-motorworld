@@ -109,6 +109,7 @@ export function hudsonLight(renderer,quality={}){
   };
   const target=(depth=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:depth,
     ...(depth?{depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)}:{})});
+  const basePerformance=quality.performance;
   const hdr=target(true),snapshot=target(true),gi=target();
   const down=Array.from({length:quality.performance?3:4},()=>target()),up=down.slice(1).map(()=>target());
   const size=new T.Vector2(),lens=new T.Vector4(),invFocal=new T.Vector2();
@@ -170,7 +171,7 @@ export function hudsonLight(renderer,quality={}){
       pass(3,hdr,null,up[0]);
     }finally{renderer.setRenderTarget(null);ocean.seaScreen.value=0;}
   }
-  return {draw,dispose(){
+  return {draw,setBudget(scale){quality={...quality,performance:basePerformance||scale<.86};if(quality.performance)u.gather.value=false;},dispose(){
     for(const obj of [hdr,snapshot,gi,...down,...up,...materials,quad.geometry])obj.dispose();
     ocean.screenScene.value=ocean.screenDepth.value=null;
   }};

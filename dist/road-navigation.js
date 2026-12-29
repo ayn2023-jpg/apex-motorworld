@@ -7,6 +7,30 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const interpolate=(a,b,t)=>({x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t});
 const heading=(a,b)=>Math.atan2(b.x-a.x,b.z-a.z);
 
+// The borough exports can split the same junction into two point IDs.
+// Join only dangling ends sharing identical survey coordinates and road level.
+export function stitchJunctions(graph,getCell){
+ if(!graph?.points?.length)return;
+ const degree=new Uint16Array(graph.points.length),levels=new Map(),alias=new Map();
+ for(const [a,b,,,,,level=0] of graph.edges){
+   for(const i of [a,b]){
+     degree[i]++;
+     levels.set(i,levels.has(i)&&levels.get(i)!==level?null:level);
+   }
+ }
+ const byXY=new Map();
+ graph.points.forEach(([x,z],i)=>{
+   if(!degree[i]||levels.get(i)==null)return;
+   const k=x+','+z+','+levels.get(i),previous=byXY.get(k);
+   if(previous===undefined){byXY.set(k,i);return;}
+   if(degree[i]!==1&&degree[previous]!==1||![2,7].includes(getCell(x,z)))return;
+   alias.set(i,previous);
+ });
+ for(const e of graph.edges)for(let j=0;j<2;j++)e[j]=alias.get(e[j])??e[j];
+ roadIndex.delete(graph);
+ return alias.size;
+}
+
 function engine(graph){
   if(roadIndex.has(graph))return roadIndex.get(graph);
   const points=graph.points.map(([x,z],id)=>({x,z,id})),adjacent=Array.from(points,()=>[]),buckets=new Map();
@@ -34,7 +58,7 @@ export function roadsInView(data,x,z,radius){
     for(let j=Math.floor((z-radius)/size);j<=Math.floor((z+radius)/size);j++){
       for(const edge of buckets.get(i*131072+j)??[]){
         if(seen.has(edge))continue;
-        seen.add(edge);visible.push([points[edge.a],points[edge.b]]);
+        seen.add(edge);visible.push([points[edge.a],points[edge.b],edge]);
       }
     }
   }
@@ -57,6 +81,11 @@ function snap(net,position){
   candidates.sort((a,b)=>a.gap-b.gap);
   // Keep a few candidate lanes at intersections and divided roads.
   return candidates.filter(p=>p.gap<=candidates[0].gap+40).slice(0,12);
+}
+
+export function nearestStreet(data,point){
+  if(!data.traffic?.edges?.length)return;
+  return snap(engine(data.traffic),point)[0]?.pin;
 }
 
 export function orientRoadSpawn(data,point){
@@ -89,7 +118,7 @@ function heap(){
   }};
 }
 
-function graphRoute(data,origin,target){
+function graphRoute(data,origin,target,reverseStart=false){
   if(!data?.traffic?.edges?.length||!origin||!target)return null;
   if(distance(origin,target)<6)return [{x:origin.x,z:origin.z},{x:target.x,z:target.z}];
   const net=engine(data.traffic),starts=snap(net,origin),ends=snap(net,target);
@@ -119,7 +148,7 @@ function graphRoute(data,origin,target){
     const {a,b,mode,length}=start.edge;
     const add=(id,cost,reverse)=>{
       const facing=Number.isFinite(origin.yaw)?Math.abs(wrapAngle(heading(net.points[reverse],net.points[id])-origin.yaw)):0;
-      if(facing>1.42)return;
+      if(facing>1.42&&!reverseStart)return;
       cost+=start.gap*4+facing*12;
       if(cost>=scores[id])return;
       scores[id]=cost;queue.push({id,cost,priority:cost+estimate(id)});entry.set(id,{...start.pin,from:reverse,to:id});
@@ -150,7 +179,7 @@ function graphRoute(data,origin,target){
       queue.push({id:id2,cost:next,priority:next+estimate(id2)});
     }
   }
-  if(!result)return null;
+  if(!result)return reverseStart?null:graphRoute(data,origin,target,true);
   return result.filter((point,i,all)=>i===0||point.from!==undefined||distance(point,all[i-1])>.35)
     .map(({x,z,id,from,to})=>({x,z,id,from,to}));
 }
@@ -229,7 +258,7 @@ export function routeLength(points){
 }
 
 export function makeGuidance(data){
-  let destination,path,cursor=0,lastFix=-Infinity,failedAt=null;
+  let destination,path,rerouted=false,cursor=0,lastFix=-Infinity,failedAt=null;
   function reset(point){destination=point;path=null;cursor=0;failedAt=null;lastFix=-Infinity;}
   function update(position,time){
     if(!destination||position.flying)return null;
@@ -245,21 +274,23 @@ export function makeGuidance(data){
       return best;
     }
     let active=path?progress():null;
-    if((!active||active.gap>34)&&time-lastFix>1200&&(!failedAt||distance(failedAt,position)>55)){
-      path=findRoadRoute(data,position,destination);cursor=0;lastFix=time;
-      failedAt=path?null:{x:position.x,z:position.z};active=path?progress():null;
+    if((!active||active.gap>17)&&time-lastFix>650&&(!failedAt||distance(failedAt,position)>22||time-lastFix>6500)){
+      const next=findRoadRoute(data,position,destination);lastFix=time;
+      if(next){rerouted=!!path;path=next;cursor=0;active=progress();failedAt=null;}
+      else failedAt={x:position.x,z:position.z};
     }
-    if(!active||active.gap>100)return fallback;
+    if(!active||active.gap>26)return fallback;
     cursor=Math.max(cursor,active.i);
     const points=[position,active.point,...path.slice(active.i+1)];
     let turnMeters=distance(active.point,path[active.i+1]),maneuver='Continue straight';
     for(let i=active.i+1;i<path.length-1;i++){
       const previous=heading(path[i-1],path[i]),next=heading(path[i],path[i+1]);
       const change=wrapAngle(next-previous);
-      if(Math.abs(change)>.60&&distance(path[i],path[i+1])>3){maneuver=Math.abs(change)>2.45?'Make a U-turn':change>0?'Turn left':'Turn right';break;}
+      if(Math.abs(change)>.60&&distance(path[i-1],path[i])>2.8&&distance(path[i],path[i+1])>3){maneuver=Math.abs(change)>2.45?'Make a U-turn':change>0?'Turn left':'Turn right';break;}
       turnMeters+=distance(path[i],path[i+1]);
     }
-    return {label:destination.name,points,meters:routeLength(points),maneuver,turnMeters,drivePath:path,driveIndex:active.i};
+    const meters=routeLength(points);
+    return {label:destination.name,points,meters,eta:meters/9.5,rerouted,maneuver,turnMeters,drivePath:path,driveIndex:active.i};
   }
   return {reset,update};
 }

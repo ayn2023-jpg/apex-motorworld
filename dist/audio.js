@@ -157,9 +157,9 @@ export function makeAudio(volume,initialMix={}) {
     }
     const wet=state.flood??0;
     const cough=wet>.44?(.77+.23*Math.sin(context.currentTime*31)*Math.sin(context.currentTime*7.5)):1;
-    const firing=electric?Math.max(25,rpm*order):rpm*order*.5;
+    const firing=state.cranking?72+rpm*8:electric?Math.max(25,rpm*order):rpm*order*.5;
     const engineLevel=clamp(state.rpm/car.idle,0,1)*(1-wet)**1.6;
-    const running=clamp(state.rpm/car.idle,0,1)*cough;
+    const running=state.cranking?(.57+.35*Math.sin(context.currentTime*39)):clamp(state.rpm/car.idle,0,1)*cough;
     target(master.gain,active?volume*.82:0,.072);
     const duck=!!(mix.duck&&media&&!media.paused&&media.readyState>=2&&mix.music>.025);
     target(engineBus.gain,mix.engine*(duck?.40:1)*(inside?.91:1),duck?.12:.45);

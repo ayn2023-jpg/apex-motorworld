@@ -4,6 +4,7 @@ import { routeLength } from './road-navigation.js';
 import { metersPerMile } from './economy.js';
 import { rangeShops } from './range-gear.js';
 
+import {directory} from './nyc-guide.js';
 export function createCityMap() {
   const get=id=>document.getElementById(id);
   const dialog=get('city-map'),view=get('map-viewport'),stage=get('city-map-stage');
@@ -129,9 +130,10 @@ export function createCityMap() {
   function populate() {
     const query=search.value.trim().toLocaleLowerCase();
     list.replaceChildren();listButtons.clear();
-    for(const point of destinations){
+    const hits=query&&!garagesOnly?directory(data).search(query,race||{x:0,z:0}):[];
+    for(const point of [...hits,...destinations]){
       if(garagesOnly&&!point.garage&&!point.marina)continue;
-      if(!point.name.toLocaleLowerCase().includes(query))continue;
+      if(!point.kind&&!point.name.toLocaleLowerCase().includes(query))continue;
       const button=document.createElement('button');
       button.type='button';button.className='map-result';
       button.textContent=point.name;

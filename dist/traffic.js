@@ -199,7 +199,7 @@ function drawPool(scene,capacity,night,assets) {
       shell.setColorAt(shell.count++,npc.police?tint.setRGB(.56,.69,.85):tint.setRGB(scale*(1+.14*npc.tint),scale,scale*(1-.18*npc.tint)));
       if(npc.police){
         const light=policeLights[npc.lightPhase];
-        mount(light,light.count++,(npc.lightPhase-.5)*.48,h*.95,-l*.07);
+        if(!npc.patrol)mount(light,light.count++,(npc.lightPhase-.5)*.48,h*.95,-l*.07);
         for(const [i,decal] of decals.entries())mount(decal,decal.count++,(i-.5)*(w+.05),h*.45,0);
       }
       for(const side of [-1,1]){
@@ -326,8 +326,8 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   const adjacent=new Map(),incoming=new Map(),near=new Map();
   const actorCells=new Map(),actorCellSize=48;
   const routes=[],routeByKey=new Map();
-  const renderPool=assets.length?drawPool(scene,max+responseSize[6],night,assets):()=>{};
-  const countLimit=assets.length?max:0;
+  const renderPool=assets.length?drawPool(scene,max+responseSize[6]+1,night,assets):()=>{};
+  let countLimit=assets.length?max:0;
   const signalBuckets=new Map(),signalAt=new Set(),arms=new Map();
   let clock=0,serial=0,pursuitLevel=0,dispatchTime=-Infinity,roadWetness=0;
   let pursuitCosts=new Map();
@@ -531,7 +531,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
 
   function chooseRoute(npc,player) {
     const available=adjacent.get(npc.route.end)||[];
-    if(npc.police&&!player.airborne){
+    if(npc.police&&pursuitLevel&&!player.airborne){
       let best,score=Infinity;
       const forwardExit=available.some(r=>r.end!==npc.route.start&&pursuitCosts.has(r.end));
       for(const option of available){
@@ -994,14 +994,14 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     return npcs.some(n=>n.police&&Math.hypot(n.x-player.x,n.z-player.z)<85);
   }
 
-  function update(dt,player,time,wanted=0,wet=0) {
+  function update(dt,player,time,wanted=0,wet=0,patrol=false) {
     clock=time;
     roadWetness=clamp(wet,0,1);
     pursuitLevel=wanted;
     if(wanted&&!player.airborne&&time-dispatchTime>.58){dispatch(player);dispatchTime=time;}
     if(!wanted){
       pursuitCosts.clear();dispatchTime=-Infinity;
-      for(const n of npcs)if(n.police&&n.retired===undefined)n.retired=time;
+      for(const n of npcs)if(n.police&&n.retired===undefined&&!patrol)n.retired=time;
     }else for(const n of npcs)if(n.police)n.retired=undefined;
     if(!ready){ready=true;for(let i=0;i<countLimit;i++)pickSpawn(player,true);}
     acc=Math.min(.18,acc+dt);refresh+=dt;
@@ -1009,8 +1009,9 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       indexActors();
       for(let i=npcs.length-1;i>=0;i--){
         const n=npcs[i];
-        n.lightPhase=Math.floor(time*7+n.id)%2;
+        n.patrol=!wanted;n.lightPhase=Math.floor(time*7+n.id)%2;
         n.oldRoll=n.roll;n.oldX=n.x;n.oldZ=n.z;n.oldY=n.y;n.oldYaw=n.yaw;n.oldPitch=n.pitch;n.oldBank=n.bank;
+        if(n.officerOut||n.entering){n.speed=n.vx=n.vz=0;n.braking=true;continue;}
         if(Math.hypot(n.x-player.x,n.z-player.z)>510||n.retired!==undefined&&time-n.retired>8||!drive(n,interval,player,time)||airside(n.x,n.z,n.route.level)){
           n.removedThisStep=true;
           npcs.splice(i,1);
@@ -1028,8 +1029,12 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       refresh=0;
       const police=npcs.filter(n=>n.police);
       const civilians=npcs.length-police.length;
-      const response=responseSize[wanted]??0;
-      if(assets.length&&(!player.airborne||wanted===6))for(let i=police.length;i<Math.min(response,police.length+(wanted===6?7:2));i++)pickSpawn(player,false,true);
+      if(civilians>countLimit){
+        const far=npcs.find(n=>!n.police&&!n.entering&&Math.hypot(n.x-player.x,n.z-player.z)>210);
+        if(far){far.removedThisStep=true;npcs.splice(npcs.indexOf(far),1);}
+      }
+      const response=wanted?responseSize[wanted]??0:patrol&&countLimit?1:0;
+      if(regular.length&&(!player.airborne||wanted===6))for(let i=police.length;i<Math.min(response,police.length+(wanted===6?7:2));i++)pickSpawn(player,false,true);
       if(police.length>response){
         const departing=police.find(n=>Math.hypot(n.x-player.x,n.z-player.z)>135);
         if(departing)npcs.splice(npcs.indexOf(departing),1);
@@ -1160,7 +1165,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       if(passing){
         const n=passing.leader,behind=(player.x-n.x)*matched.fx+(player.z-n.z)*matched.fz;
         if((!clearRun||n.removedThisStep||behind>(body+n.bodyLength)*.5+7||clock>passing.until)&&free(0))passing=null;
-      }else if(enabled&&clearRun&&speed>3&&free(shift)){
+      }else if(enabled&&clearRun&&(speed>3||assist?.recovering)&&free(shift)){
         let leader=null,nearest=enhanced?Math.max(43,speed*2.4):Math.max(30,speed*1.7);
         for(const n of occupants){
           const dx=n.x-player.x,dz=n.z-player.z,ahead=dx*matched.fx+dz*matched.fz;
@@ -1178,7 +1183,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       const x=aimAt.r.x+aimAt.r.fx*aimAt.t-player.x-aimAt.r.fz*aimShift,z=aimAt.r.z+aimAt.r.fz*aimAt.t-player.z+aimAt.r.fx*aimShift;
       lane={yaw:matched.yaw,offset,limit:matched.limit,highway:matched.highway,connector:matched.connector,
         aim:Math.hypot(x,z)>1?Math.atan2(x,z):matched.yaw,curveSpeed:minimum,stopGap:stop,onTrip:validTrip,
-        turn,turnDistance,goal,passing:!!passing,
+        turn,turnDistance,goal,escape:!!(clearRun&&free(shift)),passing:!!passing,
         preview:corridor.slice(0,14).map(({route:r})=>[r.x+r.fx*r.length-r.fz*goal,r.z+r.fz*r.length+r.fx*goal])};
       lastLane={route:matched};
     }else lastLane=null;
@@ -1213,7 +1218,10 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};
     return {lead,left,right,lane};
   }
-  return {update,crossedRed,inSight,scan,render(player,dark,camera){renderPool(npcs,player,Math.min(1,acc/interval),dark,camera);renderSignals(player,clock,dark);},contact,
+  return {get cars(){return npcs;},take(n){const i=npcs.indexOf(n);if(i<0)return false;npcs.splice(i,1);n.removedThisStep=true;return true;},density(scale){countLimit=assets.length?Math.round(max*scale*scale):0;},update,crossedRed,inSight,scan,render(player,dark,camera,borrowed){
+      if(borrowed)npcs.push(borrowed);
+      try{renderPool(npcs,player,Math.min(1,acc/interval),dark,camera);}
+      finally{if(borrowed)npcs.pop();}renderSignals(player,clock,dark);},contact,
     transferTo(next){next.restore?.(npcs,serial,passing);},
     restore(previous,nextSerial,priorPass){
       passing=priorPass;

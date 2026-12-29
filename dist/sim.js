@@ -17,6 +17,9 @@ import { makeVehicleEffects } from './vehicle-effects.js?v=28';
 import { keepChaseClear, lookAround, mouseFlightAxis, orbitCamera } from './camera-rig.js';
 
 import { driverAssistance } from './driver-assist.js?v=31';
+import {ignition,escapeAssist,patrolUnit} from './city-operations.js';
+import {nearestStreet} from './road-navigation.js?v=30';
+import {watchRenderer} from './render-watch.js';
 import { frameBudget } from './frame-budget.js';
 import { rangeGear, rangeShops, weaponDial, buildRangeModel } from './range-gear.js';
 import { readController } from './controller.js';
@@ -363,7 +366,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     course.openWorld?loadTrafficModels():[],
   ]);
   const renderer=rendererFor(quality,host,!!course.data?.tileSource);
-  const lighting=hudsonLight(renderer,quality);
+  const lighting=hudsonLight(renderer,quality),monitor=watchRenderer(renderer,automatic);
+  let suspended=false,recoveryTimer,safeDraw=false;
   renderer.shadowMap.enabled=options.shadowDetail!=='off';
   const canvas=renderer.domElement;
   canvas.tabIndex=-1;
@@ -467,7 +471,39 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const shotRay=new THREE.Raycaster(),center=new THREE.Vector2();
   let trigger=false,lookYaw=0,lookPitch=0,aimBlend=0,hitTime=-Infinity;
   const limit=()=>rangeGear.length-(gearUnlocked?0:1);
-  const armed=()=>!!(walker?.active&&!walker.busy&&gearIndex&&!controlsLocked&&!isDialogOpen());
+  const patrol=open?patrolUnit(scene,cast,course,message):null;
+  let startMotor=open?ignition(car):null,borrowed=null,entry=null,ride=null,recovery=escapeAssist(),resumeUntil=0;
+  function cancelEntry(){if(entry)entry.n.entering=false;entry=null;}
+  function nearbyVehicle(){
+    if(!walker?.active||walker.inside||walker.busy||ride)return;
+    const p=walker.pose;
+    return traffic.cars?.find(n=>!n.kind&&Math.abs(n.speed)<.85&&Math.abs(p.y-n.y)<1.55&&Math.hypot(n.x-p.x,n.z-p.z)<3.05);
+  }
+  function access(dt){
+    const n=nearbyVehicle();
+    if(!n||!enabled('KeyH')){cancelEntry();return;}
+    if(entry?.n!==n){
+      cancelEntry();entry={n,time:0};n.entering=true;addHeat(n.police?3:1);
+    }
+    entry.time+=dt;
+    const duration=n.police?6.8:2.35;
+    message((n.police?'Police cruiser':'Vehicle')+' · Hold H · '+Math.floor(entry.time/duration*100)+'%',.3);
+    if(entry.time<duration||!traffic.take(n))return;
+    cancelEntry();backToCar(true);
+    borrowed=n;startMotor=ignition(car,true);
+    Object.assign(state,{x:n.x,z:n.z,yaw:n.yaw,road:course.locate(n.x,n.z,n.y,n.yaw),v:0,lateral:0,rotation:0,gear:1,parked:false,throttle:0,brake:0});
+    cameraMode=0;cameraFresh=true;message('Forced ignition · starting',1.8);
+  }
+  function rearClear(){
+    for(let d=1;d<6;d++){
+      const x=state.x-d*Math.sin(state.yaw),z=state.z-d*Math.cos(state.yaw);
+      if(![2,7].includes(course.data.getCell(x,z))||!cast.clearBehind(x,z,state.road.y)||
+        course.blocked(x,z,state.yaw,{roadY:state.road.y,collisionLength:state.bodyLength||4.6,collisionWidth:state.bodyWidth||2})||
+        traffic.cars?.some(n=>Math.abs(n.y-state.road.y)<2&&Math.hypot(x-n.x,z-n.z)<n.bodyLength*.5+2))return false;
+    }
+    return true;
+  }
+  const armed=()=>!!(walker?.active&&!ride&&!entry&&!walker.busy&&gearIndex&&!controlsLocked&&!isDialogOpen());
   function pointAt(x=0,y=0){
     if(center.x===x&&center.y===y)return;
     center.set(x,y);
@@ -486,7 +522,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(now-lastPulse<g.gap)return;
     if(reloadUntil)return;
     if(!ammo[gearIndex]){reload();return;}
-    lastPulse=now;audio.rangePulse(g.pitch);ammo[gearIndex]--;
+    lastPulse=now;addHeat(gameTime-lastOffense>2?1:.12);audio.rangePulse(g.pitch);ammo[gearIndex]--;
     kickBack=Math.min(.085,kickBack+[0,.033,.026,.071,.029,.014][gearIndex]);
     fx.fire(gearModel,gearIndex,walker.position.y,walker.inside,!ammo[gearIndex]);
     if(!ammo[gearIndex])reload();
@@ -517,7 +553,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(reloadUntil&&performance.now()>=reloadUntil){ammo[gearIndex]=capacity[gearIndex];reloadUntil=0;audio.rangeSelect();}
     const caption=(gearIndex?(reloadUntil?'Reloading':ammo[gearIndex]+' / '+capacity[gearIndex]+'    F reload')+'   |   ':'')+health+' HP';
     if(count.textContent!==caption)count.textContent=caption;
-    rangeHud.hidden=!walker?.active||walker.busy||controlsLocked||isDialogOpen();
+    rangeHud.hidden=!!ride||!walker?.active||walker.busy||controlsLocked||isDialogOpen();
     if(rangeHud.hidden){gearAim=trigger=false;if(dial.open)dial.close();}
     if(isDialogOpen())releaseLook();
     rangeHud.toggleAttribute('data-hit',performance.now()-hitTime<185);
@@ -548,7 +584,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(walker?.active){
       const {x,z,yaw,v}=walker.pose;
       Object.assign(race,{onFoot:true,x,z,yaw,speed:v,camera:0,canFly:false,district:course.district(x,z),
-        notice:noticeTime?notice:(!walker.inside&&!gearUnlocked&&nearbyRangeShop()?'Range shop · Press E to equip':walker.notice),
+        notice:noticeTime?notice:ride?ride.note:world.railroad?.near?.(walker.pose)>=0?'7 Line · J to board':nearbyVehicle()?'Hold H · Enter stopped vehicle':(!walker.inside&&!gearUnlocked&&nearbyRangeShop()?'Range shop · Press E to equip':walker.notice),
         engineRPM:0,rpm:0,parked:false,driverAssist:null});
     }
     drawHud({...race,renderHeight:canvas.height,wanted:Math.ceil(wantedHeat),wantedLimit:heatLimit()});
@@ -581,7 +617,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(!w||!h||w===viewportWidth&&h===viewportHeight) return;
     viewportWidth=w;viewportHeight=h;
     const height=(Number(options.resolution)||720)*budget.scale;
-    const ratio=Math.min(height/h,(height*16/9)/w);
+    const cap=Math.min(renderer.capabilities.maxTextureSize,renderer.getContext().getParameter(renderer.getContext().MAX_RENDERBUFFER_SIZE));
+    const ratio=Math.min(height/h,(height*16/9)/w,cap/w,cap/h);
+    if(!Number.isFinite(ratio)||ratio<=0)return;
     renderer.setDrawingBufferSize(w,h,ratio);
     tyreParticles.resize(h*renderer.getPixelRatio());
     effects.resize(h*renderer.getPixelRatio());
@@ -605,7 +643,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }
   }
   function backToCar(force=true){
+    if(ride&&!force)return;
     if(!walker?.active&&!walker?.loading)return;
+    cancelEntry();ride=null;
     if(walker.leave(force)){
       setGear(0);releaseLook();
       camera.layers.set(0);recenter();clearInput();accumulator=0;hudTime=-Infinity;
@@ -694,7 +734,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     recenter();disarmMouse();winter.breakTrail();
     if(flight){flight.reset();keys.clear();effects.reset();message('Aircraft reset on '+flight.runway.name.split('/')[0]);return;}
     const s=open?undefined:state.road.s;
-    vehicle.reset(s);
+    borrowed=null;startMotor=open?ignition(car):null;vehicle.reset(s);
     driver.clear();radar=null;nextScan=0;
     keys.clear();padNeutralRequired=true;
     lastS=state.road.s;cameraFresh=true;
@@ -736,6 +776,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     message(state.parked?'Parking brake set':'Parking brake released',1.9);
   }
   function changeCamera() {
+    if(borrowed){cameraMode=cameraMode===0?2:0;recenter();return;}
     if(boat){boatCabin=!boatCabin;recenter();return;}
     if(flight)flightCamera=(flightCamera+1)%4;
     else cameraMode=(cameraMode+1)%3;
@@ -765,6 +806,15 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     disarmMouse();clearInput();message(flight.toggleAutoland(destination??options.landingAirport??'KJFK'),4);
   }
   function keydown(e) {
+    if(walker?.active&&!controlsLocked&&!isDialogOpen()&&ride&&e.code!=='KeyR'&&e.code!=='KeyM'){
+      if(e.code==='KeyJ'&&!e.repeat){
+        const exit=ride.exit();
+        if(exit){
+          walker.position.copy(exit);walker.actor.root.visible=true;ride=null;recenter();message('7 Line · Street exit');
+        }else message('Exit at a station when doors open');
+      }
+      return;
+    }
     if(walker?.active&&!controlsLocked&&!isDialogOpen()&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
       if(walker.inLift&&e.code==='KeyE'){
         e.preventDefault();if(!e.repeat){const result=walker.floorKey(e.code);if(!walker.inLift)lockLook();if(typeof result==='string')message(result);}return;
@@ -786,6 +836,12 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       return;
     }
     if(walker?.active){
+      if(e.code==='KeyJ'&&!walker.inside&&!walker.busy&&world.railroad?.near?.(walker.pose)>=0){
+        ride=world.railroad.board(walker.pose);
+        if(ride){cancelEntry();setGear(0);recenter();clearInput();message('7 Line · Boarding',1);}
+        else message('7 Line · Wait for the train to stop');
+        return;
+      }
       if(e.code==='KeyE'){
         const shop=nearbyRangeShop();
         if(shop&&!gearUnlocked&&!walker.inside){
@@ -945,7 +1001,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function restart() {
     backToCar();
     if(flight){resetCar();return;}
-    vehicle.reset();
+    borrowed=null;startMotor=open?ignition(car):null;vehicle.reset();
     driver.clear();radar=null;nextScan=0;
     gameTime=0;flightTime=0;time=0;lap=1;lapDistance=0;checkpoint=0;invalid=false;travel=0;
     lastS=25;countdown=trial?3:0;notice='';noticeTime=0;cameraFresh=true;
@@ -1094,9 +1150,20 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     const wipers=wiperMode===0?(weather.rain>.64?2:weather.rain>.15?1:0):wiperMode-1;
     visual.update(state,walker?.active?0:cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),canOpenMap:open,trial,lap,groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
     updateGear();
+    if(borrowed){
+      visual.root.visible=false;
+      Object.assign(borrowed,{x:state.x,y:position.y,z:state.z,yaw:state.yaw,oldX:state.x,oldY:position.y,oldZ:state.z,oldYaw:state.yaw,
+        roll:borrowed.roll+state.v*dt/.33,wheelAngle:state.steer,braking:state.brake>.1,lightPhase:Math.floor(gameTime*7)%2,patrol:false});
+      borrowed.oldRoll=borrowed.roll;
+    }
     if(walker?.active){
       if(walker.inLift)releaseLook();
       setCameraLens(gearAim?rangeGear[gearIndex].zoom:61,.05,16000*(viewDistances[options.viewDistance]??1));
+      if(ride){
+        ride.view(camera,orbitYaw,orbitPitch);
+        world.update(camera,walker.position,gameTime,weather.rain,weather.fog,walker.pose,flightTime,fps);
+        ride.view(camera,orbitYaw,orbitPitch);traffic?.render(walker.pose,world.night,camera,borrowed);return;
+      }
       walker.cameraView(camera,orbitPitch-kickBack,cameraFloor,cameraWall,gearAim,armed(),gearAim&&gearIndex===3);
       aimBlend=THREE.MathUtils.damp(aimBlend,gearAim?1:0,19,dt);
       if(trigger&&rangeGear[gearIndex].auto)shoot();
@@ -1108,7 +1175,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
       world.update(camera,walker.position,gameTime,weather.rain,weather.fog,walker.pose,flightTime,fps);
       rain(camera.position,dt,weather.rain,walker.pose.v);
-      traffic?.render(walker.pose,world.night,camera);
+      traffic?.render(walker.pose,world.night,camera,borrowed);
       return;
     }
     const speed=Math.abs(state.v);
@@ -1146,7 +1213,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     rain(camera.position,dt,weather.rain,speed);
     tyreParticles.update(position,state,dt,world.wetness??weather.rain);
     effects.update(position,state,dt,{wet:world.wetness??weather.rain,electric:car.profile==='electric'});
-    traffic?.render(state,world.night,camera);
+    traffic?.render(state,world.night,camera,borrowed);
   }
   function scheduleFrame(start=performance.now()) {
     if(uncapped()&&!document.hidden){frames.port2.postMessage(0);return;}
@@ -1163,7 +1230,10 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     },Math.max(8,Math.ceil(start+1000/30-performance.now())));
   }
   function step(now) {
-    if(disposed) return;
+    if(disposed||suspended)return;
+    monitor.begin();try{runFrame(now);}finally{monitor.end();}
+  }
+  function runFrame(now){
     const measured=previous?Math.max(0,(now-previous)/1000):0;
     if(!timerFallback&&document.visibilityState==='visible'){
       slowFrames=measured>.72&&measured<1.4?slowFrames+1:0;
@@ -1173,19 +1243,25 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     previous=now;
     const pad=pollController();
     let input=flight?flightInput(pad):getInput(pad);
-    const dt=document.hidden?0:raw;
+    const dt=document.hidden||controlsLocked?0:raw;
     gameTime+=dt;
-    if(!document.hidden)flightTime+=Math.min(measured,1.5);
+    if(!document.hidden&&!controlsLocked)flightTime+=Math.min(measured,1.5);
     const weather=raceWeather(options.weather,course.spec.weather,gameTime);
     state.snow=winter.amount.value;state.snowGrip=car.gripSnow??.46;
     if(walker?.active){
       if(center.lengthSq()>1e-7){const decay=Math.exp(-17*dt);pointAt(center.x*decay,center.y*decay);}
       else pointAt();
       orbitYaw=THREE.MathUtils.damp(orbitYaw,lookYaw,29,dt);orbitPitch=THREE.MathUtils.damp(orbitPitch,lookPitch,29,dt);
-      walker.step(dt,enabled,pad,orbitYaw,armed());
+      if(ride){
+        ride.age+=dt;walker.actor.root.visible=false;
+        walker.position.copy(ride.car.position);Object.assign(walker.pose,{x:walker.position.x,z:walker.position.z,y:walker.position.y,v:0,yaw:ride.car.rotation.y});
+      }else{
+        walker.step(dt,enabled,pad,orbitYaw,armed());
+        if(dt>0)access(dt);
+      }
     }
     kickBack*=Math.exp(-dt*11);fx.tick(dt,walker?.inside);
-    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||walker?.inLift),walker?.space);
+    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||ride||walker?.inLift),walker?.space);
     if(dt>0&&open&&!walker?.active){
       const targetState=flight?.state??boat?.state??state;
       const airResponse=world.airports?.updateResponse(targetState,gameTime,options.pursuit==='six'&&wantedHeat>5);
@@ -1208,19 +1284,26 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
     }
     if(dt>0&&traffic){
-      const pose=flight?.state??boat?.state??state;
+      const pose=walker?.active?walker.pose:flight?.state??boat?.state??state;
       const regionChanged=trafficRegion!==course.data?.usingSurvey;
       if(course.data.live&&course.data.traffic!==trafficGraph&&(regionChanged||!trafficCenter||
         Math.hypot(pose.x-trafficCenter.x,pose.z-trafficCenter.z)>420||!trafficGraph?.edges?.length)){
         const prior=activeTraffic;
         disposeScene(trafficRoot);trafficRoot.clear();
         activeTraffic=createTraffic();
+        if(automatic)activeTraffic.density?.(budget.scale);
         if(!regionChanged)prior.transferTo?.(activeTraffic);
         trafficGraph=course.data.traffic;trafficRegion=course.data.usingSurvey;trafficCenter={x:pose.x,z:pose.z};
       }
-      if(traffic.crossedRed(state,gameTime,!!flight||!!boat))addHeat(1);
-      if(gameTime-lastOffense>24&&!traffic.inSight(state))wantedHeat=Math.max(0,wantedHeat-dt*.16);
-      traffic.update(dt,flight?{...flight.state,airborne:true}:boat?{...boat.state,airborne:true}:state,gameTime,Math.ceil(wantedHeat),Math.max(world.wetness??weather.rain,winter.amount.value*.70));
+      if(!walker?.active&&traffic.crossedRed(state,gameTime,!!flight||!!boat))addHeat(1);
+      const subject=walker?.active?{...walker.pose,road:{y:walker.pose.y},bodyWidth:.6,bodyLength:.6,airborne:!!ride||walker.inside}:state;
+      if(gameTime-lastOffense>24&&!traffic.inSight(subject))wantedHeat=Math.max(0,wantedHeat-dt*.16);
+      traffic.update(dt,flight?{...flight.state,airborne:true}:boat?{...boat.state,airborne:true}:subject,gameTime,Math.ceil(wantedHeat),Math.max(world.wetness??weather.rain,winter.amount.value*.70),options.pursuit!=='off');
+      if(!flight&&!boat){
+        const cars=traffic.cars??[];
+        patrol.update(cars,subject,Math.ceil(wantedHeat),dt);
+        if(!ride&&!walker?.inside)cast.impacts(cars,walker?.active?null:state,dt,addHeat);
+      }
     }
     if(dt>0&&!walker?.active){
       if(cruisePressed!==null&&keys.has('KeyN')&&performance.now()-cruisePressed>=3000){
@@ -1231,12 +1314,22 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         radar=traffic?.scan?.(state,trip,driver.status)??null;
         nextScan=gameTime+(driver.status.active?(driver.status.enhanced?.04:.055):.09);
       }
-      const assisted=driver.update(input,state,flight||boat?null:radar,gameTime,!!flight||!!boat||countdown>0,trip);
+      const manualOverride=!driver.routing||!trip?.drivePath||flight||boat||controlsLocked||input.brake>.1||input.throttle>.2||input.hand||Math.abs(input.steer)>.16;
+      const escape=recovery(state,dt,radar,manualOverride,rearClear);
+      if(escape){resumeUntil=gameTime+5;message('Route assist · backing clear',.4);}
+      driver.status.recovering=gameTime<resumeUntil&&driver.routing;
+      const assisted=escape??driver.update(input,state,flight||boat?null:radar,gameTime,!!flight||!!boat||countdown>0,trip);
       if(!flight&&!boat){
         input=assisted;
         if(driver.status.event)message(driver.status.event,3.5);
         if(driver.status.cruise==='Arrived')vehicle.togglePark();
       }
+    }
+    if(startMotor&&dt>0&&!walker?.active&&!flight&&!boat){
+      if(startMotor(state,dt)){
+        input={steer:0,throttle:0,brake:1,hand:false,assistedBrake:true};
+        if(state.cranking)message('Ignition · starting',.27);
+      }else startMotor=null;
     }
     if(countdown>0) {
       countdown=Math.max(0,countdown-dt);
@@ -1258,7 +1351,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
           accumulator-=PHYSICS_STEP;continue;
         }
         const gripWet=world.wetness===undefined?weather.rain:clamp(world.wetness*.82+weather.rain*.18,0,1);
+        const startRPM=startMotor?state.rpm:null;
         vehicle.update(PHYSICS_STEP,input,gripWet,manual,assist,options.repair!=='off'&&!trial,options.abs!=='off',winter.amount.value);
+        if(startRPM!==null)state.rpm=startRPM;
         if(state.submergedFor>6.2){
           vehicle.recover();cameraFresh=true;wasInWater=false;signal=0;signalYaw=null;
           driver.clear();radar=null;nextScan=0;keys.clear();padNeutralRequired=true;effects.reset();message('Recovered to dry ground',2.8);
@@ -1286,11 +1381,12 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(state.impact.speed>3.7)message((state.impact.kind==='wood'?'Tree impact':state.impact.kind==='metal'?'Lamp impact':'Impact')+' · '+Math.round(state.impact.speed*(options.units==='mph'?2.237:3.6))+(options.units==='mph'?' mph':' km/h'),1.62);
     }
     if(!document.hidden||!viewportWidth) {
-      if(budget.observe(measured)){
+      if(!controlsLocked&&budget.observe(measured,monitor.cost)){
         viewportWidth=0;
         tuneAutomatic(budget.scale);
+        if(automatic){lighting.setBudget?.(budget.scale);cast?.density(budget.scale);traffic?.density?.(budget.scale);}
         if(automatic){
-          renderer.shadowMap.enabled=options.shadowDetail!=='off';
+          renderer.shadowMap.enabled=!safeDraw&&options.shadowDetail!=='off';
           renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled;
         }
       }
@@ -1308,12 +1404,20 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       const peers=readRoomPeers();
       if(peers.length&&!otherVehicles)otherVehicles=roomVehicles(scene);
       otherVehicles?.update(peers,roomRegion,position,dt);
-      if(open&&(!quality.performance||now-lastShadow>=100)&&(Math.hypot(pose.x-shadowX,pose.z-shadowZ)>(flight?23:.95)||Math.abs(pose.yaw-shadowYaw)>.038)){
+      if(open&&(!automatic||now-lastShadow>=(budget.scale<.85?180:55))&&(!quality.performance||now-lastShadow>=100)&&(Math.hypot(pose.x-shadowX,pose.z-shadowZ)>(flight?23:.95)||Math.abs(pose.yaw-shadowYaw)>.038)){
         lastShadow=now;renderer.shadowMap.needsUpdate=true;shadowX=pose.x;shadowZ=pose.z;shadowYaw=pose.yaw;
       }
-      if(!flight&&!boat&&!walker?.active&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
-      const draw=()=>lighting.draw(scene,camera);
-      if(world.render)world.render(camera,draw);else draw();
+      if(!safeDraw&&!borrowed&&!flight&&!boat&&!walker?.active&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
+      const draw=()=>safeDraw?renderer.render(scene,camera):lighting.draw(scene,camera);
+      try{
+        if(world.render)world.render(camera,draw);else draw();
+      }catch(error){
+        monitor.report('Draw failed: '+error.message);
+        if(renderer.getContext().isContextLost())return;
+        if(safeDraw){lost();return;}
+        safeDraw=true;renderer.setRenderTarget(null);renderer.shadowMap.enabled=false;
+        message('Graphics fallback · reduced effects',5);
+      }
       if(measured>0&&!document.hidden) {drawTimes.push(measured);if(drawTimes.length>40) drawTimes.shift();}
     }
     if(now-hudTime>63) {
@@ -1334,18 +1438,29 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }else if(boat){
       const b=boat.state,near=nearestMarina();
       updateHud({boat:true,boatName:boat.spec.name,displayMount:displayAngles.length?displayMount:null,displayAngles:displayAngles[displayMount],boatCabin,dock:!!near,canFly:false,speed:Math.hypot(b.v,b.lateral),gear:b.v<-.2?-1:1,rpm:b.throttle,throttle:b.throttle,brake:b.brake,weather:label,notice:noticeTime?notice:b.hit>.15?"Shallow water · slow down":near?"T · Boat garage":"",lap,time,travel:b.travel,district:boat.marina.name,x:b.x,z:b.z,yaw:b.yaw,fps,countdown:"",damage:b.damage,hit:b.hit,water:0,parked:b.parked});
-    }else updateHud({canFly:course.data?.live||!!course.data?.leftHandTraffic||!!world.airports?.nearest(state.x,state.z),flyover:!!course.data?.leftHandTraffic,boarding,speed:Math.hypot(state.v,state.lateral),gear:state.gear,rpm:state.rpm/car.redline,engineRPM:state.rpm,throttle:state.throttle,brake:state.brake,weather:label,camera:cameraMode,notice:noticeTime?notice:readable,lap,time,travel,district:open?course.district(state.x,state.z):'',x:state.x,z:state.z,yaw:state.yaw,fps,countdown:countdown?String(Math.ceil(countdown)):'',fuel:state.fuel,fuelAmount:state.fuelAmount,fuelUnit:state.fuelUnit,efficiency:state.efficiency,rateUnit:state.rateUnit,damage:state.damage,condition:state.repairing?'Repairing':state.systems.powertrain>.30?'Powertrain warning':Math.max(state.systems.frontLeft,state.systems.frontRight,state.systems.rearLeft,state.systems.rearRight)>.21?'Suspension warning':state.panels.some(d=>d>.12)?'Body damage':'Normal',driverAssist:driver.status,hit:state.hit,water:state.flood,parked:state.parked,signalSetting:signal,signal:state.signalOn?signal:0});
+    }else updateHud({canFly:course.data?.live||!!course.data?.leftHandTraffic||!!world.airports?.nearest(state.x,state.z),flyover:!!course.data?.leftHandTraffic,boarding,speed:Math.hypot(state.v,state.lateral),gear:state.gear,rpm:state.rpm/car.redline,steer:state.steer,engineRPM:state.rpm,throttle:state.throttle,brake:state.brake,weather:label,camera:cameraMode,notice:noticeTime?notice:readable,lap,time,travel,district:open?course.district(state.x,state.z):'',x:state.x,z:state.z,yaw:state.yaw,fps,countdown:countdown?String(Math.ceil(countdown)):'',fuel:state.fuel,fuelAmount:state.fuelAmount,fuelUnit:state.fuelUnit,efficiency:state.efficiency,rateUnit:state.rateUnit,damage:state.damage,condition:state.repairing?'Repairing':state.systems.powertrain>.30?'Powertrain warning':Math.max(state.systems.frontLeft,state.systems.frontRight,state.systems.rearLeft,state.systems.rearRight)>.21?'Suspension warning':state.panels.some(d=>d>.12)?'Body damage':'Normal',driverAssist:driver.status,hit:state.hit,water:state.flood,parked:state.parked,signalSetting:signal,signal:state.signalOn?signal:0});
       hudTime=now;
     }
     scheduleFrame(now);
   }
   function contextLost(event) {
     event.preventDefault();
-    lost();
+    if(disposed||suspended)return;
+    suspended=true;monitor.report('Graphics context lost');
+    cancelAnimationFrame(frame);clearTimeout(frameTimer);audio.setActive(false);clearInput();
+    recoveryTimer=setTimeout(()=>{if(!disposed&&suspended)lost();},12000);
+  }
+  function restored(){
+    if(disposed||!suspended)return;
+    clearTimeout(recoveryTimer);monitor.reset();suspended=false;safeDraw=true;
+    previous=accumulator=viewportWidth=0;drawTimes.length=0;budget.reset();renderer.shadowMap.enabled=false;
+    try{world.restoreGraphics?.();}catch(e){monitor.report('Reflection recovery: '+e.message);}
+    syncVisibility();message('Graphics restored · reduced effects',5);scheduleFrame();
   }
   function dispose() {
-    disposed=true;
-    releaseLook();dial.dispose();cast?.dispose();fx.dispose();walker?.dispose();
+    disposed=true;clearTimeout(recoveryTimer);monitor.dispose();
+    canvas.removeEventListener('webglcontextrestored',restored);
+    releaseLook();dial.dispose();patrol?.dispose();cast?.dispose();fx.dispose();walker?.dispose();
     setGear(0);
     rangeHud.hidden=true;
     
@@ -1407,6 +1522,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   canvas.addEventListener('pointerleave',neutralMouse,pointerOptions);
   canvas.addEventListener('contextmenu',e=>e.preventDefault(),pointerOptions);
   canvas.addEventListener('webglcontextlost',contextLost,false);
+  canvas.addEventListener('webglcontextrestored',restored);
   scheduleFrame();
   function nearestMarina(){
     if(!boat)return null;
@@ -1469,11 +1585,15 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       return;
     }
     boardingEpoch++;
-    const location=point?.rangeShop?rangeShops(course.data).find(p=>p.id===point.id):course.data.live&&point.livePoint?point:point?.garage?world.services.garages.find(p=>p.x===point.x&&p.z===point.z):course.destination(point.id);
+    const location=point?.rangeShop?rangeShops(course.data).find(p=>p.id===point.id):point.kind&&String(point.id).startsWith('nyc-')?{...point}:course.data.live&&point.livePoint?point:point?.garage?world.services.garages.find(p=>p.x===point.x&&p.z===point.z):course.destination(point.id);
     if(!location)throw new Error('Unknown city district');
     await world.prepare(location);
     if(disposed)return;
     const trip={fuel:state.fuel,fuelAmount:state.fuelAmount,efficiency:state.efficiency,tripEnergy:state.tripEnergy,tripMeters:state.tripMeters};
+    if(location.kind&&course.blocked(location.x,location.z,location.heading||0,car)){
+      const snap=nearestStreet(course.data,location);
+      if(snap)Object.assign(location,snap);
+    }
     if(course.data.live&&course.blocked(location.x,location.z,location.heading||0,car))throw Error("Choose a clear street or another point");
     course.spawn(location);
     removeBoat();

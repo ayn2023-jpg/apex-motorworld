@@ -395,6 +395,8 @@ for (const btn of document.querySelectorAll('[data-open="controls"]')) btn.oncli
 $('close-controls').onclick=()=>dialog.close();
 dialog.addEventListener('click',event=>{ if (event.target===dialog) dialog.close(); });
 
+import {navigatorDisplay} from './nyc-guide.js';
+const drawGuidance=navigatorDisplay();
 const minimap=$('minimap').getContext('2d');
 let mapCache=null,flightMapCache=null,mapScale,mapX,mapZ,lastMap=-Infinity,guidance=null,directions=null;
 function prepareMinimap(course) {
@@ -468,6 +470,8 @@ function drawMinimap(race,now) {
   if (now-lastMap<(race.flying?115:45)) return;
   lastMap=now;
   minimap.clearRect(0,0,240,184);
+  if(activeCity&&directions?.points?.length&&!race.flying&&!race.boat)
+    return drawGuidance(minimap,activeCity,race,directions,now,!race.onFoot&&Number(preferences.volume)/100);
   if(activeCity){
     const survey=activeCity.usingSurvey&&activeCity.survey;
     const meta=survey?.meta??activeCity.meta;
@@ -504,13 +508,18 @@ function drawMinimap(race,now) {
     else if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
     if(!race.flying&&!race.boat){
       const nearby=roadsInView(activeCity,race.x,race.z,145/scale);
-      minimap.save();minimap.beginPath();minimap.lineCap='round';
-      for(const [a,b] of nearby){
-        minimap.moveTo(120+(a.x-race.x)*scale,92+(a.z-race.z)*scale);
-        minimap.lineTo(120+(b.x-race.x)*scale,92+(b.z-race.z)*scale);
+      minimap.save();minimap.lineCap='round';
+      const layers=new Map();
+      for(const [a,b,edge] of nearby){
+        const width=clamp(Math.round((edge.width||7)*scale),2,16);
+        if(!layers.has(width))layers.set(width,new Path2D());
+        const path=layers.get(width);
+        path.moveTo(120+(a.x-race.x)*scale,92+(a.z-race.z)*scale);
+        path.lineTo(120+(b.x-race.x)*scale,92+(b.z-race.z)*scale);
       }
-      minimap.lineWidth=6;minimap.strokeStyle='#0b1523';minimap.stroke();
-      minimap.lineWidth=3.5;minimap.strokeStyle='#98abba';minimap.stroke();
+      for(const border of [true,false])for(const [width,path] of layers){
+        minimap.lineWidth=width+(border?2:0);minimap.strokeStyle=border?'#0b1523':'#98abba';minimap.stroke(path);
+      }
       if(!nearby.length&&activeCity.live){
         minimap.font='bold 11px sans-serif';minimap.fillStyle='#c7e4ef';minimap.fillText('No local roads loaded',9,171);
       }
@@ -626,7 +635,8 @@ function updateHud(race) {
     const m=directions.turnMeters;
     const distance=units?(m<161?Math.round(m*3.28084/10)*10+' ft':(m/1609.344).toFixed(1)+' mi'):
       (m<1000?Math.round(m/5)*5+' m':(m/1000).toFixed(1)+' km');
-    const text=directions.maneuver+' · '+distance;
+    const lane=race.driverAssist?.lane==='Holding'&&m<110&&/^Turn /.test(directions.maneuver)?' · Keep '+directions.maneuver.slice(5):'';
+    const text=directions.maneuver+' · '+(m<5?'Now':distance)+lane;
     if(instruction.textContent!==text)instruction.textContent=text;
   }
   gauges.classList.toggle('flight-panel',flying);

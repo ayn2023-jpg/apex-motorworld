@@ -17,14 +17,14 @@ export function frameBudget(limit, adaptive) {
       next = next && now < next + interval ? next + interval : now + interval;
       return true;
     },
-    observe(seconds) {
+    observe(seconds,costMs=0) {
       if (!adaptive || !target || seconds <= 0) return false;
       // Keep reacting to sustained stalls instead of resetting just when
       // the renderer most needs relief. Limit the weight of a single pause.
       elapsed += Math.min(seconds, .5);
       frames++;
       if (elapsed < 1.35) return false;
-      const delivered = frames / elapsed;
+      const delivered = Math.min(frames / elapsed,costMs>0?1000/costMs:Infinity);
       elapsed = frames = 0;
       slow = delivered < target * .89 ? slow + 1 : 0;
       fast = delivered >= target * .975 ? fast + 1 : 0;

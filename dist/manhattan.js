@@ -3,7 +3,7 @@ import {treeStand,streetDetails} from './city-models.js';
 import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
 import {carveDoorways,releaseDoorways} from './rooms-nyc.js';
 import {cycleLight} from './winter.js';
-import {orientRoadSpawn} from './road-navigation.js?v=30';
+import {stitchJunctions,orientRoadSpawn} from './road-navigation.js?v=30';
 import {ocean,seaCode,captureSea,waveCode} from './ocean.js';
 import {dusk,lampPool} from './dusk.js';
 import * as THREE from './vendor/three.module.js';
@@ -219,6 +219,7 @@ export function loadCityData() {
       }
       return Math.max(10,(roofs.get(Math.floor((x-minX)/26)*8192+Math.floor((z-minZ)/26))??(getHeight(x,z)+13))-getHeight(x,z));
     }
+    stitchJunctions(traffic,getCell);
     return {meta,getCell,readDistrict,buildingMasks,buildingCell,getHeight,waterDepth,boatDepth,obstacleHeight,isCoastalLand,isBeach,image:mapFile('map.webp'),
       aerial:mapFile('aerial.webp'),shore:meta.sparse?mapFile('shore.png'):null,traffic,detail,highways,rail,streetSigns};
   }).catch(error=>{dataPromise=null;throw error;});
@@ -1642,7 +1643,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   const overview=data.overview?await loadAerialTexture(data.overview,renderer).catch(()=>null):null;
   const flightView={value:0};
   let snowSource=null;
-  const reflections=makeEnvironment(renderer,mood.sky,night);
+  let reflections=makeEnvironment(renderer,mood.sky,night);
   scene.environment=reflections.texture;
   const baseFog=new THREE.Color(mood.sky[1]),wetFog=new THREE.Color(night?0x334c60:0x8c999f),denseFog=new THREE.Color(night?0x64717c:0xb1bbc2);
   scene.background=baseFog.clone();
@@ -1999,6 +2000,8 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     if(!neighbors[0]?.group)throw new Error('Could not load the requested district');
     pumpTime=-1;
   }
-  return {update,dispose,prepare,services,airports,setSnow(amount){snowSource=amount;},get night(){return environment.night.value>.48;},get wetness(){return environment.wet.value;},
+  return {railroad,update,dispose,prepare,services,airports,restoreGraphics(){
+    reflections.dispose();reflections=makeEnvironment(renderer,mood.sky,night);scene.environment=reflections.texture;
+  },setSnow(amount){snowSource=amount;},get night(){return environment.night.value>.48;},get wetness(){return environment.wet.value;},
     get missing(){return failedTiles;},get loaded(){return resident.size;}};
 }

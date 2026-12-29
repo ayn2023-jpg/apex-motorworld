@@ -136,7 +136,7 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
   sun.shadow.normalBias=.12;sun.shadow.bias=-.00012;
   scene.add(ambient,sun,sun.target);scene.fog=new T.FogExp2(0xafc4ce,.000008);scene.background=new T.Color(0x9ebcd4);
   const sky=streamSky(scene,source,options);
-  const environment=makeEnvironment(renderer,[0x5688ac,0xb5c8cd],false);
+  let environment=makeEnvironment(renderer,[0x5688ac,0xb5c8cd],false);
   scene.environment=environment.texture;
   const sunDirection=new T.Vector3();
   const fallbackTint=new T.DataTexture(new Uint8Array([137,137,114,255]),1,1,T.RGBAFormat);
@@ -356,7 +356,9 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
   const airportCourse=configs?{...course,data:Object.create(data,{meta:{value:{...data.meta,airports:configs}}})}:course;
   const airports=await makeAirports(scene,airportCourse,materials.common.night);
   airports.nearest=(x,z)=>data.liveAirports.find(f=>Math.hypot(x-f.terminal[0],z-f.terminal[1])<1700);
-  return {airports,prepare,precompile(camera){return compileWorld(renderer,scene,camera);},
+  return {airports,prepare,restoreGraphics(){
+      environment.dispose();environment=makeEnvironment(renderer,[0x5688ac,0xb5c8cd],false);scene.environment=environment.texture;
+    },precompile(camera){return compileWorld(renderer,scene,camera);},
     setSnow(amount){materials.common.snow=amount;},get night(){return dark>.55;},get wetness(){return rain;},
     update(camera,p,t,wet,fog,state){
       if(stopped)return;
@@ -472,9 +474,9 @@ export async function makeStreamWorld(scene,renderer,course,quality,options){
     updateResponse(state,time,enabled){return active().airports.updateResponse(state,time,enabled);},
     dispose(){survey?.airports.dispose();live.airports.dispose();},
   };
-  return {airports,prepare,precompile(camera){return active().precompile?.(camera);},
+  return {airports,prepare,restoreGraphics(){live.restoreGraphics();survey?.restoreGraphics();},precompile(camera){return active().precompile?.(camera);},
     setSnow(amount){snow=amount;live.setSnow(amount);survey?.setSnow(amount);},
-    get services(){return active().services;},get night(){return active().night;},get wetness(){return active().wetness;},
+    get railroad(){return active().railroad;},get services(){return active().services;},get night(){return active().night;},get wetness(){return active().wetness;},
     update(camera,position,time,rain,fog,state,flightTime,frameRate){
       if(stopped)return;
       const inside=data.inNewYork(position.x,position.z);

@@ -1,3 +1,4 @@
+import {atlasSearch} from './nyc-guide.js';
 import {aerialTile,fetchTile,tileURL,sources,mercator,geographic,coverURL} from './world-sources.js';
 import {destinations} from './worldStreamer.js';
 import {rangeShops} from './range-gear.js';
@@ -91,7 +92,10 @@ export function openAtlas(data,player,actions){
     if(picker.value.startsWith('dock')){const dock=data.marinas[Number(picker.value.slice(4))];center=data.uv(dock.x,dock.z);zoom=15;select({...center,dock});return;}
     const [,a,b]=places[Number(picker.value)];center=mercator(a,b);zoom=15;select(center);
   });
-  const point=()=>pin.shop??pin.dock??({...data.local(pin.u,pin.v),heading:0,name:'GPS destination',livePoint:true});
+  if(!local&&data.survey)atlasSearch(dialog,data,p=>{
+    center=data.uv(p.x,p.z);zoom=17;select({...center,place:p});note.textContent=p.name;
+  },signal,player);
+  const point=()=>pin.place?{...pin.place,livePoint:true,heading:0}:pin.shop??pin.dock??({...data.local(pin.u,pin.v),heading:0,name:'GPS destination',livePoint:true});
   listen(get('go'),'click',async()=>{if(!pin||busy)return;busy=true;get('go').disabled=true;note.textContent='Loading destination…';
     try{await actions.move(point());dialog.close();}catch{note.textContent='Destination could not load. Try another point.';}finally{busy=false;get('go').disabled=false;}});
   listen(get('waypoint'),'click',()=>{if(pin){actions.waypoint(point());dialog.close();}});

@@ -1,3 +1,4 @@
+import {sweptHit} from './city-operations.js';
 import {cityWalker} from './city-walker.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
@@ -8,7 +9,7 @@ import {buildRangeModel,rangeGear} from './range-gear.js';
 
 export function streetCast({scene,renderer,camera,course,audio,disposeScene,message,fx,struck}){
   const actors=[],loader=new GLTFLoader(),point=new T.Vector3(),box=new T.Box3();
-  let wait=0,next=0,loading=false,disposed=false,voice=0;
+  let density=1,wait=0,next=0,loading=false,disposed=false,voice=0;
   let space=null,previousLine=-1,hiding=false;
   const local=new T.Vector3(),body={collisionLength:.42,collisionWidth:.45,roadY:0};
   const data=()=>course.data?.usingSurvey?course.data.survey:course.data;
@@ -172,12 +173,12 @@ export function streetCast({scene,renderer,camera,course,audio,disposeScene,mess
       frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     }
     let plansLeft=2;
-    const capacity=space?(space.large?10:1):14;
+    const capacity=space?(space.large?10:1):Math.round(14*density*density);
     wait-=dt;voice-=dt;
     if(!hide&&!loading&&wait<=0&&actors.length<capacity&&Math.abs(p.v)<39){wait=.48;spawn(p);}
     for(let i=actors.length-1;i>=0;i--){
       const a=actors[i],pos=a.root.position,dx=p.x-pos.x,dz=p.z-pos.z,d=Math.hypot(dx,dz);
-      if(d>85||d>63&&!inView(pos.x,pos.y,pos.z)){retire(a);actors.splice(i,1);continue;}
+      if((actors.length>capacity&&d>35&&!inView(pos.x,pos.y,pos.z))||d>85||d>63&&!inView(pos.x,pos.y,pos.z)){retire(a);actors.splice(i,1);continue;}
       const visible=inView(pos.x,pos.y,pos.z);
       if(camera&&!visible&&d>15&&a.mode==='walk'&&a.blocked>4){retire(a);actors.splice(i,1);continue;}
       a.root.visible=!hide&&(!camera||visible);
@@ -271,5 +272,21 @@ export function streetCast({scene,renderer,camera,course,audio,disposeScene,mess
       }
     }
   }
-  return {update,shot,dispose(){disposed=true;actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
+  function impacts(cars,player,dt,offense){
+    if(space||hiding)return;
+    for(const a of actors){
+      if(a.fall||a.seat||a.fade.value<.4)continue;
+      const p=a.root.position;
+      const v=player&&sweptHit(player,p,dt)?player:cars.find(n=>sweptHit(n,p,dt));
+      if(!v)continue;
+      const speed=v.v??v.speed,impulse=T.MathUtils.clamp(speed*.17,-3.6,3.6),y=p.y;
+      a.fall=fallBody(a,new T.Vector3(Math.sin(v.yaw)*impulse,.25,Math.cos(v.yaw)*impulse),
+        (x,z)=>T.MathUtils.clamp(data().getHeight(x,z),y-.32,y+.32));
+      a.down=0;a.life=0;
+      if(v===player){offense(Math.abs(speed)>9?2:1);v.v*=.94;}
+      else v.speed*=.54;
+      if(voice<=0){audio.shout(a.female,3);voice=2;}
+    }
+  }
+  return {impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
 }
