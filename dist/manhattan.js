@@ -4,7 +4,7 @@ import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
 import {carveDoorways,releaseDoorways} from './rooms-nyc.js';
 import {cycleLight} from './winter.js';
 import {orientRoadSpawn} from './road-navigation.js?v=30';
-import {ocean,seaCode} from './ocean.js';
+import {ocean,seaCode,captureSea,waveCode} from './ocean.js';
 import {dusk,lampPool} from './dusk.js';
 import * as THREE from './vendor/three.module.js';
 import { clamp, manhattan, mix, random, viewDistances } from './data.js?v=16';
@@ -606,7 +606,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       float floorPixel=fwidth(height);
       float highrise=max(smoothstep(61.,110.,height),tower*smoothstep(4.1,12.0,height));
       float stores=(1.-smoothstep(3.45,4.1,height))*${japan?'max(1.-residential,step(.81,seed)*.76)':'(1.-residential)'};
-      float curtain=max(highrise*.79,highrise*smoothstep(.21,.75,seed));
+      float curtain=highrise*mix(.16,.98,smoothstep(.14,.62,elevationTypology));
       curtain*=1.-empire;
       float upperCeiling=1.-smoothstep(0.25,1.0,abs(height-vRise));
       float period=mix(mix(.22,.055,max(curtain,stores*.91)),.285,residential);
@@ -632,7 +632,9 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       // architectural scale and align the six facade bays to the actual glass.
       vec2 brickUV=${japan?'vec2(along*.53,height*1.06)':'vec2(along,height)*.25'};
       vec3 brick=texture2D(bricks,brickUV).rgb;
-      vec3 masonry=mix(vec3(.22,.182,.159),stone,smoothstep(.15,.51,seed));
+      vec3 heritage=mix(vec3(.27,.125,.086),vec3(.38,.278,.192),seed);
+      vec3 masonry=mix(heritage,stone,smoothstep(.22,.54,seed));
+      masonry=mix(masonry,vec3(.13,.158,.18),.68*tower*step(.81,seed)*(1.-empire));
       masonry*=(.67+.66*brick)*(.83+.12*reveal+.11*grain)*(.74+coping*.26);
       ${japan?'':`float brickWall=(1.-smoothstep(.22,.53,seed))*(1.-curtain);
       masonry=mix(masonry,brick*mix(vec3(.72,.68,.58),vec3(1.18,1.08,.96),seed*2.)*(.84+.16*reveal),brickWall*.83);`}
@@ -1359,8 +1361,8 @@ function makeTileTrees(tile,data,quality,mats,course,debris) {
 }
 const waterTint=`
   vec3 harborColor(float shoreDepth){
-    vec3 deep=vec3(.019,.065,.087);
-    vec3 shallows=vec3(.087,.167,.135);
+    vec3 deep=vec3(.009,.065,.155);
+    vec3 shallows=vec3(.038,.285,.271);
     vec3 sandTint=vec3(.155,.207,.159);
     vec3 water=mix(shallows,deep,smoothstep(1.,15.,shoreDepth));
     return mix(water,sandTint,(1.-smoothstep(.2,3.4,shoreDepth))*.71);
@@ -1379,7 +1381,12 @@ function makeRiver(mood,env,data) {
       regionalAtlas:{value:null},regionalFrame:{value:new THREE.Vector4()},regionalEnabled:{value:0}},
     side:THREE.DoubleSide,
     defines:{HAS_SHORE:shore?1:0},
-    vertexShader:`varying vec3 vRiver;
+    vertexShader:`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      ${waveCode}
+      varying float fold;
+      varying vec3 vRiver;
       uniform float clock;
       uniform float wetness;
       uniform float nearPatch;
@@ -1387,15 +1394,20 @@ function makeRiver(mood,env,data) {
       uniform vec2 wakeCenter;
       void main(){
         vRiver=(modelMatrix*vec4(position,1.)).xyz;
+        fold=0.;
         if(nearPatch>.5){
           vec2 p=vRiver.xz,q=abs(p-wakeCenter);
-          float a=p.x*.36+p.y*.26-clock*1.55+sin(-p.x*.102+p.y*.119+clock*.42)*.56;
-          float wave=.15*sin(a)+.029*sin(a*2.+.45)+.079*sin(-p.x*.32+p.y*.68+clock*2.25)+.033*sin(p.x*.86-p.y*.45-clock*2.7);
-          vRiver.y+=wave*waveScale*(1.+wetness*.65)*(1.-smoothstep(36.,54.,max(q.x,q.y)));
+          float mask=waveScale*(1.+wetness*.48)*(1.-smoothstep(36.,54.,max(q.x,q.y)));
+          vRiver+=breakers(p,clock,fold)*mask;
+          fold*=mask;
         }
         gl_Position=projectionMatrix*viewMatrix*vec4(vRiver,1.);
+        #include <logdepthbuf_vertex>
       }`,
-    fragmentShader:`varying vec3 vRiver;
+    fragmentShader:`
+      #include <logdepthbuf_pars_fragment>
+      varying float fold;
+      varying vec3 vRiver;
       ${seaCode}
       uniform vec3 waterSun;
       uniform float clock;
@@ -1419,6 +1431,7 @@ function makeRiver(mood,env,data) {
         return d*cos(angle+phase)*(1.-smoothstep(.29,2.3,fwidth(angle)));
       }
       void main(){
+        #include <logdepthbuf_fragment>
         vec2 p=vRiver.xz,q=p-wakeCenter;
         float patchExtent=max(abs(q.x),abs(q.y));
         if(patchActive>.5&&((nearPatch<.5&&patchExtent<57.)||(nearPatch>.5&&patchExtent>=57.)))discard;
@@ -1441,7 +1454,7 @@ function makeRiver(mood,env,data) {
         vec3 salt=harborColor(depth);
         float faces=clamp(.98+dot(slope,vec2(1.24,.84))+wide,.67,1.30);
         vec3 viewDir=normalize(cameraPosition-vRiver);
-        slope+=swellSlope(p);
+        slope+=swellSlope(p)+rippleSlope(p,clock);
         vec3 normalWave=normalize(vec3(-slope.x,1.,-slope.y));
         float nv=clamp(dot(normalWave,viewDir),0.,1.);
         vec3 reflected=reflect(-viewDir,normalWave);
@@ -1449,11 +1462,15 @@ function makeRiver(mood,env,data) {
         vec3 passLight=exp(-vec3(.31,.122,.077)*pathLength);
         vec3 volume=mix(mix(salt,vec3(.014,.11,.18),.52),salt,passLight);
         vec3 skyLight=mix(horizon,vec3(.06,.29,.67),sqrt(clamp(reflected.y,0.,1.)));
-        vec3 color=mix(volume*faces,coastalSky(skyLight,reflected,range),.021+.68*pow(1.-nv,5.));
+        float edgeFoam=0.;
+        vec3 sky=coastalSky(skyLight,reflected,range);
+        if(nearPatch>.5)sky=screenWater(vRiver,reflected,slope,sky,volume,passLight,edgeFoam);
+        volume+=vec3(.006,.25,.29)*smoothstep(.045,.175,fold)*(.35+.65*max(0.,dot(-viewDir,waterSun)))*(1.-nightAmount);
+        vec3 color=mix(volume*faces,sky,.021+.66*pow(1.-nv,5.));
         color+=vec3(1.,.78,.46)*pow(clamp(dot(reflected,waterSun),0.,1.),181.)*1.17*(1.-wetness)*(1.-nightAmount);
         float ripple=sin(depth*.92-clock*1.15+sin(p.x*.095+p.y*.103)*1.32);
         float shoreFoam=exp(-depth*.23)*smoothstep(.72,1.,ripple)*smoothstep(-.29,.74,crosswind)*.47;
-        float breaking=smoothstep(.10,.25,dot(slope,vec2(.87,.49)))*smoothstep(.37,.91,current)*(.15+wetness*.17);
+        float breaking=edgeFoam+capFoam(p,clock,fold)*(.88+.08*crosswind+.16*wetness);
         float foam=(shoreFoam+breaking)*(1.-smoothstep(260.,1580.,range));
         float along=dot(q,travel),behind=max(0.,-along);
         float across=abs(dot(q,vec2(travel.y,-travel.x)));
@@ -1465,7 +1482,7 @@ function makeRiver(mood,env,data) {
         float bow=exp(-bowDistance*bowDistance)*smoothstep(.2,2.8,along);
         float broken=.41+.35*sin(behind*2.9+p.x*.49+clock*6.)*sin(p.y*2.22-clock*3.);
         float propFoam=wakePower*(arms*broken+wash*.57+bow*.79);
-        color=mix(color,vec3(.65,.72,.70),clamp(foam*.41+propFoam,0.,.83));
+        color=mix(color,vec3(.9,.98,1.),clamp(foam*.92+propFoam,0.,.83));
         if(!gl_FrontFacing)color=mix(color,vec3(.023,.087,.09),.55);
         color*=1.-nightAmount*.56-wetness*.12;
         float fog=smoothstep(horizonDistance*.12,horizonDistance,range);
@@ -1534,6 +1551,7 @@ function makeRiver(mood,env,data) {
   const water=new THREE.Mesh(new THREE.PlaneGeometry(240000,240000).rotateX(-Math.PI/2),shader);
   const nearShader=shader.clone();
   nearShader.uniforms={...shader.uniforms,nearPatch:{value:1}};
+  nearShader.onBeforeRender=captureSea;
   nearShader.transparent=true;nearShader.depthWrite=false;nearShader.forceSinglePass=true;
   nearShader.polygonOffset=true;
   nearShader.polygonOffsetFactor=-1;
@@ -1551,7 +1569,7 @@ function makeRiver(mood,env,data) {
     shader.uniforms.regionalAtlas.value=map;
     shader.uniforms.regionalEnabled.value=1;
   };
-  let previousTime=0;
+  let previousTime=0,nextSurvey=-1,nearShore=false;
   river.update=(camera,position,time,horizon,state,fogFar)=>{
     const u=shader.uniforms;
     const elapsed=clamp(time-previousTime,0,.15);
@@ -1562,11 +1580,17 @@ function makeRiver(mood,env,data) {
     water.material=aerial?flightWater:shader;
     const depth=state?.waterDepth??0;
     const boating=!!state?.boat;
-    nearWater.visible=!aerial&&(boating||depth>(nearWater.visible ? .035 : .07)||data.isBeach?.(position.x,position.z));
+    if(time>=nextSurvey||time<nextSurvey-.45){
+      nextSurvey=time+.38;nearShore=false;
+      for(let x=-48;x<=48&&!nearShore;x+=16)for(let z=-48;z<=48;z+=16){
+        if(data.getCell(position.x+x,position.z+z,true)===0){nearShore=true;break;}
+      }
+    }
+    nearWater.visible=!aerial&&camera.y-waterLevel<105&&(boating||depth>0||nearShore);
     u.patchActive.value=Number(nearWater.visible);
     if(nearWater.visible)nearWater.position.set(position.x,waterLevel,position.z);
     u.onBoat.value=Number(boating);
-    u.waveScale.value=nearWater.visible?(boating?1:clamp(depth/.5,0,1)):0;
+    u.waveScale.value=nearWater.visible?(boating?1:.77):0;
     u.boatSize.value=boating?state.length:0;
     u.horizonDistance.value=state?.aircraft?Math.max(620,fogFar*.94):Math.min(6800,Math.max(85,fogFar*.95));
     u.wakeCenter.value.set(position.x,position.z);

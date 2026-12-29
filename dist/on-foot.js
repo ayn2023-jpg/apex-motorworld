@@ -237,7 +237,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     let traveled=0;
     for(let i=0;i<steps;i++){
       next.set(pos.x+dx/steps,pos.y,pos.z+dz/steps);
-      const info=rooms.move(pos,next,dt/steps,yaw)??{};
+      const info=rooms.move(pos,next,dt/steps,yaw,liftY)??{};
       hint=info.notice||'';inside=!!info.inside;seated=!!info.seated;
       if(Number.isFinite(info.turn)){yaw=facing=info.turn;bearing=yaw-yawOffset;turned=true;}
       if(seated&&Number.isFinite(info.yaw))facing=info.yaw;
@@ -252,6 +252,8 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       traveled+=Math.hypot(next.x-pos.x,next.z-pos.z);pos.copy(next);
     }
     if(armed&&!seated)facing=yaw;
+    else if(!seated&&!turned&&globalThis.document?.pointerLockElement&&traveled<.00001)
+      facing+=Math.atan2(Math.sin(yaw-facing),Math.cos(yaw-facing))*(1-Math.exp(-10*dt));
     else if(!turned&&!seated&&traveled>.00001){
       const turn=Math.atan2(dx,dz)-facing;
       facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-17*dt));
@@ -263,6 +265,18 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     liftY=jump.step(current,dt,held('Space')||!!pad?.buttons[1]?.pressed,pose.v,seated||rooms.inLift||rooms.riding);
     pose.y+=liftY;
     rooms.followHand?.(current.hand,dt);
+  }
+  function clearVehicle(cam){
+    if(inside||Math.hypot(pos.x-car.x,pos.z-car.z)>8||Math.abs(pos.y-car.road.y)>2.7)return;
+    const f=Math.sin(car.yaw),r=Math.cos(car.yaw);
+    let cover=0;
+    for(let i=1;i<=6;i++){
+      const t=i/6,x=pos.x-car.x+(cam.x-pos.x)*t,z=pos.z-car.z+(cam.z-pos.z)*t;
+      const edge=Math.max(Math.abs(x*r-z*f)-car.bodyWidth*.5,Math.abs(x*f+z*r)-car.bodyLength*.5);
+      cover=Math.max(cover,1-THREE.MathUtils.smoothstep(edge,.05,.74));
+    }
+    const clearance=car.road.y+Math.max(2.54,(car.bodyHeight||1.6)+1.05);
+    cam.y+=Math.max(0,clearance-cam.y)*cover;
   }
   function cameraView(camera,pitch,floor,wall,aiming=false,armed=false,scope=false){
     camera.layers.set(0);
@@ -277,6 +291,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       camera.position.y+=Math.tan(clamp(pitch,-.75,.75))*back+(scope?0:.09);
       if(inside)rooms.clampCamera?.(camera.position);
       else keepChaseClear(camera.position,pos,floor,wall,.18,.2);
+      if(!scope)clearVehicle(camera.position);
       target.copy(camera.position);
       target.x+=Math.sin(pose.yaw)*12;
       target.z+=Math.cos(pose.yaw)*12;
@@ -286,6 +301,10 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       return;
     }
     target.copy(pos);target.y+=seated?.93:1.29+liftY*.67;
+    if(!seated&&globalThis.document?.pointerLockElement){
+      const shift=inside?.31:.51;
+      target.x-=Math.cos(pose.yaw)*shift;target.z+=Math.sin(pose.yaw)*shift;
+    }
     const distance=inside?1.8:3.55;
     camera.position.copy(target);
     camera.position.z-=distance;
@@ -293,6 +312,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     orbitCamera(camera.position,target,pose.yaw,clamp(pitch,-.42,1.04));
     if(inside)rooms.clampCamera?.(camera.position);
     else keepChaseClear(camera.position,target,floor,wall,.21,.23);
+    clearVehicle(camera.position);
     camera.lookAt(target);
     current.root.visible=camera.position.distanceToSquared(target)>.32&&
       (!passage||(passage.entering?passage.time<.74:passage.time>.23));

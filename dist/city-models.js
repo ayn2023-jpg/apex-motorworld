@@ -1,11 +1,13 @@
+import {stock as handheld} from './handheld-stock.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 
 const loader=new GLTFLoader(),stock=new Map();
 export function model(name){
   if(!stock.has(name)){
-    const url=new URL('./assets/city/'+name+'.glb',import.meta.url);
+    const url=new URL('./assets/'+(name.startsWith('handheld/')?name:'city/'+name)+'.glb',import.meta.url);
     stock.set(name,loader.loadAsync(url.href).then(({scene})=>{
+      if(name.startsWith('handheld/'))finishItem(scene,name);
       const bounds=new T.Box3().setFromObject(scene);
       const size=bounds.getSize(new T.Vector3());
       const center=bounds.getCenter(new T.Vector3());
@@ -102,4 +104,38 @@ export function treeStand(group,positions,parts){
       }
     }
   });
+}
+
+// Keep authored materials. The bare CC0 scans and subdivision meshes need a finish.
+function finishItem(scene,key){
+  const metal=/spanner|trowel|plier|clamp|whisk|tin_|hammer|spatula|tray|shaker|paddle|cutler|key_|iron|opener|steel|roller|screwdriver/.test(key);
+  const glass=/glass_|goblet|flask|glass$|reed_diffuser/.test(key);
+  const palette=[0x94503b,0x687981,0x46695b,0xb08f68,0x334968,0x9d825c,0xddd1b6];
+  scene.traverse(o=>{
+    if(!o.isMesh||o.material.map||o.geometry.attributes.color||!/^($|DefaultMaterial|basic|Material$)/i.test(o.material.name))return;
+    const m=o.material;
+    m.color.set(metal?0xb0b7bd:glass?0xabced3:palette[hashItem(key)%palette.length]);
+    m.metalness=metal?.81:.04;
+    m.roughness=metal?.3:glass?.13:.54;
+    if(glass){m.transparent=true;m.opacity=.53;m.depthWrite=false;}
+  });
+}
+function hashItem(s){
+  let h=2166136261;
+  for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);
+  return h>>>0;
+}
+export function tabletop(room,root,category,seed,x,z,y,maxSize=.27){
+  if(typeof document==='undefined')return;
+  const pool=handheld[category]||handheld.shop;
+  const index=hashItem(seed+'@'+x+','+z);
+  const key=pool[index%pool.length];
+  const size=Math.min(maxSize,/dice|usb|lipstick|key_|earring|pin_|coin|stamp|cork|ring|clip/.test(key)?.079:
+    /cup|apple|glass|phone|padlock|mouse|can_|egg|lemon|onion|salt|mug|pencil|sponge|pill|jar|pen_|soap|chill|watch/.test(key)?.148:.39);
+  const item={x,z,type:key,h:.12};
+  item.node=placeModel(root,'handheld/'+key,x,z,size,y,(index%17-8)*.046,(g,bounds)=>{
+    g.scale.setScalar(size/Math.max(bounds.x,bounds.y,bounds.z));
+    item.h=bounds.y*g.scale.y;
+  });
+  room.portables.push(item);
 }

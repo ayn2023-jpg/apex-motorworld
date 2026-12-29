@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.js';
-import {placeModel} from './city-models.js';
+import {placeModel,tabletop} from './city-models.js';
 import {fixtures} from './concourse.js';
 
 export function district(a,n,plan,ground=plan){
@@ -24,6 +24,8 @@ export function furnishFloor(r,a,n,box,fill){
   };
   const prop=(name,x,z,width,y=0,yaw=0)=>placeModel(root,name,x,z,width,y,yaw);
   const block=(x,z,width,depth)=>r.objects.push({x,z,d:width,w:depth});
+  const variant=Math.abs(Math.round(a.x*13+a.z*53)+n)%4;
+  const floors= [['#747e83','#615c54','#596e70','#797278'],['#986a49','#825139','#826754','#623d33'],['#b49475','#9d7957','#b29980','#aa855f']];
   const office=r.kind==='office',dining=r.kind==='dining';
   r.objects=[];r.sockets=[];r.portables=[];r.seats=[];
   r.plan={name:office?'Office suites':dining?'Restaurant & kitchen':'Apartments'};
@@ -31,7 +33,7 @@ export function furnishFloor(r,a,n,box,fill){
   // Keep the stair opening in the same lane as the walkable flight.
   for(const dir of [-1,1]){
     const y=dir<0?-.08:h-.08;
-    const color=dir>0?'#eaeae7':office?'#747e83':dining?'#986a49':'#b49475';
+    const color=dir>0?'#eaeae7':floors[office?0:dining?1:2][variant];
     if(n+dir<1||n+dir>a.levels)box(root,w*2,.16,d,0,y,-d/2,color);
     else{
       box(root,w*2,.16,d-7.94,0,y,-(d-7.94)/2,color);
@@ -50,8 +52,8 @@ export function furnishFloor(r,a,n,box,fill){
   if(office){
     let desk=0;
     for(const s of [-1,1]){
-      for(let z=-3.2;z>-d+9&&desk<40;z-=3.65){
-        for(let x=3.4;x<w-1.8&&desk<40;x+=3.4){
+      for(let z=-3.2;z>-d+9&&desk<40;z-=3.55+.26*variant){
+        for(let x=3.4;x<w-1.8&&desk<40;x+=3.28+.34*(variant%2)){
           const u=x*s;
           prop('office-divider',u,z-.67,2.25);
           prop('office-desk',u,z,1.64);
@@ -63,6 +65,7 @@ export function furnishFloor(r,a,n,box,fill){
           block(u,z-.23,2.26,1.29);block(u,z+1.07,.7,.7);
           const seat={kind:'seat_socket',label:'sit',x:u,z:z+1.07,angle:Math.PI,yaw:Math.PI,height:1};
           r.seats.push(seat);r.sockets.push(seat);
+          if(desk<14)tabletop(r,root,'office',r.key,u+.325,z+.1,.76,.19);
           desk++;
         }
       }
@@ -82,15 +85,16 @@ export function furnishFloor(r,a,n,box,fill){
         prop('cafe-counter',x,z,2.5,0,-s*Math.PI/2);
         prop(['coffee-machine','deep-fryer','environment_bottles','cash-register-cafe'][j],x,z,.53,1.01);
         prop('bar-stool',x-s*1.15,z,.54);
+        tabletop(r,root,'dining',r.key,x,z+.69,1.02);
         if(!j)prop('metal_tray',x,z-.72,.48,1.02);
         block(x,z,1.14,2.45);
       }
       prop('menu-board',x,-1.35,.85);
-      for(let z=-4;z>-d+9;z-=3.7){
+      for(let z=-4;z>-d+9;z-=3.52+.16*variant){
         const u=s*3.1;
         prop('cafe-table',u,z,1.08);block(u,z,1.12,1.12);
         for(const dir of [-1,1]){
-          if(z===-4){
+          if(z===-4||variant===2){
             prop('sofa_double',u,z+dir*.99,1.72,0,dir>0?Math.PI:0);
             block(u,z+dir*.99,1.72,.7);
           }else prop('environment_stool',u,z+dir*.91,.51);
@@ -117,6 +121,7 @@ export function furnishFloor(r,a,n,box,fill){
         suites.push(suite);
         prop('coffee_table',x,z-3.25,.84);
         block(x,z-3.25,.84,.62);
+        tabletop(r,root,'home',r.key,x+side*2.35,z-6.68,.62,.17);
         prop('dining-table',x-side*2.47,z-1.25,1.13);
         block(x-side*2.47,z-1.25,1.13,.84);
         for(const list of ['objects','sockets','portables'])for(const o of suite[list])r[list].push({...o,x:o.x+x,z:o.z+z});
@@ -140,6 +145,10 @@ export function mallProps(r){
       const name=['cash_register','clothes-rack','stylized-mannequin','vending-machine','atm'][j%5];
       placeModel(root,name,x,z,j%5===0?.55:1.04,j%5===0?.98:0,-s*Math.PI/2);
     }
+    const display=s*(w-3.2);
+    placeModel(root,'office-desk',display,-2.8,1.64);
+    r.objects.push({x:display,z:-2.8,d:1.64,w:.82});
+    for(const offset of [-.54,0,.54])tabletop(r,root,'shop',r.key,display+offset,-2.7,.76,.38);
     placeModel(root,'trashcan',s*(w-1.6),-1.6,.51);
     if(d>30){
       const u=s*(w-3.2);

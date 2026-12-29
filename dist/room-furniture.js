@@ -1,4 +1,4 @@
-import {placeModel} from './city-models.js';
+import {placeModel,tabletop} from './city-models.js';
 import * as THREE from './vendor/three.module.js';
 import {plans} from './room-plans.js';
 
@@ -45,7 +45,7 @@ export function furniture(box,material,library,state){
  return function fill(r,index,id){
    let random=index+31;for(const c of id)random=(Math.imul(random,31)+c.charCodeAt(0))>>>0;
    function pick(pool){random=(Math.imul(1664525,random)+1013904223)>>>0;return pool[random%pool.length]}
-   const plan=r.apartment?{...plans[index],focus:'cabinetTelevision',seat:'loungeSofa',top:index%2?'televisionVintage':'televisionModern',rear:'lampRoundFloor'}:plans[index],g=r.content,side=index%2?1:-1;
+   const plan=r.apartment?{...plans[index],focus:'cabinetTelevision',seat:['loungeSofa','loungeDesignSofa','loungeSofaLong'][index%3],top:index%2?'televisionVintage':'televisionModern',rear:'lampRoundFloor'}:plans[index],g=r.content,side=index%2?1:-1;
    const sockets=[],objects=[],ticks=[];
    r.portables=[];
    r.plan=plan;r.sockets=sockets;r.objects=objects;r.tick=dt=>{for(const fn of ticks)fn(dt)};
@@ -140,12 +140,14 @@ export function furniture(box,material,library,state){
      if(home||dining){
        const counter=item(home?'kaykit-restaurant-bits_stove_multi_decorated':'kaykit-restaurant-bits_kitchencounter_straight_a_decorated',x,-1.02,1.23,.99,0,-side*Math.PI/2,1,1.15);
        if(home)item('kitchenCabinetUpperDouble',-side*2.17,-1.02,1.12,.43,1.62,side*Math.PI/2);
-       for(let i=0;i<3;i++)r.portables.push(item(pick(i===0?dishes:food),x-side*.23,-1.31+i*.29,.25,.28,counter.h,0,2,.26));
+       for(const i of [0,2])r.portables.push(item(pick(i===0?dishes:food),x-side*.23,-1.31+i*.29,.25,.28,counter.h,0,2,.26));
+       tabletop(r,g,'dining',id,x-side*.23,-1.02,counter.h,.22);
        if(home)item('kitchenCabinetUpper',side*2.18,-1,.97,.4,1.78);
      }else if(!station&&!['shop','industrial'].includes(plan.category))item(pick(decor),x,-1.04,.72,.73,0,0,1.5,1.24);
      if(plan.focus!=='cooler'&&shelf.h<1.4){
        const pool=dining||home||plan.category==='hotel'?food:decor;
-       for(const sign of [-1,1])r.portables.push(item(pick(pool),shelf.x+side*.17,shelf.z+sign*shelf.w*.37,Math.min(.19,shelf.w*.19),.22,shelf.h,0,2,.24));
+       r.portables.push(item(pick(pool),shelf.x+side*.17,shelf.z-shelf.w*.37,Math.min(.19,shelf.w*.19),.22,shelf.h,0,2,.24));
+       tabletop(r,g,home?'home':dining?'dining':plan.category,id,shelf.x+side*.17,shelf.z+shelf.w*.37,shelf.h,.21);
      }
      if(!station&&(plan.category==='shop'||plan.category==='industrial'))
        for(let j=0;j<2;j++)item('kaykit-restaurant-bits_crate_'+pick(['carrots','onions','ham','tomatoes','cheese','potatoes']),x,-1,.66,.65,j*.32,0,1,.32);

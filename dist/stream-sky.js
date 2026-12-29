@@ -1,14 +1,9 @@
+import {cloudVolume} from './atmosphere.js?v=27';
 import * as T from './vendor/three.module.js';
 
 // A periodic noise atlas keeps the everyday sky inexpensive, including mirror views.
 export function streamSky(scene,edition,options) {
-  const size=128, pixels=new Uint8Array(size*size);
-  let seed=17431;
-  for(let i=0;i<pixels.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;pixels[i]=seed>>>24;}
-  const noise=new T.DataTexture(pixels,size,size,T.RedFormat);
-  noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.generateMipmaps=true;
-  noise.minFilter=T.LinearMipmapLinearFilter;noise.magFilter=T.LinearFilter;noise.needsUpdate=true;
-  const uniforms={noiseMap:{value:noise},clock:{value:0},night:{value:0},rain:{value:0},mist:{value:0},
+  const uniforms={cloudField:{value:cloudVolume()},clock:{value:0},night:{value:0},rain:{value:0},mist:{value:0},
     sunset:{value:0},skyBlue:{value:0},sunDir:{value:new T.Vector3()},cloudLayer:{value:1},wind:{value:new T.Vector2()}};
   let stars,released=false;
   if(edition){
@@ -26,17 +21,15 @@ export function streamSky(scene,edition,options) {
   uniforms.cameraAltitude={value:0};uniforms.premiumClouds={value:options.quality==='ultra'||options.gtAsset?1:0};
   const material=new T.ShaderMaterial({side:T.BackSide,depthTest:true,depthFunc:T.LessEqualDepth,depthWrite:false,uniforms,
     vertexShader:'varying vec3 direction;void main(){direction=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}',
-    fragmentShader:`varying vec3 direction;uniform sampler2D noiseMap;uniform vec2 wind;
+    fragmentShader:`varying vec3 direction;uniform highp sampler3D cloudField;uniform vec2 wind;
     uniform float clock,night,rain,mist,sunset,cloudLayer,skyBlue;uniform vec3 sunDir;
     ${edition?`uniform sampler2D starMap;uniform vec2 skymotion;`:''}
     uniform float cameraAltitude,premiumClouds;
     float cloudDensity(vec3 at){
-      vec2 p=at.xz*.000014+wind+vec2(clock*.00013,clock*.00005);
-      p+=vec2(texture2D(noiseMap,p*.42).r,texture2D(noiseMap,p*.51+.33).r)*.006;
-      float y=(at.y-1500.)*.00042;
-      float detail=texture2D(noiseMap,p+vec2(y*.013,y*.023)).r*.75+
-        texture2D(noiseMap,p*3.3-vec2(y*.017,y*.009)).r*.25;
-      return smoothstep(.52-rain*.16,.79-rain*.11,detail)*
+      vec3 p=at*.00011+vec3(wind.x*7.+clock*.00084,0.,wind.y*7.+clock*.00035);
+      vec2 base=texture(cloudField,p).rg;
+      float detail=.78*base.r+.16*base.g+.06*texture(cloudField,3.4*p).g;
+      return smoothstep(.47-rain*.15,.63-rain*.13,detail)*
         smoothstep(1150.,1370.,at.y)*(1.-smoothstep(1700.,1850.,at.y));
     }
     float phase(float g,float mu){
@@ -92,7 +85,7 @@ export function streamSky(scene,edition,options) {
     mesh.position.copy(camera.position);uniforms.clock.value=t;uniforms.night.value=night;
     uniforms.rain.value=rain;uniforms.mist.value=fog;uniforms.sunset.value=sunset;
     uniforms.skyBlue.value=options.lightingStyle==='blue'?1:0;
-    uniforms.sunDir.value.copy(sun);uniforms.cloudLayer.value=cinematic&&!edition?0:1;
+    uniforms.sunDir.value.copy(sun);uniforms.cloudLayer.value=1;
     uniforms.wind.value.set(camera.position.x*.000014,camera.position.z*.000014);
     uniforms.cameraAltitude.value=camera.position.y;
     if(gps&&stars){
@@ -100,5 +93,5 @@ export function streamSky(scene,edition,options) {
       const angle=((280.46061837+360.98564736629*sinceJ2000+gps.lon)%360)*Math.PI/180;
       uniforms.skymotion.value.set(gps.lat*Math.PI/180,angle);
     }
-  },dispose(){released=true;mesh.removeFromParent();mesh.geometry.dispose();material.dispose();noise.dispose();stars?.image?.close?.();stars?.dispose();}};
+  },dispose(){released=true;mesh.removeFromParent();mesh.geometry.dispose();material.dispose();stars?.image?.close?.();stars?.dispose();}};
 }

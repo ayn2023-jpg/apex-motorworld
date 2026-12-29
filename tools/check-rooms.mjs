@@ -1,3 +1,4 @@
+import {stock} from '../dist/handheld-stock.js';
 import {cityWalker} from '../dist/city-walker.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -12,7 +13,9 @@ import {plans} from '../dist/room-plans.js';
 import {prepareFurniture,furniture} from '../dist/room-furniture.js';
 import {createRooms,carveDoorways,releaseDoorways} from '../dist/rooms-nyc.js';
 
-for(const file of ['gear/pistol_3','gear/assault_rifle_2','gear/assault_rifle2_1','gear/sniper',
+const handheld=Object.values(stock).flat();
+assert.ok(new Set(handheld).size>=300);
+for(const file of [...handheld.map(name=>'handheld/'+name),'gear/pistol_3','gear/assault_rifle_2','gear/assault_rifle2_1','gear/sniper',
   ...['classic_laptop','computer_keyboard','computer_mouse','computer_screen','modern_ceiling_lamp_01','lightbulb_01','prop_computer'].map(f=>'interiors/'+f)]){
   const bytes=await fs.readFile(new URL('../dist/assets/'+file+'.glb',import.meta.url));
   assert.equal(bytes.readUInt32LE(8),bytes.length,file);
@@ -190,6 +193,21 @@ assert.match(move().notice,/8\/8/);assert.ok(p.y>20);
 p.set(0,p.y,-.4);rooms.interact(p);move();
 p.set(0,0,2);
 assert.ok(move().exited);assert.equal(p.z,2);
+// A high window stays solid until broken and requires a jump.
+p.set(0,0,2);move();move();move();
+rooms.move(p.clone(),p.set(0,0,1.2),.2);
+p.z=-7;move();rooms.interact(p);p.z=-9;move();
+assert.ok(rooms.floorKey(3));for(let i=0;i<23;i++)move();
+const pane=rooms.space.panes.find(m=>m.userData.window&&m.position.x>.5);
+const walkX=pane.position.x;
+windowRay.ray.origin.set(walkX,p.y+1.38,-1);
+windowRay.ray.direction.set(0,0,1);
+assert.ok(rooms.shatter(windowRay));
+p.set(walkX,p.y,-.45);
+assert.ok(rooms.move(p.clone(),p.set(walkX,p.y,-.31),.1,0,0).inside);
+assert.ok(rooms.move(p.clone(),p.set(walkX,p.y,-.29),.1,0,.44).falling);
+for(let i=0;i<32;i++)rooms.move(p.clone(),p,.06);
+assert.ok(p.y===0&&p.z>1.5);
 releaseDoorways(tile,data);rooms.dispose();assert.equal(scene.children.length,0);
 console.log('150 interior plans, sockets, building entry, lift, street return and disposal passed.');
 assert.equal(rangeShops({meta:{spawns:Array.from({length:64},(_,id)=>({id}))}}).length,15);

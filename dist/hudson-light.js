@@ -1,29 +1,177 @@
 import * as T from './vendor/three.module.js';
+import {ocean} from './ocean.js';
 
-// A highlight roll-off in linear light. The Three pipeline applies the output
-// transfer function afterwards. No depth readback or second scene pass.
-export function hudsonLight(renderer){
-  const chunk=T.ShaderChunk.tonemapping_pars_fragment;
-  if(!chunk.includes('hudsonLuma')){
-    T.ShaderChunk.tonemapping_pars_fragment=chunk.replace('vec3 CustomToneMapping( vec3 color ) { return color; }',`
-    // Trilinear interpolation of the eight linear RGB corners of a 2x2x2
-    // palette. Keeping the cube in code saves a lookup per shaded pixel.
-    vec3 hudsonGrade(vec3 v){
-      vec3 k=mix(vec3(.001,.002,.004),vec3(1.,.012,.009),v.r);
-      vec3 g=mix(vec3(.014,.987,.025),vec3(1.,.98,.035),v.r);
-      vec3 b=mix(vec3(.006,.014,1.),vec3(1.,.024,.955),v.r);
-      vec3 w=mix(vec3(.008,1.,.998),vec3(1.),v.r);
-      return mix(mix(k,g,v.g),mix(b,w,v.g),v.b);
-    }
-    vec3 CustomToneMapping(vec3 color){
-      vec3 c = ACESFilmicToneMapping(max(color,vec3(0.)));
-      float hudsonLuma = dot(c,vec3(.2126,.7152,.0722));
-      vec3 split = mix(vec3(.93,.997,1.06),vec3(1.055,1.014,.955),smoothstep(.045,.69,hudsonLuma));
-      float chroma = max(max(c.r,c.g),c.b)-min(min(c.r,c.g),c.b);
-      c=mix(vec3(hudsonLuma),c,1.+.16*(1.-smoothstep(.06,.48,chroma)));
-      return hudsonGrade(clamp(c*mix(split,vec3(1.),smoothstep(.68,1.,hudsonLuma)),0.,1.));
-    }`);
+// All intermediate targets are linear. Colour textures use the loader's sRGB
+// metadata. Normals, depth, weather fields and material masks are data.
+const vertexShader=`
+varying vec2 st;
+void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`;
+const common=`
+varying vec2 st;
+uniform sampler2D src,smallTex,depthMap;
+uniform vec2 delta;
+uniform vec4 lens;
+const vec3 Y=vec3(.2126,.7152,.0722);
+vec3 finiteRGB(vec3 c){
+  // A single invalid channel can tint a whole bloom level.
+  if(any(isnan(c))||any(isinf(c)))return vec3(0.);
+  c=max(c,vec3(0.));
+  return c*min(1.,12./max(max(c.r,c.g),max(c.b,.001)));
+}
+float linearZ(vec2 uv){
+  float z=texture2D(depthMap,uv).x;
+  return lens.z>0.?exp2(z*lens.z)-1.:lens.x*lens.y/max(.00001,lens.y-z*(lens.y-lens.x));
+}
+vec4 tap(sampler2D tex,vec2 h){
+  vec2 k=vec2(h.x,-h.y);
+  return (texture2D(tex,st+h)+texture2D(tex,st-h)+texture2D(tex,st+k)+texture2D(tex,st-k))*.25;
+}`;
+const reduce=`
+uniform bool first;
+void main(){
+  vec4 sample4=tap(src,delta*.5);
+  vec3 c=finiteRGB(sample4.rgb);
+  float l=dot(c,Y);
+  if(first){
+    float knee=smoothstep(.70,1.32,l);
+    c*=knee*max(l-.68,0.)/max(l,.001);
   }
-  renderer.toneMapping=T.CustomToneMapping;
-  renderer.toneMappingExposure=1.19;
+  gl_FragColor=vec4(c,first?min(l,2.):sample4.a);
+}`;
+const expand=`
+void main(){
+  gl_FragColor=mix(texture2D(src,st),tap(smallTex,delta*.72),.56);
+}`;
+// Screen-space horizon angles with a short diffuse colour gather. Work at
+// half resolution and reject samples across large depth discontinuities.
+const indirect=`
+uniform vec2 invFocal;
+uniform float radius;
+vec3 viewPos(vec2 uv){return vec3((uv*2.-1.)*invFocal,-1.)*linearZ(uv);}
+void main(){
+  vec3 p=viewPos(st);
+  vec3 norm=cross(dFdx(p),dFdy(p));
+  if(p.z< -95.||dot(norm,norm)<1.e-15){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+  vec3 N=normalize(norm);
+  float ao=0.;vec3 bounce=vec3(0.);
+  vec2 stepUV=min(vec2(.06),vec2(radius)/(-p.z*invFocal));
+  vec2 dir=vec2(.924,.383);
+  for(int i=0;i<6;i++){
+    float horizon=0.;
+    for(int j=0;j<2;j++){
+      vec2 uv=st+dir*(delta+stepUV*(j==0?.14:.52));
+      vec3 v=viewPos(uv)-p;
+      float r2=dot(v,v);
+      float w=max(0.,dot(N,v)*inversesqrt(.00001+r2)-.09)*(1.-smoothstep(.05,2.1,r2));
+      horizon=max(horizon,w);
+      bounce+=min(finiteRGB(texture2D(src,uv).rgb),vec3(1.8))*w;
+    }
+    ao+=horizon;
+    dir=mat2(.5,.866,-.866,.5)*dir;
+  }
+  gl_FragColor=vec4(bounce*.013,1.-min(.31,ao*.116)*(1.-smoothstep(45.,95.,-p.z)));
+}`;
+const finish=`
+uniform sampler2D indirectMap;
+uniform bool gather;
+vec3 aces(vec3 c){
+  // Three's ACES fit, expressed as normalized rows to preserve neutral greys.
+  vec3 v=vec3(dot(c,vec3(.59719,.35458,.04823)),dot(c,vec3(.076,.90834,.01566)),dot(c,vec3(.0284,.13383,.83777)));
+  v=(v*(v+.0245786)-.000090537)/(v*(.983729*v+.432951)+.238081);
+  return vec3(dot(v,vec3(1.60475,-.53108,-.07367)),dot(v,vec3(-.10208,1.10813,-.00605)),dot(v,vec3(-.00327,-.07276,1.07603)));
+}
+void main(){
+  vec3 c=finiteRGB(texture2D(src,st).rgb);
+  vec4 blur=texture2D(smallTex,st);
+  vec4 indirectLight=gather?texture2D(indirectMap,st):vec4(0.,0.,0.,1.);
+  float l=dot(c,Y);
+  float dark=(1.-smoothstep(.02,.38,blur.a))*(1.-smoothstep(.08,.5,l));
+  c=(c*indirectLight.a+indirectLight.rgb)*(1.+.28*dark)+.053*finiteRGB(blur.rgb);
+  c=aces(finiteRGB(c)*1.68);
+  l=clamp(dot(c,Y),0.,1.);
+  vec3 tone=mix(vec3(.946,1.006,1.08),vec3(1.055,1.005,.938),smoothstep(.12,.73,l));
+  c*=mix(tone,vec3(1.),smoothstep(.72,.98,l));
+  float chroma=max(max(c.r,c.g),c.b)-min(min(c.r,c.g),c.b);
+  c=mix(vec3(l),c,1.055-.15*smoothstep(.35,.93,chroma));
+  // Compress towards grey when any channel would leave the display gamut.
+  vec3 v=c-l;
+  float s=min(1.,min((1.-l)/max(.0001,max(v.r,max(v.g,v.b))),l/max(.0001,-min(v.r,min(v.g,v.b)))));
+  c=vec3(l)+v*s;
+  gl_FragColor=vec4(clamp(c,0.,1.),1.);
+  #include <colorspace_fragment>
+}`;
+
+export function hudsonLight(renderer,quality={}){
+  renderer.toneMapping=T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure=1.02;
+  if(!renderer.extensions.has('EXT_color_buffer_float'))return {
+    draw:(scene,camera)=>renderer.render(scene,camera),dispose(){}
+  };
+  const target=(depth=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:depth,
+    ...(depth?{depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)}:{})});
+  const hdr=target(true),snapshot=target(true),gi=target();
+  const down=Array.from({length:quality.performance?3:4},()=>target()),up=down.slice(1).map(()=>target());
+  const size=new T.Vector2(),lens=new T.Vector4(),invFocal=new T.Vector2();
+  const u={src:{value:null},smallTex:{value:null},depthMap:{value:hdr.depthTexture},indirectMap:{value:null},
+    gather:{value:!quality.performance},radius:{value:.78},delta:{value:new T.Vector2()},
+    lens:{value:lens},invFocal:{value:invFocal},first:{value:false}};
+  const materials=[reduce,expand,indirect,finish].map(code=>new T.ShaderMaterial({
+    uniforms:u,vertexShader,fragmentShader:common+code,depthTest:false,depthWrite:false,toneMapped:false
+  }));
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),materials[0]),screen=new T.OrthographicCamera(-1,1,1,-1,0,1);
+  quad.frustumCulled=false;
+  const pass=(i,input,out,smaller=input)=>{
+    u.src.value=input.texture;u.smallTex.value=smaller.texture;
+    u.delta.value.set(1/smaller.width,1/smaller.height);
+    quad.material=materials[i];renderer.setRenderTarget(out);renderer.render(quad,screen);
+  };
+  let copied=false;
+  hdr.captureWater=()=>{
+    if(copied)return;
+    copied=true;
+    snapshot.setSize(hdr.width,hdr.height);
+    renderer.initRenderTarget(snapshot);
+    renderer.setRenderTarget(hdr);
+    renderer.copyFramebufferToTexture(snapshot.texture);
+    renderer.copyTextureToTexture(hdr.depthTexture,snapshot.depthTexture);
+    renderer.setRenderTarget(hdr);
+    ocean.screenScene.value=snapshot.texture;ocean.screenDepth.value=snapshot.depthTexture;
+    ocean.seaLens.value.copy(lens);ocean.seaScreen.value=1;
+  };
+  let previous=0,slow=0;
+  function draw(scene,camera){
+    renderer.getDrawingBufferSize(size);
+    const w=size.x,h=size.y;if(!w||!h)return;
+    const now=performance.now(),elapsed=now-previous;
+    previous=now;
+    if(elapsed<200)slow=T.MathUtils.clamp(slow+(elapsed>44?1:-1),0,35);
+    if(slow>=30)u.gather.value=false;
+    if(slow<=4&&!quality.performance)u.gather.value=true;
+    hdr.setSize(w,h);
+    lens.set(camera.near,camera.far,renderer.capabilities.logarithmicDepthBuffer?Math.log2(camera.far+1):0,0);
+    invFocal.set(1/camera.projectionMatrix.elements[0],1/camera.projectionMatrix.elements[5]);
+    copied=false;ocean.seaScreen.value=0;
+    renderer.setRenderTarget(hdr);
+    try{
+      renderer.render(scene,camera);
+      ocean.seaScreen.value=0;
+      for(let i=0;i<down.length;i++){
+        down[i].setSize(Math.max(1,w>>(i+1)),Math.max(1,h>>(i+1)));
+        u.first.value=i===0;pass(0,i?down[i-1]:hdr,down[i]);
+      }
+      for(let i=up.length-1;i>=0;i--){
+        up[i].setSize(down[i].width,down[i].height);
+        pass(1,down[i],up[i],up[i+1]||down[i+1]);
+      }
+      if(u.gather.value){
+        gi.setSize(down[0].width,down[0].height);
+        pass(2,hdr,gi);u.indirectMap.value=gi.texture;
+      }
+      pass(3,hdr,null,up[0]);
+    }finally{renderer.setRenderTarget(null);ocean.seaScreen.value=0;}
+  }
+  return {draw,dispose(){
+    for(const obj of [hdr,snapshot,gi,...down,...up,...materials,quad.geometry])obj.dispose();
+    ocean.screenScene.value=ocean.screenDepth.value=null;
+  }};
 }

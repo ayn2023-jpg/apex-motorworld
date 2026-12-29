@@ -7,8 +7,8 @@ export function mallSize(a){
   const span=a.span||a.width;
   const large=!!a.landmark||!a.station&&(span>=15||a.depth>=18||a.levels>=10);
   return large?{half:clamp(span*.5,a.landmark?20:11,65),
-    depth:clamp(a.depth||span*.93,a.landmark?43:23,144),step:4.3}:
-    {half:2.5,depth:8.2,step:3.25};
+    depth:clamp(a.depth||span*.93,a.landmark?43:23,144),step:a.rise&&a.levels>1?clamp(a.rise/a.levels,2.84,4.3):4.3}:
+    {half:2.5,depth:8.2,step:a.rise&&a.levels>1?clamp(a.rise/a.levels,2.84,3.62):3.25};
 }
 export function makeAtrium(room,a,n,fill){
   const root=room.root,{half:w,depth:d,step:h}=mallSize(a),resources=[];
@@ -46,7 +46,7 @@ export function makeAtrium(room,a,n,fill){
     const mesh=new T.Mesh(own(new T.PlaneGeometry(width,.72)),own(new T.MeshBasicMaterial({map})));
     mesh.position.set(x,y,z);mesh.rotation.y=angle;root.add(mesh);
   }
-  const steps=n<a.levels?2:1,roof=h*steps+.66;
+  const steps=n<a.levels?2:1,roof=h*steps-.06;
   room.light.position.set(0,4.8,-d*.44);room.light.color.setHex(0xffd4a5);room.light.intensity=78;room.light.distance=22;
   const sky=new T.HemisphereLight(0xfff9ef,0xf3aa73,1.5);
   root.add(sky);

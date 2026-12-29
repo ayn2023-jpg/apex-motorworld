@@ -650,8 +650,8 @@
 .range-shop-pin { z-index:2; background:#27334c; border-color:#fae4ad; }
 #range-gear[data-pulse] .range-card { border-color:#b8ffe8; }
 #range-gear[data-pulse][data-aim] .range-reticle { filter:drop-shadow(0 0 5px #9affdf); }
-#range-gear[data-locked]::after, #range-gear[data-armed]::after {
-  content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;
+#range-gear[data-locked]::after {
+  content:"";position:absolute;left:var(--look-x,50%);top:var(--look-y,50%);width:5px;height:5px;
   transform:translate(-50%,-50%);background:#fff;border-radius:50%;box-shadow:0 0 3px 1px #000b;
 }
 #range-gear[data-armed][data-hit]::after {background:#ff9169;outline:2px solid #ff9169;outline-offset:6px}

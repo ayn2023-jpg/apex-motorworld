@@ -1,5 +1,5 @@
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
-import {ocean,seaCode} from './ocean.js';
+import {ocean,seaCode,waveCode,captureSea} from './ocean.js';
 import {dusk,lampPool} from './dusk.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
@@ -169,16 +169,12 @@ export function worldMaterials(roofs,edition,options){
       #include <logdepthbuf_pars_vertex>
       varying vec3 sea;varying vec2 localWater;varying float crest;
       uniform float time,wet;uniform vec2 origin;
-      vec3 wave(vec2 p,vec2 d,float frequency,float amp,float speed){
-        float phase=dot(p,d)*frequency-time*speed;
-        return vec3(d.x*amp*.55*cos(phase),amp*sin(phase),d.y*amp*.55*cos(phase));
-      }
+      ${waveCode}
+      varying float fold;
       void main(){
         localWater=position.xz;vec4 wp=modelMatrix*vec4(position,1.);
         vec2 p=mod(wp.xz+origin,32768.);
-        vec3 motion=wave(p,vec2(.91,.41),.22,.185,1.35)+wave(p,vec2(-.27,.96),.34,.115,1.8)
-          +wave(p,vec2(.36,-.93),.51,.076,2.3)+wave(p,vec2(-.70,-.71),.62,.049,2.9)
-          +wave(p,vec2(.70,.71),.82,.032,2.5)+wave(p,vec2(-.96,.28),1.07,.021,3.6);
+        vec3 motion=breakers(p,time,fold);
         wp.xyz+=motion*(1.+wet*.65);sea=wp.xyz;crest=motion.y;
         gl_Position=projectionMatrix*viewMatrix*wp;
         #include <logdepthbuf_vertex>
@@ -186,6 +182,7 @@ export function worldMaterials(roofs,edition,options){
     fragmentShader:`
     #include <logdepthbuf_pars_fragment>
     varying vec3 sea;varying vec2 localWater;varying float crest;
+    varying float fold;
     ${seaCode}
     uniform vec3 sunDir;uniform sampler2D coast;uniform float tileSize;uniform vec4 trail[12];uniform float time,night,wet,heading;uniform vec4 wake;uniform vec2 origin;
     void main(){
@@ -206,10 +203,10 @@ export function worldMaterials(roofs,edition,options){
     vec2 cells=p*.89+vec2(sin(p.y*.41+time*.6),sin(p.x*.6-time*.58))*.26;
     float bubbles=length(fract(cells)-.5);
     foam+=shoreline*smoothstep(.32,.67,bubbles)*smoothstep(.15,.82,sin(deep*16.-time*1.3+sin(p.y*.13)))*.75;
-    foam+=smoothstep(.24,.44,crest)*(.09+wet*.22);
+    foam+=capFoam(p,time,fold)*(.7+wet*.25);
     float ripple=sin(dot(d,forward)*1.6-time*3.8)*exp(-abs(dot(d,vec2(forward.y,-forward.x)))*.21);
     n+=forward*ripple*wake.z*.12*smoothstep(0.,5.,behind)*(1.-smoothstep(4.,55.,behind));
-    n+=swellSlope(p);
+    n+=swellSlope(p)+rippleSlope(p,time);
     N=normalize(vec3(n.x,1.,n.y));
     float incidence=clamp(dot(N,V),0.,1.);
     fres=.022+.978*pow(1.-incidence,5.);
@@ -220,7 +217,9 @@ export function worldMaterials(roofs,edition,options){
     vec3 body=vec3(.34,.52,.43)*transmission+scatter*(1.-transmission);
     vec3 sky=mix(vec3(.63,.79,.97),vec3(.065,.28,.72),sqrt(clamp(R.y,0.,1.)));
     float sunHit=clamp(dot(R,sunDir),0.,1.);
-    vec3 color=mix(body,mix(coastalSky(sky,R,length(cameraPosition-sea)),vec3(.35,.44,.54),wet),fres)
+    sky=screenWater(sea,R,n,coastalSky(sky,R,length(cameraPosition-sea)),body,transmission,foam);
+    body+=vec3(.002,.16,.21)*smoothstep(.05,.31,crest)*(.23+.77*sunHit)*(1.-night);
+    vec3 color=mix(body,mix(sky,vec3(.35,.44,.54),wet),fres)
       +vec3(1.,.79,.46)*(pow(sunHit,170.)*2.7+pow(sunHit,18.)*.18)*(1.-wet)*(1.-night);
     float opacity=mix(.38,.982,smoothstep(0.,.93,deep));
     opacity=mix(opacity,1.,clamp(fres+foam*.56,0.,1.));
@@ -228,6 +227,7 @@ export function worldMaterials(roofs,edition,options){
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     }`});
+  water.onBeforeRender=captureSea;
   return {building,water,road,walk,bridge:standard(0x634035,.74),roofVent:standard(0x42484a,.86),white:standard(0xf1efe4,.68),yellow:standard(0xe6bd56,.74),trim:standard(0x938e81,.84),common};
 }
 

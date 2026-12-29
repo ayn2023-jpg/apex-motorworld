@@ -1,8 +1,102 @@
 // GPU inverse FFT, following Tessendorf's Simulating Ocean Water.
 // Periodic 128 m patch, two radix-2 transforms, updated at most 15 times/s.
 import * as T from './vendor/three.module.js';
-export const ocean={coastalProbe:{value:null},swellField:{value:null},seaFx:{value:0}};
+// Periodic normal atlas, two independent bands packed into RG and BA.
+function rippleAtlas(){
+ const n=128,bytes=new Uint8Array(n*n*4);
+ for(let y=0,i=0;y<n;y++)for(let x=0;x<n;x++){
+   for(let band=0;band<2;band++){
+     let dx=0,dz=0;
+     for(let k=1;k<=8;k++){
+       const a=(k*13+band*9)%23-11,b=(k*7+band*3)%17-8;
+       const s=Math.cos((a*x+b*y)*Math.PI*2/n+2.73*k)/Math.hypot(a,b);
+       dx+=a*s;dz+=b*s;
+     }
+     bytes[i++]=128+Math.max(-126,Math.min(126,dx*27));
+     bytes[i++]=128+Math.max(-126,Math.min(126,dz*27));
+   }
+ }
+ const map=new T.DataTexture(bytes,n,n);
+ map.wrapS=map.wrapT=T.RepeatWrapping;map.generateMipmaps=true;
+ map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;map.needsUpdate=true;
+ return map;
+}
+export function captureSea(renderer){
+ const target=renderer.getRenderTarget();
+ if(target?.captureWater)target.captureWater();
+ else ocean.seaScreen.value=0;
+}
+export const waveCode=`
+vec3 swell(vec2 p,vec2 d,float k,float amp,float t,inout vec3 J){
+ float phase=dot(p,d)*k-sqrt(9.81*k)*t;
+ float c=amp*.94*sin(phase)*k;
+ J-=c*vec3(d.x*d.x,d.y*d.y,d.x*d.y);
+ return vec3(d.x*.94*cos(phase),sin(phase),d.y*.94*cos(phase))*amp;
+}
+vec3 breakers(vec2 p,float t,out float compression){
+ vec3 J=vec3(1.,1.,0.);
+ vec3 m=swell(p,vec2(.91,.4146),.28,.205,t,J);
+ m+=swell(p,vec2(-.38,.925),.49,.117,t,J);
+ m+=swell(p,vec2(.74,-.673),.83,.072,t,J);
+ m+=swell(p,vec2(.16,.987),1.29,.036,t,J);
+ compression=1.-(J.x*J.y-J.z*J.z);
+ return m;
+}`;
+export const ocean={screenScene:{value:null},screenDepth:{value:null},seaScreen:{value:0},seaLens:{value:new T.Vector4()},rippleMap:{value:rippleAtlas()},coastalProbe:{value:null},swellField:{value:null},seaFx:{value:0}};
 export const seaCode=`
+uniform sampler2D rippleMap,screenScene,screenDepth;
+uniform float seaScreen;
+uniform vec4 seaLens;
+uniform mat4 projectionMatrix;
+vec2 rippleSlope(vec2 p,float t){
+ vec2 n=texture2D(rippleMap,p*.104+vec2(-.042,.025)*t).rg-.5;
+ n+=.58*(texture2D(rippleMap,p.yx*.32-vec2(.082,.048)*t).ba-.5);
+ return n*.135;
+}
+float capFoam(vec2 p,float t,float fold){
+ vec4 a=texture2D(rippleMap,p*.073+vec2(-.052,.017)*t);
+ vec4 b=texture2D(rippleMap,p.yx*.238-vec2(.049,.057)*t+a.rg*.025);
+ float textureFoam=dot(a.rb,vec2(.34,.26))+.25*b.g+.15*b.a;
+ float edge=smoothstep(.04,.138,fold);
+ return edge*smoothstep(.64-.27*edge,.81-.24*edge,textureFoam);
+}
+float waterZ(vec2 uv){
+ float z=texture2D(screenDepth,uv).x;
+ return seaLens.z>0.?exp2(z*seaLens.z)-1.:seaLens.x*seaLens.y/max(.0001,seaLens.y-z*(seaLens.y-seaLens.x));
+}
+vec3 screenWater(vec3 wp,vec3 R,vec2 slope,vec3 fallback,inout vec3 body,vec3 trans,inout float foam){
+ if(seaScreen<.5)return fallback;
+ vec3 p=(viewMatrix*vec4(wp,1.)).xyz;
+ if(p.z< -230.)return fallback;
+ vec2 uv=gl_FragCoord.xy/vec2(textureSize(screenScene,0));
+ float gap=max(0.,waterZ(uv)+p.z);
+ float rim=(1.-smoothstep(.06,1.36,gap))*smoothstep(.001,.066,gap);
+ foam+=rim*(.34+min(.62,length(slope)*3.));
+ vec2 bend=clamp(uv+slope*min(.095,gap*.057),.002,.998);
+ float back=waterZ(bend);
+ if(back> -p.z+.04&&back< -p.z+18.){
+   vec3 bottom=texture2D(screenScene,bend).rgb;
+   vec3 light=max(trans,exp(-gap*vec3(.48,.23,.15)));
+   body=mix(body,bottom*vec3(.86,.99,1.),.78*light);
+ }
+ vec3 dir=mat3(viewMatrix)*R;
+ float len=.29;
+ for(int i=0;i<9;i++){
+   vec3 q=p+dir*len;
+   if(q.z>-.1)break;
+   vec4 clip=projectionMatrix*vec4(q,1.);
+   vec2 at=clip.xy/clip.w*.5+.5;
+   vec2 e=min(at,1.-at);
+   if(min(e.x,e.y)<.002)break;
+   float dz=-q.z-waterZ(at);
+   if(dz>0.&&dz<.32+len*.23){
+     vec3 hit=min(vec3(3.),texture2D(screenScene,at).rgb);
+     return mix(fallback,hit,.72*smoothstep(0.,.13,min(e.x,e.y)));
+   }
+   len=len*1.76+.23;
+ }
+ return fallback;
+}
 uniform samplerCube coastalProbe;
 uniform sampler2D swellField;
 uniform float seaFx;

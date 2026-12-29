@@ -52,7 +52,7 @@ export function buildVectorTile(tile,layers,materials){
     roofContext.save();roofContext.translate(x,y+256);roofContext.scale(1,-1);
     roofContext.drawImage(image.texture.image,0,0,256,256);roofContext.restore();roofAtlas.needsUpdate=true;
   };
-  const water=materials.water.clone();Object.assign(water.uniforms,materials.common);
+  const water=materials.water.clone();water.onBeforeRender=materials.water.onBeforeRender;Object.assign(water.uniforms,materials.common);
   water.uniforms.tileSize={value:size};
   tile.waterMaterial=water;
   const batches=new Map(),walls=[],roads=[],trees=[],fixtures=[],strips=[],waterLevels=[],signs=[];
