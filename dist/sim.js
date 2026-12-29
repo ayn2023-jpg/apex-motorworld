@@ -463,7 +463,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     fx.hit(walker.pose);health-=amount;kickBack=.048;
     if(health<=0){backToCar();health=100;message('Recovered at your vehicle',3);}
   }
-  const dial=weaponDial(rangeHud),cast=open?streetCast({scene,course,audio,disposeScene,message,fx,struck}):null;
+  const dial=weaponDial(rangeHud),cast=open?streetCast({scene,renderer,camera,course,audio,disposeScene,message,fx,struck}):null;
   const shotRay=new THREE.Raycaster(),center=new THREE.Vector2();
   let trigger=false,lookYaw=0,lookPitch=0,aimBlend=0,hitTime=-Infinity;
   const limit=()=>rangeGear.length-(gearUnlocked?0:1);

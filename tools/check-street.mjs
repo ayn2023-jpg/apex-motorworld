@@ -23,3 +23,28 @@ ray.direction.set(a.position.x,0,a.position.z).normalize();
 assert.ok(crowd.shot(ray,p));assert.ok(crowd.shot(ray,p));
 for(let j=0;j<90;j++)crowd.update(1/60,p);
 console.log(events);assert.ok(Object.values(events).every(Boolean));crowd.dispose();
+
+// Follow a narrow, uninterrupted sidewalk. Avoid replanning or reversing
+// on each frame, then recycle the same rig after changing floors.
+const lane=new T.Scene();
+let probes=0;
+const test=streetCast({scene:lane,course:{data:{getCell:x=>{probes++;return Math.abs(x-5.6)<.8?3:2;},getHeight:()=>0}},disposeScene(){}});
+test.update(.016,p);
+for(let i=0;i<160&&!lane.children.length;i++)await new Promise(r=>setTimeout(r,40));
+assert.equal(lane.children.length,1);
+const first=lane.children[0],start=first.position.clone();
+for(let i=0;i<600;i++){
+  test.update(1/60,{...p,v:42});
+  assert.ok(Math.abs(first.position.x-5.6)<.8);
+}
+assert.ok(first.position.z<start.z-9,'pedestrian keeps a straight heading');
+assert.ok(probes<1000,'clear paths do not need a full search each frame');
+const floor={root:new T.Group(),large:true,seats:[{x:3,z:-2,yaw:0}]};
+test.update(.016,p,false,floor);
+await new Promise(r=>setImmediate(r));
+assert.equal(lane.children[0],first);
+assert.ok(floor.seats[0].occupied);
+test.dispose();
+assert.equal(lane.children.length,0);
+assert.equal(floor.seats[0].occupied,false);
+console.log('Straight sidewalk, route budget, rig reuse and seat cleanup passed.');

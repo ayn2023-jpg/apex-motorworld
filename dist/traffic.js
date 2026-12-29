@@ -182,6 +182,13 @@ function drawPool(scene,capacity,night,assets) {
       const x=mix(npc.oldX??npc.x,npc.x,blend),z=mix(npc.oldZ??npc.z,npc.z,blend);
       const yaw=wrapAngle((npc.oldYaw??npc.yaw)+wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*blend);
       const y=mix(npc.oldY??npc.y,npc.y,blend);
+      // A tall vehicle following the player can engulf the chase camera.
+      // Cull only the obstructing instance, keeping its simulation intact.
+      if(camera&&distance<22&&camera.position.y>y-.2&&camera.position.y<y+h+.42){
+        const cx=camera.position.x-x,cz=camera.position.z-z;
+        const sin=Math.sin(yaw),cos=Math.cos(yaw);
+        if(Math.abs(cx*cos-cz*sin)<w*.5+.25&&Math.abs(cx*sin+cz*cos)<l*.5+.45)continue;
+      }
       root.position.set(x-anchor.position.x,y+.04,z-anchor.position.z);
       root.rotation.set(mix(npc.oldPitch??npc.pitch,npc.pitch,blend),yaw,mix(npc.oldBank??npc.bank,npc.bank,blend),'YXZ');
       root.updateMatrix();
