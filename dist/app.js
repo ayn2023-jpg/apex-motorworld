@@ -219,7 +219,7 @@ function updateTuning() {
     if(select){
       select.value=tuning[part];
       const fleet=car.commercial==='semi'||car.commercial==='bus';
-      select.parentElement.hidden=part==='livery'&&!fleet||part==='cabinFabric'&&car.commercial!=='semi';
+      select.parentElement.hidden=part==='livery'&&!fleet||part==='cabinFabric'&&car.commercial!=='semi'||part==='exhaust'&&car.profile==='electric';
     }
   }
   showroom?.setCar(car);
@@ -626,7 +626,9 @@ function updateHud(race) {
   const walking=!!race.onFoot;
   $('hud-mode').textContent=walking?'On foot':flying?race.plane.name:boating?race.boatName:'Open world';
   const gauges=document.querySelector('.gauges');
-  gauges.hidden=walking;
+  const cab=!walking&&!flying&&!boating&&race.camera===1;
+  $('hud').classList.toggle('driver-view',cab);
+  gauges.hidden=walking||cab;
   $('walk-keys').hidden=!walking;
   $('console-open').hidden=walking;
   const instruction=$('next-turn');

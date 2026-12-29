@@ -74,6 +74,25 @@ void main(){
 const finish=`
 uniform sampler2D indirectMap;
 uniform bool gather;
+uniform vec2 invFocal;
+uniform mat4 eyeToWorld;
+uniform vec3 hazeColor;
+uniform vec2 mistTime;
+// Low drifting fog, integrated only up to the first opaque fragment.
+vec3 groundMist(vec3 c){
+  if(mistTime.x<.04)return c;
+  vec3 ray=mat3(eyeToWorld)*vec3((st*2.-1.)*invFocal,-1.);
+  float path=min(185.,linearZ(st)*length(ray));
+  if(path<3.)return c;
+  vec3 stepRay=normalize(ray)*path/6.;
+  float optical=0.;
+  for(int i=0;i<6;i++){
+    vec3 p=eyeToWorld[3].xyz+(float(i)+.5)*stepRay;
+    float bank=.72+.28*sin(.043*p.x+mistTime.y*.16)*cos(.082*p.z+mistTime.y*.078);
+    optical+=bank*exp(-max(0.,p.y-2.)*.055);
+  }
+  return mix(c,hazeColor,1.-exp(-optical*path*.00068*mistTime.x));
+}
 vec3 aces(vec3 c){
   // Three's ACES fit, expressed as normalized rows to preserve neutral greys.
   vec3 v=vec3(dot(c,vec3(.59719,.35458,.04823)),dot(c,vec3(.076,.90834,.01566)),dot(c,vec3(.0284,.13383,.83777)));
@@ -87,7 +106,7 @@ void main(){
   float l=dot(c,Y);
   float dark=(1.-smoothstep(.02,.38,blur.a))*(1.-smoothstep(.08,.5,l));
   c=(c*indirectLight.a+indirectLight.rgb)*(1.+.28*dark)+.053*finiteRGB(blur.rgb);
-  c=aces(finiteRGB(c)*1.68);
+  c=aces(finiteRGB(groundMist(c))*1.68);
   l=clamp(dot(c,Y),0.,1.);
   vec3 tone=mix(vec3(.946,1.006,1.08),vec3(1.055,1.005,.938),smoothstep(.12,.73,l));
   c*=mix(tone,vec3(1.),smoothstep(.72,.98,l));
@@ -115,6 +134,7 @@ export function hudsonLight(renderer,quality={}){
   const size=new T.Vector2(),lens=new T.Vector4(),invFocal=new T.Vector2();
   const u={src:{value:null},smallTex:{value:null},depthMap:{value:hdr.depthTexture},indirectMap:{value:null},
     gather:{value:!quality.performance},radius:{value:.78},delta:{value:new T.Vector2()},
+    mistTime:{value:new T.Vector2()},eyeToWorld:{value:new T.Matrix4()},hazeColor:{value:new T.Color()},
     lens:{value:lens},invFocal:{value:invFocal},first:{value:false}};
   const materials=[reduce,expand,indirect,finish].map(code=>new T.ShaderMaterial({
     uniforms:u,vertexShader,fragmentShader:common+code,depthTest:false,depthWrite:false,toneMapped:false
@@ -140,7 +160,7 @@ export function hudsonLight(renderer,quality={}){
     ocean.seaLens.value.copy(lens);ocean.seaScreen.value=1;
   };
   let previous=0,slow=0;
-  function draw(scene,camera){
+  function draw(scene,camera,fog=0,time=0){
     renderer.getDrawingBufferSize(size);
     const w=size.x,h=size.y;if(!w||!h)return;
     const now=performance.now(),elapsed=now-previous;
@@ -168,6 +188,9 @@ export function hudsonLight(renderer,quality={}){
         gi.setSize(down[0].width,down[0].height);
         pass(2,hdr,gi);u.indirectMap.value=gi.texture;
       }
+      u.eyeToWorld.value.copy(camera.matrixWorld);
+      u.mistTime.value.set(scene.fog?fog:0,time);
+      if(scene.fog)u.hazeColor.value.copy(scene.fog.color);
       pass(3,hdr,null,up[0]);
     }finally{renderer.setRenderTarget(null);ocean.seaScreen.value=0;}
   }

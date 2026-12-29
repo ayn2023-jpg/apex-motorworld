@@ -142,6 +142,7 @@ export function worldMaterials(roofs,edition,options){
     `).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=dark*pane*mix(step(.67,seed),.33,unresolved)*room*2.4;');
   };
   const road=standard(0x8f9096,.9);
+  road.polygonOffset=true;road.polygonOffsetFactor=-1;road.polygonOffsetUnits=-1;
   road.addEventListener('dispose',()=>[roadColor,roadNormal,roadRoughness].forEach(tex=>tex.dispose()));
   road.onBeforeCompile=s=>{
     s.uniforms.wet=wet;
@@ -175,7 +176,7 @@ export function worldMaterials(roofs,edition,options){
         localWater=position.xz;vec4 wp=modelMatrix*vec4(position,1.);
         vec2 p=mod(wp.xz+origin,32768.);
         vec3 motion=breakers(p,time,fold);
-        wp.xyz+=motion*(1.+wet*.65);sea=wp.xyz;crest=motion.y;
+        wp.xyz+=motion*(1.+wet*.65)*(1.-freeze);sea=wp.xyz;crest=motion.y;
         gl_Position=projectionMatrix*viewMatrix*wp;
         #include <logdepthbuf_vertex>
       }`,
@@ -223,12 +224,13 @@ export function worldMaterials(roofs,edition,options){
       +vec3(1.,.79,.46)*(pow(sunHit,170.)*2.7+pow(sunHit,18.)*.18)*(1.-wet)*(1.-night);
     float opacity=mix(.38,.982,smoothstep(0.,.93,deep));
     opacity=mix(opacity,1.,clamp(fres+foam*.56,0.,1.));
-    gl_FragColor=vec4(mix(color,vec3(.65,.77,.78),clamp(foam*.8,0.,1.))*(1.-night*.79),opacity);
+    gl_FragColor=vec4(mix(mix(color,vec3(.65,.77,.78),clamp(foam*.8,0.,1.)),sheetIce(sea.xz),freeze)*(1.-night*.79),mix(opacity,1.,freeze));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     }`});
   water.onBeforeRender=captureSea;
-  return {building,water,road,walk,bridge:standard(0x634035,.74),roofVent:standard(0x42484a,.86),white:standard(0xf1efe4,.68),yellow:standard(0xe6bd56,.74),trim:standard(0x938e81,.84),common};
+  const stripe=color=>Object.assign(standard(color,.68),{polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3});
+  return {building,water,road,walk,bridge:standard(0x634035,.74),roofVent:standard(0x42484a,.86),white:stripe(0xf1efe4),yellow:stripe(0xe6bd56),trim:standard(0x938e81,.84),common};
 }
 
 export function detailBubble(scene,edition,options){

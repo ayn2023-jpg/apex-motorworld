@@ -98,9 +98,12 @@ export function orientRoadSpawn(data,point){
   const reverse=mode===2||!mode&&Math.abs(wrapAngle(forward-point.heading))>Math.PI*.5;
   const yaw=reverse?wrapAngle(forward+Math.PI):forward;
   const section=crossSection(width??6.8,!mode,priority===undefined?limit>=17.95:priority>=4,lanes,data.leftHandTraffic);
-  const x=nearest.pin.x-Math.cos(yaw)*section.offset,z=nearest.pin.z+Math.sin(yaw)*section.offset;
-  const canPlace=data.roadSurface?.(x,z,undefined,yaw)||[2,7].includes(data.getCell?.(x,z));
-  return canPlace?{...point,x,z,heading:yaw}:{...point,heading:yaw};
+  for(const factor of [1,.85,.68]){
+    const offset=section.offset*factor;
+    const x=nearest.pin.x-Math.cos(yaw)*offset,z=nearest.pin.z+Math.sin(yaw)*offset;
+    if(data.roadSurface?.(x,z,undefined,yaw)||[2,7].includes(data.getCell?.(x,z)))return {...point,x,z,heading:yaw};
+  }
+  return {...point,heading:yaw};
 }
 
 function heap(){

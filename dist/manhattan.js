@@ -259,14 +259,21 @@ export function cityCourse(data,preferredSpawn=5) {
       // Imported airfield pixels and roof footprints can overlap a public road.
       // A mapped driving surface takes priority over those two-dimensional masks.
       if(!pavement&&data.buildingCell(x,z,k))return true;
-      if((pavement?.y??altitude)>getHeight(x,z)+2.8)return false;
-    }else if((data.buildingCell?data.buildingCell(x,z,k):k===5)||k===8||k===9||(k===0&&getWetDepth(x,z)===0))return true;
+      if(altitude===undefined)altitude=pavement?.y??getHeight(x,z);
+    }else if((data.buildingCell?data.buildingCell(x,z,k):k===5)||((k===8||k===9)&&getCell(x,z,true)===5))return true;
     const tx=Math.floor(x/16),tz=Math.floor(z/16);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
       const near=props.get(propKey(tx+i,tz+j));
       if(!near)continue;
       for(const s of near){
         const dx=x-s.x,dz=z-s.z;
+        if(s.liveDeck&&!stream)continue;
+        if(s.surveyDeck&&stream)continue;
+        if(s.y!==undefined){
+          const deck=s.y+(s.grade??0)*(dx*s.fx+dz*s.fz);
+          const height=altitude??getHeight(x,z);
+          if(height>deck+1.18||height+(s.liveDeck?1.45:1.1)<deck)continue;
+        }else if(stream&&altitude>getHeight(x,z)+2.8)continue;
         if(Math.abs(dx*s.fz-dz*s.fx)<s.width*.5&&Math.abs(dx*s.fx+dz*s.fz)<s.depth*.5)return s;
       }
     }
@@ -476,10 +483,12 @@ function groundGeometry(tile,data,quality,textures,weather,aerial,flightView,dis
       `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         float roadRoughness=clamp(${textures.asphaltRoughness?'mix(.64,.98,texture2D(asphaltRoughness,groundUV*.68).g)':'(.82+(aggregate-.34)*.18)'}-wetness*.22,.42,.97);
         float groundRoughness=mix(.94,.94-dampSand*.16,sandMask);
+        float film=wetness*wetness*roadMask*(1.-ice)*smoothstep(.21,.73,aggregate);
+        roadRoughness=mix(roadRoughness,.21,film);
         roughnessFactor=mix(mix(groundRoughness,roadRoughness,roadMask),.97,photoMix);
       `).replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
-        material.clearcoat=(.023+wetness*.07)*roadMask*(1.-photoMix*.98);
-        material.clearcoatRoughness=.49;
+        material.clearcoat=(.023+wetness*.07+film*.32)*roadMask*(1.-photoMix*.98);
+        material.clearcoatRoughness=mix(.49,.15,film);
       `).replace('#include <opaque_fragment>',`
         outgoingLight=mix(outgoingLight,photo.rgb*mix(vec3(1.),vec3(.14,.19,.27),aerialDark)*(1.-wetness*.28),photoMix);
         #include <opaque_fragment>
@@ -818,8 +827,13 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
   signal.throwIfAborted();
   const size=data.meta.tileSize,originX=tile.x*size,originZ=tile.z*size,step=data.leftHandTraffic?4:1;
   const stride=Math.ceil(size/step),covered=new Uint8Array(stride*stride);
+  const surveyedLength=positions.length;
+  const surveyGrades=new Float32Array(positions.length/3);
+  const buildingAt=surveyBuildings(positions,data,surveyGrades);
+  const footprint=!data.leftHandTraffic&&step===1?new Uint8Array(stride*stride):null;
   const cell=(value,origin)=>Math.floor((value-origin)/step);
   for(let i=0;i<positions.length;i+=9){
+    const parcel=buildingAt(i/9),keep=footprint&&!parcel?.roadOnly&&!parcel?.blocksStreet;
     const ax=positions[i],az=positions[i+2],bx=positions[i+3],bz=positions[i+5],cx=positions[i+6],cz=positions[i+8];
     const ux=bx-ax,uz=bz-az,vx=cx-ax,vz=cz-az;
     const area=ux*vz-uz*vx;
@@ -830,20 +844,16 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
       const z=originZ+(v+.5)*step-az;
       for(let u=minU;u<=maxU;u++){
         const index=v*stride+u;
-        if(covered[index])continue;
+        if(covered[index]&&(!keep||footprint[index]))continue;
         const x=originX+(u+.5)*step-ax;
         const a=(x*vz-z*vx)/area,b=(ux*z-uz*x)/area;
-        if(a>=0&&b>=0&&a+b<=1)covered[index]=1;
+        if(a>=0&&b>=0&&a+b<=1){covered[index]=1;if(keep)footprint[index]=1;}
       }
     }
   }
-  const surveyedLength=positions.length;
-  const surveyGrades=new Float32Array(positions.length/3);
-  const buildingAt=surveyBuildings(positions,data,surveyGrades);
   // A survey footprint and its one-metre raster can disagree at a diagonal wall.
   // Keep infill attached to a parcel interior, not to a one-cell rounding fringe.
   const fine=!data.leftHandTraffic&&step===1;
-  const footprint=fine?covered.slice():null;
   let missing;
   if(fine){
     const candidates=new Uint8Array(stride*stride);
@@ -851,6 +861,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
     for(let v=0;v<stride;v++)for(let u=0;u<stride;u++){
       const i=v*stride+u,x=originX+u+.5,z=originZ+v+.5;
       if(covered[i]||(district?district[i]<128:data.getCell(x,z)!==5))continue;
+      if([2,7].includes(data.getCell(x,z,true)))continue;
       if(data.isCoastalLand(x,z))candidates[i]=1;
     }
     // Remove the rounding fringe only beside surveyed buildings. Isolated small
@@ -937,7 +948,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
     const cx=(positions[i]+positions[i+3]+positions[i+6])/3,cz=(positions[i+2]+positions[i+5]+positions[i+8])/3;
     if(parcels&&i>=surveyedLength)while(i-surveyedLength>=parcels[parcelIndex].end)parcelIndex++;
     const building=i<surveyedLength?buildingAt(i/9):parcels?.[parcelIndex];
-    if(!data.leftHandTraffic&&building?.roadOnly)continue;
+    if(!data.leftHandTraffic&&(building?.roadOnly||building?.blocksStreet))continue;
     if(offshore(cx,cz)&&offshore(positions[i],positions[i+2])&&offshore(positions[i+3],positions[i+5])&&offshore(positions[i+6],positions[i+8]))continue;
     const top=Math.max(positions[i+1]-groundLevels[i/3],positions[i+4]-groundLevels[i/3+1],positions[i+7]-groundLevels[i/3+2]);
     const rise=building?Math.max(2,building.top-building.base):Math.max(top,data.obstacleHeight(cx,cz));
@@ -1041,7 +1052,7 @@ function makeCurbs(tile,data,material) {
     const aRoad=aSide===2||aSide===7,bRoad=bSide===2||bSide===7;
     if(aSide===0&&bSide===0||aRoad&&bRoad)continue;
     const y=data.getHeight(x,z),h=data.getHeight(u,v);
-    const n=coords.length/3,a=.013,b=.112;
+    const n=coords.length/3,a=-.035,b=aRoad||bRoad?.128:.085;
     coords.push(x-rx,y+a,z-rz,x-rx,y+b,z-rz,x+rx,y+b,z+rz,x+rx,y+a,z+rz,
                 u-rx,h+a,v-rz,u-rx,h+b,v-rz,u+rx,h+b,v+rz,u+rx,h+a,v+rz);
     for(let j=0;j<3;j++)triangles.push(n+j,n+j+4,n+j+1,n+j+1,n+j+4,n+j+5);
@@ -1400,7 +1411,7 @@ function makeRiver(mood,env,data) {
         fold=0.;
         if(nearPatch>.5){
           vec2 p=vRiver.xz,q=abs(p-wakeCenter);
-          float mask=waveScale*(1.+wetness*.48)*(1.-smoothstep(36.,54.,max(q.x,q.y)));
+          float mask=(1.-freeze)*waveScale*(1.+wetness*.48)*(1.-smoothstep(36.,54.,max(q.x,q.y)));
           vRiver+=breakers(p,clock,fold)*mask;
           fold*=mask;
         }
@@ -1492,7 +1503,7 @@ function makeRiver(mood,env,data) {
         float absorption=mix(.37,.97,smoothstep(.6,9.,depth));
         float transmission=(1.-smoothstep(28.,56.,patchExtent))*(1.-smoothstep(.25,.94,1.-abs(normalize(cameraPosition-vRiver).y)));
         float alpha=1.-(1.-absorption)*transmission*nearPatch*(1.-clamp(foam+propFoam,0.,1.));
-        gl_FragColor=vec4(mix(color,horizon,fog),alpha);
+        gl_FragColor=vec4(mix(mix(color,sheetIce(vRiver.xz)*(1.-nightAmount*.76),freeze),horizon,fog),mix(alpha,1.,freeze));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -1890,7 +1901,8 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     const darkness=environment.night.value;
     sun.intensity=mix(day||cycling?3.96:3.48,.52,darkness)*(1-rain*.69-fog*.23);
     fill.intensity=mix(1.81,.72,darkness)*(1-rain*.29);
-    fill.groundColor.setRGB(.63-.54*darkness,.42-.36*darkness,.295-.22*darkness);
+    const gold=4*darkness*(1-darkness)*(1-haze);
+    fill.groundColor.setRGB(.63-.54*darkness+.22*gold,.42-.36*darkness+.056*gold,.295-.22*darkness);
     structures.light.emissiveIntensity=.05+4*dusk(darkness);
     structures.lamps.update(carPosition,clock,darkness);
     river.userData.materials[0].uniforms.waterSun.value.copy(sunlight).normalize();

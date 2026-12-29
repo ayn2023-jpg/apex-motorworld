@@ -137,12 +137,28 @@ export async function importedCommercial(car,cockpit){
     });
     if(namedMirrors.length)mirrors=makeMirrors(body,model,driver,size,new THREE.Vector3(1,1,1),{rear:false});
   }
+  const finishes=paint.map(([mat])=>[mat,mat.roughness,mat.metalness,mat.clearcoat]);
+  const glazing=glass.map(([mat])=>[mat,mat.color.clone()]);
+  const rims=new Map();
+  for(const {spin} of wheels)spin.traverse(node=>{
+    if(!node.isMesh)return;
+    for(const m of [].concat(node.material)){
+      if(m.color&&/rim|alloy|hubcap|chrome/i.test(node.name+' '+m.name)&&!/tyre|rubber|tire/i.test(m.name))rims.set(m,m.color.clone());
+    }
+  });
   const fabrics=new Map(),loader=new THREE.TextureLoader();
   function tune(value){
     const selected=normalizeTune(value);
     const finish=tuneOptions.paint.choices[selected.paint].color;
     const livery=tuneOptions.livery.choices[selected.livery].color;
     for(const [mat,initial] of paint){mat.color.copy(initial);if(finish!==undefined||livery!==undefined)mat.color.setHex(livery??finish);}
+    const coat=tuneOptions.finish.choices[selected.finish],shade=tuneOptions.rims.choices[selected.rims].color;
+    for(const [mat,rough,metal,clear] of finishes){
+      mat.roughness=coat.roughness??rough;mat.metalness=coat.metalness??metal;
+      if(clear!==undefined)mat.clearcoat=coat.clearcoat??clear;
+    }
+    for(const [mat,original] of rims)shade===undefined?mat.color.copy(original):mat.color.setHex(shade);
+    for(const [mat,original] of glazing)mat.color.copy(original).multiplyScalar(1-tuneOptions.tint.choices[selected.tint].darken);
     let fabric=null;
     if(truck&&selected.cabinFabric!=='factory'){
       if(!fabrics.has(selected.cabinFabric)){

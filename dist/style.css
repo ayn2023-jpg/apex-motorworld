@@ -195,3 +195,7 @@ dialog{width:min(550px,calc(100% - 32px));max-height:90vh;overflow:auto;backgrou
 .controller-picker div button{text-align:left}
 .controller-picker [aria-pressed="true"]{border-color:#72e1c4}
 .controller-picker button:focus-visible{outline-offset:1px}
+#hud.driver-view .race-label > :not(#wanted-stars),#hud.driver-view .in-game-keys,#hud.driver-view #timer-box{display:none}
+#hud.driver-view .hud-course{bottom:24px}
+#hud.driver-view .hud-course canvas{width:clamp(128px,16vw,192px);height:auto}
+#hud.driver-view .hud-tools{top:14px;gap:6px}

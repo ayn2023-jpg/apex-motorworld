@@ -27,6 +27,7 @@ export function captureSea(renderer){
  else ocean.seaScreen.value=0;
 }
 export const waveCode=`
+uniform float freeze;
 vec3 swell(vec2 p,vec2 d,float k,float amp,float t,inout vec3 J){
  float phase=dot(p,d)*k-sqrt(9.81*k)*t;
  float c=amp*.94*sin(phase)*k;
@@ -42,9 +43,19 @@ vec3 breakers(vec2 p,float t,out float compression){
  compression=1.-(J.x*J.y-J.z*J.z);
  return m;
 }`;
-export const ocean={screenScene:{value:null},screenDepth:{value:null},seaScreen:{value:0},seaLens:{value:new T.Vector4()},rippleMap:{value:rippleAtlas()},coastalProbe:{value:null},swellField:{value:null},seaFx:{value:0}};
+export const ocean={freeze:{value:0},screenScene:{value:null},screenDepth:{value:null},seaScreen:{value:0},seaLens:{value:new T.Vector4()},rippleMap:{value:rippleAtlas()},coastalProbe:{value:null},swellField:{value:null},seaFx:{value:0}};
 export const seaCode=`
-uniform sampler2D rippleMap,screenScene,screenDepth;
+uniform float freeze;
+uniform sampler2D rippleMap;
+vec3 sheetIce(vec2 p){
+ vec2 a=p*.72+sin(p.yx*.21);
+ float frost=texture2D(rippleMap,fract(a*.083)).r;
+ float grain=texture2D(rippleMap,fract(a*.43)).b;
+ float seam=pow(1.-abs(sin(a.x*.4+cos(a.y*.51)+frost*.09)),38.);
+ return mix(vec3(.19,.33,.42),vec3(.69,.83,.88),clamp(frost*.46+grain*.18+seam*.26,0.,1.));
+}
+
+uniform sampler2D screenScene,screenDepth;
 uniform float seaScreen;
 uniform vec4 seaLens;
 uniform mat4 projectionMatrix;

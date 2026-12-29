@@ -55,7 +55,7 @@ export function buildVectorTile(tile,layers,materials){
   const water=materials.water.clone();water.onBeforeRender=materials.water.onBeforeRender;Object.assign(water.uniforms,materials.common);
   water.uniforms.tileSize={value:size};
   tile.waterMaterial=water;
-  const batches=new Map(),walls=[],roads=[],trees=[],fixtures=[],strips=[],waterLevels=[],signs=[];
+  const batches=new Map(),walls=[],rails=[],walks=[],roads=[],trees=[],fixtures=[],strips=[],waterLevels=[],signs=[];
   function batch(material,geo){
     const plain=geo.index?geo.toNonIndexed():geo;if(plain!==geo)geo.dispose();
     if(!batches.has(material))batches.set(material,[]);batches.get(material).push(plain);
@@ -124,10 +124,10 @@ export function buildVectorTile(tile,layers,materials){
     // Ignore at-grade footprint conflicts before either extrusion or collision rasterization.
     if(bottom<3.5){
       for(let i=1;i<outer.length;i++){
-        const a=outer[i-1],b=outer[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/3));
+        const a=outer[i-1],b=outer[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1.45));
         for(let k=0;k<n;k++){
           const hit=surface(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n,undefined,undefined,0);
-          if(hit?.publicWay&&hit.inside>.55)return;
+          if(hit?.publicWay&&hit.inside>.24)return;
         }
       }
     }
@@ -306,7 +306,7 @@ export function buildVectorTile(tile,layers,materials){
         const measured=widthTag>=2.5&&widthTag<=45?widthTag:
           Number.isInteger(lanes)&&lanes>=1&&lanes<=10?lanes*laneWidth+(highway?1.5:.55):null;
         const w=foot?1.65:air?(kind==='runway'?46:18):measured??
-          (ramp?4.6:highway?(mode?12.3:15):/primary|secondary/.test(kind)?9.4:mode?4.1:6.8);
+          (/^(alley|driveway)$/.test(p.service)?3.35:ramp?4.6:highway?(mode?12.3:15):/primary|secondary/.test(kind)?9.4:mode?4.1:6.8);
         // Keep render and navigation on the same centreline, including tight links and clipped tile seams.
         const curve=new T.CatmullRomCurve3(way,false,'centripetal'),length=curve.getLength();
         if(length<1)continue;
@@ -322,7 +322,8 @@ export function buildVectorTile(tile,layers,materials){
         if(!bridge){
           ctx.beginPath();points.forEach((v,j)=>j?ctx.lineTo(v.x,v.z):ctx.moveTo(v.x,v.z));ctx.strokeStyle='rgb('+(air?8:2)+',0,0)';ctx.lineWidth=w;ctx.stroke();
         }
-        const lift=air?.09:ramp?.08:highway?.10:.09;
+        // Consistent priority for overlapping at-grade ribbons. Markings sit above all classes.
+        const lift=air?.105:bridge?.10:highway?.097:ramp?.092:/primary|secondary/.test(kind)?.087:kind==='service'?.071:.08;
         ribbon(profile,w,0,lift,materials.road,ground);
         if(bridge){
           ribbon(profile,w+.32,0,lift-.16,materials.trim,ground);
@@ -346,6 +347,11 @@ export function buildVectorTile(tile,layers,materials){
           const taggedSurface=String(p.surface??'').toLowerCase();
           const surface=/gravel|dirt|ground|unpaved|compacted/.test(taggedSurface)?'gravel':
             /cobblestone|sett|paving_stones/.test(taggedSurface)?'cobbles':'road';
+          if(!bridge&&!highway&&!ramp&&!restricted&&kind!=='service'&&
+            (p.sidewalk==='both'||p.sidewalk==='yes'||p.sidewalk==='left'||p.sidewalk==='right'||
+            (p.sidewalk==null&&/residential|minor|street/.test(kind)&&p.name))){
+            walks.push({profile,w,lift,sidewalk:p.sidewalk});
+          }
           roads.push({points,profile,drivePoints:restricted?null:way,width:w,mode,speed,priority,level,surface,lanes,publicWay:!restricted&&kind!=='service'});
           for(const side of [-1,1]){
             if(w>5||highway||bridge)ribbon(profile,.12,side*(w*.5-.18),lift+.028,mode&&highway&&side===(mode===1?-1:1)&&location.lon< -52&&location.lat>13?materials.yellow:materials.white,ground);
@@ -358,7 +364,8 @@ export function buildVectorTile(tile,layers,materials){
                 if(x<0||z<0||x>size||z>size)continue;
                 const rail=new T.BoxGeometry(len+.10,.88,.35).rotateZ(Math.atan2(b.y-a.y,len))
                   .rotateY(-Math.atan2(dz,dx)).translate(x,(a.y+b.y)*.5+lift+.31,z);
-                batch(materials.trim,rail);
+                rails.push({x,z,y:(a.y+b.y)*.5+lift,width:.35,depth:len+.1,yaw:Math.atan2(dx,dz),grade:(b.y-a.y)/len,level,rail});
+
               }
             }
           }
@@ -386,6 +393,39 @@ export function buildVectorTile(tile,layers,materials){
     }
   }
   const surface=roadSurfaces(roads,size);
+  // Join contiguous sidewalk runs on the same road profile. Drop the curb
+  // across intersections, including the ramps at either end of the crossing.
+  for(const {profile,w,lift,sidewalk} of walks)for(const side of [-1,1]){
+    if((sidewalk==='left'&&side>0)||(sidewalk==='right'&&side<0))continue;
+    const span=w<6?1.18:1.65;
+    let start=-1;
+    for(let j=1;j<=profile.length;j++){
+      const a=profile[j-1],b=profile[j];
+      let clear=false;
+      if(b){
+        const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)||1;
+        const edge=side*(w*.5+.52)/len;
+        const ox=dz*edge,oz=-dx*edge;
+        clear=!surface(a.x+ox,a.z+oz,a.y)&&!surface(b.x+ox,b.z+oz,b.y)&&
+          !surface((a.x+b.x)*.5+ox,(a.z+b.z)*.5+oz,(a.y+b.y)*.5);
+      }
+      if(clear&&start<0)start=j-1;
+      if(!clear&&start>=0){
+        const run=profile.slice(start,j);
+        ribbon(run,span,-side*(w*.5+span*.5+.12),lift+.116,materials.walk,height);
+        ribbon(run,.155,-side*(w*.5+.055),lift+.124,materials.trim,height);
+        start=-1;
+      }
+    }
+  }
+  // Leave a gap at deck merges. Draw and collide against the same pieces.
+  for(const rail of rails){
+    const {x,z,y,level}=rail;
+    const junction=surface(x,z,y,undefined,level);
+    if(junction?.inside>.67){rail.rail.dispose();rail.skip=true;}
+    else batch(materials.trim,rail.rail);
+    delete rail.rail;
+  }
   polygons(layers.building??layers.buildings,buildingMesh);
   if(tile.source){
     const places=layers.places??layers.poi;
@@ -513,7 +553,7 @@ export function buildVectorTile(tile,layers,materials){
       p.needsUpdate=true;geometry.computeBoundingSphere();
     }
   }
-  return {walls,roads,trees,fixtures,strips,cell,shore,surface,signs,refreshBorders,
+  return {walls,rails,roads,trees,fixtures,strips,cell,shore,surface,signs,refreshBorders,
     waterLevel(x,z){
       const i=index(x,z),id=mask[i+1]+256*mask[i+2];
       return mask[i]===10?waterLevels[id-1]:undefined;

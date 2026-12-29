@@ -43,7 +43,7 @@ export function addHighwayFurniture(scene,course,night,garages=[]){
   const medianGeo=new THREE.ExtrudeGeometry(medianShape,{depth:1,steps:1,bevelEnabled:false}).translate(0,0,-.5);
   const reflectorGeo=new THREE.BoxGeometry(.31,.09,.22);
   const reflectorMat=new THREE.MeshStandardMaterial({color:0xeac97b,emissive:0xffaa31,emissiveIntensity:night?.6:.08,roughness:.53});
-  const boards=[],occupied=new Set(),placements=[],pose=new THREE.Object3D();
+  const detach=[],boards=[],occupied=new Set(),placements=[],pose=new THREE.Object3D();
   const point=(r,t)=>[r.x+r.fx*t,r.z+r.fz*t];
   const road=(r,t,o)=>paved(data.getCell(r.x+r.fx*t+r.fz*o,r.z+r.fz*t-r.fx*o,true));
   const twoSides=(r,t,space)=>[-space,space].every(o=>road(r,t,o));
@@ -55,6 +55,33 @@ export function addHighwayFurniture(scene,course,night,garages=[]){
     if(Math.abs(by-ay)>1.2)return;
     occupied.add(k);
     placements.push({x,z,y:(ay+by)*.5-.035,yaw:Math.atan2(dx,dz),pitch:-Math.atan2(by-ay,4)});
+  }
+  // Only create a rail where a surveyed deck meets open water. Locate
+  // the outside edge instead of assuming the nominal road width.
+  if(!japan){
+    for(const [a,b,,width] of traffic.edges){
+      const [x,z]=traffic.points[a],[u,v]=traffic.points[b],len=Math.hypot(u-x,v-z);
+      if(len<2||width<4||len>1400)continue;
+      const dx=(u-x)/len,dz=(v-z)/len;
+      const pieces=Math.ceil(len/3.94);
+      for(let j=0;j<pieces;j++){
+        const t=(j+.5)*len/pieces,X=x+t*dx,Z=z+t*dz;
+        if(data.getCell(X,Z,true)!==7)continue;
+        for(const side of [-1,1]){
+          let r=Math.max(2.8,width*.42);
+          const cell=d=>data.getCell(X+side*dz*d,Z-side*dx*d,true);
+          while(r<width*.5+5&&paved(cell(r)))r+=.4;
+          if(cell(r)!==0||cell(r+1)!==0||r>=width*.5+5)continue;
+          const px=X+side*dz*r,pz=Z-side*dx*r;
+          const key=Math.round(px/2)+','+Math.round(pz/2);
+          if(occupied.has(key)||[-1.8,1.8].some(t=>paved(data.getCell(px+dx*t+side*dz,pz+dz*t-side*dx,true))))continue;
+          const H=data.getHeight(X,Z);
+          if(H<1||!Number.isFinite(H))continue;
+          occupied.add(key);
+          placements.push({x:px,z:pz,y:H-.04,yaw:Math.atan2(dx,dz),pitch:-Math.atan2(data.getHeight(X+dx,Z+dz)-data.getHeight(X-dx,Z-dz),2),length:len/pieces+.24});
+        }
+      }
+    }
   }
   for(const r of (japan?candidates:surveyed)){
     if(r.mode!==0||r.width<(japan?15.5:12.4)||r.length<(japan?85:22))continue;
@@ -104,9 +131,9 @@ export function addHighwayFurniture(scene,course,night,garages=[]){
       const mesh=new THREE.InstancedMesh(medianGeo,concrete,list.length);
       const reflectors=new THREE.InstancedMesh(reflectorGeo,reflectorMat,Math.ceil(list.length/2));
       for(const [i,p] of list.entries()){
-        pose.position.set(p.x,p.y,p.z);pose.rotation.set(p.pitch,p.yaw,0,'YXZ');pose.scale.set(1,1,4.02);pose.updateMatrix();
+        pose.position.set(p.x,p.y,p.z);pose.rotation.set(p.pitch,p.yaw,0,'YXZ');pose.scale.set(1,1,p.length??4.02);pose.updateMatrix();
         mesh.setMatrixAt(i,pose.matrix);
-        course.addSolid({x:p.x,z:p.z,width:.77,depth:4.05,yaw:p.yaw});
+        detach.push(course.addSolid({x:p.x,y:p.y,z:p.z,width:.77,depth:p.length??4.05,yaw:p.yaw,grade:-Math.tan(p.pitch),surveyDeck:true}));
         if(i%2===0){
           pose.position.y+=.92;pose.scale.setScalar(1);pose.updateMatrix();
           reflectors.setMatrixAt(i/2,pose.matrix);
@@ -147,7 +174,7 @@ export function addHighwayFurniture(scene,course,night,garages=[]){
     for(const s of [-1,1]){
       part(.24,7.4,.24,s*edge,3.7,0);
       const pX=x+fz*s*edge,pZ=z-fx*s*edge;
-      if(!paved(data.getCell(pX,pZ,true))&&!garages.some(p=>Math.hypot(p.x-pX,p.z-pZ)<9))course.addSolid({x:pX,z:pZ,width:.26,depth:.26,yaw:board.rotation.y});
+      if(!paved(data.getCell(pX,pZ,true))&&!garages.some(p=>Math.hypot(p.x-pX,p.z-pZ)<9))detach.push(course.addSolid({x:pX,y:data.getHeight(pX,pZ),z:pZ,width:.26,depth:.26,yaw:board.rotation.y,surveyDeck:true}));
     }
     part(2*edge+.3,.31,.32,0,6.28,0);
     const map=guideBoard(target.name,copy);
@@ -168,6 +195,7 @@ export function addHighwayFurniture(scene,course,night,garages=[]){
     }
   }
   return {dispose(){
+    detach.forEach(remove=>remove());
     for(const board of boards)board.map.dispose();
     if(!placements.length){medianGeo.dispose();concrete.dispose();reflectorGeo.dispose();reflectorMat.dispose();}
     if(!boards.length)metal.dispose();

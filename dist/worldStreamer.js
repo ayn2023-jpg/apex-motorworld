@@ -118,6 +118,7 @@ function terrainTexture(blob){
 }
 function disposeTexture(texture){texture?.image?.close?.();texture?.dispose();}
 function release(tile){
+  for(const remove of tile.releaseRails??[])remove();
   tile.roofAtlas?.dispose();tile.buildingMaterial?.dispose();tile.coast?.dispose();tile.waterMaterial?.dispose();
   tile.groundTint?.dispose();
   tile.controller.abort();tile.group.removeFromParent();
@@ -194,6 +195,8 @@ async function makeLiveWorld(scene,renderer,course,quality,options){
       }
       if(layers.status==='fulfilled'){
         c.features=buildVectorTile(c,layers.value,materials);
+        c.releaseRails=c.features.rails.filter(r=>!r.skip).map(r=>course.addSolid({...r,
+          x:r.x+c.ox,z:r.z+c.oz,liveDeck:true}));
         if(source)c.groundTint=semanticGround(c.features,c.size);
         for(const image of images.values())if(image.z===15&&(image.x>>1)===x&&(image.y>>1)===y)c.addRoofImage(image);graphDirty=true;data.version++;renderer.shadowMap.needsUpdate=true;
         if(!source)void enrichLandscape(c,materials,()=>{

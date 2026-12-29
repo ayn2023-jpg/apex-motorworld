@@ -6,7 +6,7 @@ const exhaustHarmonics=[0,1,.57,.31,.43,.19,.26,.11,.16,.083,.097,.057,.036,.045
 const cycleHarmonics=[0,1,.15,.19,.24,.094,.10,.060,.040];
 
 export function makeAudio(volume,initialMix={}) {
-  let timbre;
+  let timbre,boost=0,overrun=0,lastPulse=-1;
   const AudioCtor=window.AudioContext||window.webkitAudioContext;
   let context,master,engineBus,ambientBus,fxBus,musicBus,cabinFilter,mediaSource,noise,engine,intake,road,wind,skid,water,jet,wetFilter,impactId=-1,lastDepth=0,lastGear=1,lastSignal=false;
   const mix={music:.77,engine:.82,effects:.84,duck:true,...initialMix};
@@ -110,13 +110,13 @@ export function makeAudio(volume,initialMix={}) {
   function target(param,value,rate=.045) {
     param.setTargetAtTime(value,context.currentTime,rate);
   }
-  function burst(type,frequency,volume,duration,q=.8) {
+  function burst(type,frequency,volume,duration,q=.8,destination=fxBus) {
     if(!active||!context||context.state!=='running'||volume<.005)return;
     const t=context.currentTime,sound=context.createBufferSource(),band=filter(type,frequency,q),gain=context.createGain();
     sound.buffer=noise;gain.gain.setValueAtTime(.001,t);
     gain.gain.linearRampToValueAtTime(volume,t+.008);
     gain.gain.exponentialRampToValueAtTime(.001,t+duration);
-    sound.connect(band);band.connect(gain);gain.connect(fxBus);
+    sound.connect(band);band.connect(gain);gain.connect(destination);
     sound.start(t,Math.random()*1.8,duration+.025);
   }
   function tone(frequency,end,volume,duration,pan=0,type='sine',delay=0,destination=fxBus) {
@@ -177,8 +177,30 @@ export function makeAudio(volume,initialMix={}) {
     target(road.band.frequency,225+speed*8.8+(weather.rain??0)*190);
     target(road.gain.gain,clamp(speed*.0036,0,.20)*(state.surface==='park'?1.48:1)*(depth>0?.29:1));
     target(wind.gain.gain,clamp(speed*.0013+weather.rain*.084,0,.29)*(1-wet*.64),.083);
-    target(skid.band.frequency,1260+speed*24+state.burnout*260);
-    target(skid.gain.gain,clamp(Math.max(0,state.slip-.10)*.52+state.burnout*.25,0,.39)*(depth>0?.18:1));
+    let angle=state.slip??0;
+    if(state.patches)for(const patch of state.patches)angle=Math.max(angle,Math.abs(patch.slip));
+    angle=Math.min(.75,angle);
+    const wheelspin=state.wheelSpin||0;
+    target(skid.band.frequency,(980+angle*2090+Math.min(650,speed*14)+wheelspin*14)*(state.ice?.52:1),.049);
+    const rev=state.rpm/car.redline;
+    if(!electric&&!aircraft&&running&&depth<.16&&state.patches){
+      if(pull>.58&&rev>.42){boost=Math.max(boost,rev*pull);overrun=rev;}
+      if(pull<.18&&boost>.29&&context.currentTime-lastPulse>.37){
+        if(/turbo|amg|mulliner/i.test(car.type+' '+car.id)){
+          burst('bandpass',2250,boost*.135,.30,1.38,engineBus);
+          tone(1920,560,.018*boost,.24,0,'sine',0,engineBus);
+        }
+        if(overrun>.49&&speed>7){
+          const strength=(car.exhaust??1)*overrun;
+          burst('bandpass',178,.124*strength,.115,1.1,engineBus);
+          tone(118,48,.043*strength,.112,-.12,'triangle',.085,engineBus);
+          if(strength>.77)tone(163,64,.035*strength,.08,.16,'triangle',.184,engineBus);
+        }
+        lastPulse=context.currentTime;boost=overrun=0;
+      }
+      if(rev<.26)boost=overrun=0;
+    }else boost=overrun=0;
+    target(skid.gain.gain,clamp(Math.max(0,angle-.10)*.58*clamp(speed/5,0,1)+(state.burnout??0)*.25+wheelspin*.008,0,.39)*(depth>0?.18:1));
     target(water.band.frequency,690+speed*44-wet*380);
     target(water.gain.gain,clamp(depth*.22+Math.min(depth,1)*speed*.025,0,.44)*(1-wet*.62),.10);
     if(lastDepth<.06&&depth>=.06&&speed>1)burst('bandpass',1090,clamp(speed*.031,.09,.63),.52);

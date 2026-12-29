@@ -42,11 +42,19 @@ export function surveyBuildings(points, terrain, grades) {
       g.top = Math.max(g.top, y);
       g.west = Math.min(g.west, x);
       g.north = Math.min(g.north, z);
-      if (g.roadOnly && terrain.getCell(x, z, true) !== 2) g.roadOnly = false;
+      if(g.roadOnly){
+        const k=terrain.getCell(x,z,true);
+        if(k!==2&&k!==7)g.roadOnly=false;
+      }
+      if(!g.blocksStreet&&Math.abs(y-grades[j/3])<1.1&&terrain.getCell(x,z,true)===2){
+        // A foundation well inside an uninterrupted carriageway. Reject the
+        // connected parcel together, preserving overhanging upper floors.
+        g.blocksStreet=[[1.15,0],[-1.15,0],[0,1.15],[0,-1.15]].every(([dx,dz])=>terrain.getCell(x+dx,z+dz,true)===2);
+      }
     }
     const i = face * 9;
-    if (g.roadOnly && terrain.getCell((points[i]+points[i+3]+points[i+6])/3,
-      (points[i+2]+points[i+5]+points[i+8])/3,true) !== 2) g.roadOnly = false;
+    if (g.roadOnly && ![2,7].includes(terrain.getCell((points[i]+points[i+3]+points[i+6])/3,
+      (points[i+2]+points[i+5]+points[i+8])/3,true))) g.roadOnly = false;
   }
   for (const g of groups) if (g) {
     const hash = Math.sin(g.west * .831 + g.north * .297) * 43758.5453;

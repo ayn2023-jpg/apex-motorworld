@@ -340,11 +340,14 @@ function loadCommercialVisual(car,cockpit){
     const column=new THREE.Vector3(.53,eyeY-.31,eyeZ+.32);
     wheel=steeringWheel(cabin,column,style,false);
     wheel.scale.setScalar(1.37);
-    panel=createSeparateDash(cabin,column,new THREE.Vector3(.25,eyeY-.074,eyeZ+.57),style,car,{scale:1.18,details:false});
+    panel=createSeparateDash(cabin,column,new THREE.Vector3(.25,eyeY-.205,eyeZ+.57),style,car,{scale:1.18,details:false});
   }
   function setTune(tune){
     const selected=normalizeTune(tune),shade=tuneOptions.paint.choices[selected.paint]?.color;
-    paint.color.setHex(shade??0xffffff);
+    paint.color.setHex(tuneOptions.livery.choices[selected.livery].color??shade??0xffffff);
+    const coat=tuneOptions.finish.choices[selected.finish];
+    paint.roughness=coat.roughness??.46;paint.metalness=coat.metalness??.19;
+    rim.color.setHex(tuneOptions.rims.choices[selected.rims].color??0x889699);
   }
   setTune(car.tune);
   function update(state,camera,dt,time,options){
@@ -446,7 +449,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   const scale=donor?new THREE.Vector3(1.07,1.05,1.09):new THREE.Vector3(1,1,1);
   const driver=new THREE.Vector3(wheelPoint.x,Math.min(interiorSize.height-.13,wheelPoint.y+(formula?.265:.34)),wheelPoint.z-.60);
   if(car.id==='mercedes-eqs')driver.set(.396,1.371,-.115);
-  if(car.id==='toyota-supra')driver.y=1.081;
+  if(car.id==='toyota-supra'){driver.y=1.046;driver.z+=.09;}
   if(car.id==='nissan-titan')driver.z=.406;
   if(car.id==='apex-van')driver.set(.417,1.365,.737);
   const mirrors=cockpit&&!formula?makeMirrors(body,interior,driver,interiorSize,scale,{rear:!imported}):null;
@@ -562,7 +565,12 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
       'nissan-titan':[.425,1.366,1.024]
     }[car.id];
     if(face)anchor.set(...face);
-    consoleDisplay=layout==='historic'?historicDials(interior):layout==='van'?{update(){}}:formula||layout==='glass'?createPanoramicDash(formula?detailedWheel:mount,anchor,style,car,{
+    if(layout==='van')anchor.set(driver.x,1.194,1.324);
+    if(!formula){
+      // Keep the top of the binnacle below the driver's horizontal sightline.
+      anchor.y=Math.min(anchor.y,driver.y-(layout==='van'?.17:.184));
+    }
+    consoleDisplay=layout==='historic'?historicDials(interior):formula||layout==='glass'?createPanoramicDash(formula?detailedWheel:mount,anchor,style,car,{
       formula,width:formula?.145:car.id==='mercedes-eqs'?.77:style.premium?.88:clamp(interiorSize.width*.46,.86,1.02),
     }):createSeparateDash(mount,wheelPoint,anchor,style,car);
     if(consoleDisplay.surface)consoleSurfaces.push(consoleDisplay.surface);
@@ -597,7 +605,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
         cabin.visible=camera===1;
       }
       if(cockpit){if(cabinTrim)cabinTrim.trim.visible=camera===1;detailedWheel.visible=camera===1||!donor;}
-      for(const [m,opacity] of glass) m.opacity=camera===1?Math.min(opacity,.23):opacity;
+      for(const [m,opacity] of glass) m.opacity=camera===1?Math.min(opacity,.065):opacity;
     }
     wheelRig.update(camera,state,options.groundHeight,dt);
     if(detailedWheel){

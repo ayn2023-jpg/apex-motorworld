@@ -5,6 +5,7 @@ import * as THREE from './vendor/three.module.js';
 import { clamp, mix, mod, qualityLevels, random, viewDistances } from './data.js?v=16';
 import { loadVehicleVisual } from './cars.js?v=38';
 import { createHelm } from './vehicle-cockpits.js?v=34';
+import {ocean} from './ocean.js';
 import { makeWinter } from './winter.js';
 import { makeLandscape, makeEnvironment } from './landscape.js?v=32';
 import { makeCityLandscape,waterLevel } from './manhattan.js?v=38';
@@ -33,6 +34,23 @@ import {createRooms} from './rooms-nyc.js';
 
 const HANDLED=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','KeyR','KeyQ','KeyE','KeyH','KeyV','KeyM','KeyF','KeyB','KeyZ','KeyX','KeyK','KeyJ','KeyP','KeyL','KeyI','KeyU','KeyO','Comma','Period','KeyG','KeyT','KeyY','KeyN','Home']);
 for(const key of ['Enter','ShiftLeft','ShiftRight'])HANDLED.add(key);
+function vehicleLog(id){
+  const key='gt11.vehicle.v1.'+id;
+  let meters=0,last=0;
+  try{const v=JSON.parse(localStorage.getItem(key));if(Number.isFinite(v?.meters)&&v.meters>=0)meters=last=v.meters;}catch{}
+  const save=()=>{
+    if(last===meters)return;
+    try{localStorage.setItem(key,JSON.stringify({meters}));}catch{}
+    last=meters;
+  };
+  window.addEventListener('pagehide',save);
+  return {meters,record(distance,state){
+    if(Number.isFinite(distance)&&distance<5)meters+=distance;
+    if(meters-last>=500)save();
+    state.coolant=(state.coolant??.13)+(.48+state.throttle*.14-(state.coolant??.13))*.00035;
+    return meters;
+  },close(){window.removeEventListener('pagehide',save);save();}};
+}
 const PHYSICS_STEP=1/120;
 const fade=(value,target,rate,dt)=>mix(value,target,1-Math.exp(-rate*dt));
 
@@ -114,6 +132,7 @@ export function makeShowroom(host,initial) {
   async function setCar(car) {
     requestedCar=car;
     if(car.id===carId){
+      if(object?.car.id===car.id){object.body.position.y=car.rideHeight??0;renderer.shadowMap.needsUpdate=true;}
       if(object?.car.id===car.id)object.setTune(car.tune);
       return;
     }
@@ -132,6 +151,7 @@ export function makeShowroom(host,initial) {
       object=next;
       if(next.doors?.length===4)for(const button of [frontButton,rearButton])if(button)button.hidden=false;
       object.setTune(requestedCar.tune);
+      object.body.position.y=requestedCar.rideHeight??0;
       object.root.position.y=.036;
       scene.add(object.root);
       renderer.shadowMap.needsUpdate=true;
@@ -254,15 +274,18 @@ function makeTyreParticles(scene,quality) {
     const wet=rain>.16;
     const loose=state.surface==='gravel';
     const slip=Math.max(0,state.slip-.13);
-    const emission=speed>4?clamp((wet?rain*speed*.056:0)+(loose?.65:0)+slip*.93,0,1.9):0;
-    mat.uniforms.dust.value.set(wet?0xafc1d1:loose?0xa18f77:0xc4ccd0);
+    const powder=state.ice?0:state.snow||0;
+    const emission=powder>.1?powder*clamp(speed*.039+state.wheelSpin*.073+slip*2,0,1.48):speed>4?clamp((wet?rain*speed*.056:0)+(loose?.65:0)+slip*.93,0,1.9):0;
+    mat.uniforms.dust.value.set(powder>.1?0xe9f3fc:wet?0xafc1d1:loose?0xa18f77:0xc4ccd0);
     pending+=emission*dt*117;
     if(pending>=1) {
       const fx=Math.sin(state.yaw),fz=Math.cos(state.yaw);
       while(pending>=1) {
-        const s=rng()<.5?-.83:.83;
+        const spinning=state.patches?.reduce((best,w)=>Math.abs(w.spin)>Math.abs(best.spin)?w:best);
+        const s=spinning&&Math.abs(spinning.spin)>2&&rng()<.64?spinning.side*.83:rng()<.5?-.83:.83;
+        const axle=spinning?.front&&Math.abs(spinning.spin)>2?-1.24:1.29;
         if(particles.length>=count) particles.shift();
-        particles.push({x:pos.x-fx*1.29+fz*s,y:pos.y+.09,z:pos.z-fz*1.29-fx*s,
+        particles.push({x:pos.x-fx*axle+fz*s,y:pos.y+.09,z:pos.z-fz*axle-fx*s,
           vx:fx*speed*.24+(rng()-.5)*2,vz:fz*speed*.24+(rng()-.5)*2,life:.42+rng()*.30,age:0,size:.09+rng()*.14});
         pending--;
       }
@@ -271,7 +294,7 @@ function makeTyreParticles(scene,quality) {
     for(const p of particles) {
       p.age+=dt;
       if(p.age>=p.life) continue;
-      p.x+=p.vx*dt;p.z+=p.vz*dt;p.y+=dt*(wet?.49:.77);
+      p.x+=p.vx*dt;p.z+=p.vz*dt;p.y+=dt*(powder>.1?1.46:wet?.49:.77);
       positions[index*3]=p.x;positions[index*3+1]=p.y;positions[index*3+2]=p.z;
       opacities[index]=.24*(1-p.age/p.life);radii[index]=p.size+p.age*.87;
       particles[index++]=p;
@@ -321,7 +344,10 @@ function makeLamps(scene,size) {
       head.angle=high?.31:.34;head.distance=high?142:87;
       head.target.position.y=high?.60:.025;
       head.target.position.z=high?60:27;
-      head.target.position.x=(i===0?-1:1)*(high?1.46:2.48)+clamp(state.steer*14,-3,3);
+      const follow=clamp(state.steer*14+state.rotation*2,-3.5,3.5);
+      head.target.position.x=(i===0?-1:1)*(high?1.46:2.48)+follow;
+      head.target.position.y+=clamp(state.load*.023,-.19,.17);
+      head.penumbra=high?.42:.61;
     }
     for(const {tail,reverse} of back){
       const brake=!state.parked&&state.gear>=0?state.brake:0;
@@ -427,6 +453,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }:course.data?.getHeight;
   const screenRay=new THREE.Raycaster(),screenPointer=new THREE.Vector2();
   state.bodyWidth=visual.size.width;state.bodyLength=visual.size.length;
+  const logbook=vehicleLog(car.id);
+  state.odometer=logbook.meters;
   state.bodyMass=car.mass;state.bodyWheelbase=car.wheelbase;
   const trial=!open&&options.mode==='trial';
   const manual=options.transmission==='manual',assist=options.assist==='on';
@@ -444,6 +472,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   let lastS=25,notice='',noticeTime=0,hudTime=0,countdown=trial?3:0,fps=0,drawTimes=[],travel=0;
   let viewportWidth=0,viewportHeight=0;
   let lampsForced=null,wiperMode=0,highBeam=false,signal=0,signalYaw=null,signalStarted=0,signalTurned=false;
+  let lastGrade=0,headBump=0,headVelocity=0;
   let shellHeight=0,wasInWater=false,lookUp=0;
   let shadowX=Infinity,shadowZ=Infinity,shadowYaw=Infinity;
   let wantedHeat=0,lastOffense=-Infinity,impactCooldown=0;
@@ -1190,6 +1219,16 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       target.lerp(anchor,clamp((Math.abs(orbitYaw)+Math.abs(orbitPitch))*1.5,0,.9));
     } else {
       eye.copy(cameraMode===1?visual.driver:visual.hood);
+      if(cameraMode===1){
+        const step=Math.min(dt,.05);
+        if(cameraFresh){lastGrade=slope;headBump=headVelocity=0;}
+        headVelocity+=clamp((slope-lastGrade)*speed,-.6,.6)*.32-(15*headVelocity+93*headBump)*step;
+        headBump=clamp(headBump+headVelocity*step,-.023,.023);
+        lastGrade=slope;
+        eye.x-=clamp(state.sideG,-1,1)*.032;
+        eye.z-=clamp(state.load/10,-1,1)*.042;
+        eye.y+=headBump+.002*Math.sin(state.tripMeters*1.64)*Math.min(speed/10,1)*(state.surface==='road'?1:3);
+      }
       visual.body.localToWorld(eye);
       target.set(eye.x+fx*24,eye.y+slope*18-.78,eye.z+fz*24);
     }
@@ -1207,8 +1246,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }
     if(cameraMode===0)keepChaseClear(camera.position,anchor,cameraFloor,cameraWall);
     camera.lookAt(focus);
+    if(cameraMode===1)camera.rotateZ(clamp(smoothBank*.76+state.sideG*.014,-.135,.135));
     const cockpitFov=Math.max(67,Math.min(89,2*Math.atan(Math.tan(.72)/Math.max(camera.aspect,.76))*180/Math.PI));
-    const fov=(cameraMode===0?54:cameraMode===1?cockpitFov:60)+(cameraMode===1?0:speed*.10);
+    const fov=(cameraMode===0?54:cameraMode===1?cockpitFov:60)+(cameraMode===1?5.8*THREE.MathUtils.smoothstep(speed,6,65):speed*.10);
     setCameraLens(fov,cameraMode===0?.14:.055,open?16000*(viewDistances[options.viewDistance]??1):2390);
     world.update(camera,position,gameTime,weather.rain,weather.fog,state,flightTime,fps);
     rain(camera.position,dt,weather.rain,speed);
@@ -1248,6 +1288,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     gameTime+=dt;
     if(!document.hidden&&!controlsLocked)flightTime+=Math.min(measured,1.5);
     const weather=raceWeather(options.weather,course.spec.weather,gameTime);
+    const freezing=!!weather.snow;
+    ocean.freeze.value=freezing&&!boat?1:0;
     state.snow=winter.amount.value;state.snowGrip=car.gripSnow??.46;
     if(walker?.active){
       if(center.lengthSq()>1e-7){const decay=Math.exp(-17*dt);pointAt(center.x*decay,center.y*decay);}
@@ -1355,9 +1397,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
           flight.update(PHYSICS_STEP,input);time+=PHYSICS_STEP;travel+=flight.state.v*PHYSICS_STEP;
           accumulator-=PHYSICS_STEP;continue;
         }
-        const gripWet=world.wetness===undefined?weather.rain:clamp(world.wetness*.82+weather.rain*.18,0,1);
+        const gripWet=clamp((world.wetness??weather.rain)*.82+weather.rain*.18+weather.fog*.075,0,1);
         const startRPM=startMotor?state.rpm:null;
-        vehicle.update(PHYSICS_STEP,input,gripWet,manual,assist,options.repair!=='off'&&!trial,options.abs!=='off',winter.amount.value);
+        const beforeTrip=state.tripMeters;
+        vehicle.update(PHYSICS_STEP,input,gripWet,manual,assist,options.repair!=='off'&&!trial,options.abs!=='off',winter.amount.value,freezing);
+        state.odometer=logbook.record(Math.max(0,state.tripMeters-beforeTrip),state);
         if(startRPM!==null)state.rpm=startRPM;
         if(state.submergedFor>6.2){
           vehicle.recover();cameraFresh=true;wasInWater=false;signal=0;signalYaw=null;
@@ -1413,7 +1457,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         lastShadow=now;renderer.shadowMap.needsUpdate=true;shadowX=pose.x;shadowZ=pose.z;shadowYaw=pose.yaw;
       }
       if(!safeDraw&&!borrowed&&!flight&&!boat&&!walker?.active&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
-      const draw=()=>safeDraw?renderer.render(scene,camera):lighting.draw(scene,camera);
+      const draw=()=>safeDraw?renderer.render(scene,camera):lighting.draw(scene,camera,weather.fog,gameTime);
       try{
         if(world.render)world.render(camera,draw);else draw();
       }catch(error){
@@ -1465,7 +1509,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function dispose() {
     disposed=true;clearTimeout(recoveryTimer);monitor.dispose();
     canvas.removeEventListener('webglcontextrestored',restored);
-    releaseLook();dial.dispose();patrol?.dispose();cast?.dispose();fx.dispose();if(walker)walker.dispose();else interiors?.dispose();
+    logbook.close();releaseLook();dial.dispose();patrol?.dispose();cast?.dispose();fx.dispose();if(walker)walker.dispose();else interiors?.dispose();
     setGear(0);
     rangeHud.hidden=true;
     

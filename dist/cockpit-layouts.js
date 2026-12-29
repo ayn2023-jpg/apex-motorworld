@@ -3,6 +3,7 @@ import {bezel, screenShape, trimDetails} from './panoramic-dash.js?v=34';
 import {clamp} from './data.js';
 
 // Choose the hardware and instrument language independently of the paint or trim options.
+import {analogCluster} from './analog-cluster.js';
 const layouts={
   'apex-van':'van','bentley-mulliner':'mulliner','mercedes-eqs':'glass','mercedes-amg-gt':'amg',
   mustang:'pony','nissan-titan':'truck','tesla-model-x':'modelX','toyota-supra':'supra','lotus-77':'historic',
@@ -15,7 +16,7 @@ const layouts={
 export const cockpitLayout=car=>layouts[car.baseId??car.id]??(car.commercial?'fleet':'touring');
 
 const families={
-  van:{shape:[.314,.129],media:[.207,.092],dial:'twins',face:'#191e20',accent:'#fac984',chrome:0x646865},
+  van:{shape:[.235,.096],media:[.207,.092],dial:'twins',face:'#191e20',accent:'#fac984',chrome:0x646865},
   mulliner:{shape:[.398,.148],media:[.324,.148],dial:'ivory',face:'#271b13',accent:'#ebce93',chrome:0xdfc696},
   amg:{shape:[.361,.151],media:[.295,.122],dial:'twins',face:'#1d1114',accent:'#f26b4f',chrome:0xadb3b6},
   pony:{shape:[.413,.168],media:[.244,.149],dial:'twins',face:'#111824',accent:'#68c8ff',chrome:0xb1b4b4},
@@ -320,7 +321,7 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
   const frame=new THREE.Group();frame.visible=false;parent.add(frame);
   const metal=new THREE.MeshStandardMaterial({color:f.chrome,metalness:.75,roughness:.31});
   const housing=new THREE.MeshPhysicalMaterial({color:style.base,roughness:.59,clearcoat:.22,clearcoatRoughness:.39});
-  const gaugePos=new THREE.Vector3(wheel.x,anchor.y,anchor.z);
+  const gaugePos=new THREE.Vector3(layout==='van'?anchor.x:wheel.x,anchor.y,anchor.z);
   const [gw,gh]=f.shape.map(n=>n*scale);
   const [mw,mh]=f.media.map(n=>n*scale);
   const mediaPos=new THREE.Vector3(wheel.x*.032-.028*scale,anchor.y-(layout==='portrait'?.114:layout==='fighter'?.077:.081)*scale,anchor.z+.010);
@@ -332,10 +333,16 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
     media.panel.rotation.x=-.21;
   }
   frame.add(gauges.panel,media.panel);
-  const period=layout==='heritage'||layout==='van';
+  const mechanical=['heritage','van','touring','fleet','muscle','pony','truck','grand','utility','supra','tach'].includes(layout);
+  const period=mechanical;
+  let instruments;
+  if(mechanical){
+    gauges.panel.children.forEach(child=>{if(child!==gauges.panel.children[0])child.visible=false;});
+    instruments=analogCluster(gauges.panel,gw,gh,car,layout,metal);
+  }
   if(period)media.panel.visible=false;
   const factory=['supra','mulliner','amg','modelX','truck'].includes(layout);
-  if(!factory)addSwitchgear(frame,media.panel,layout,mw,mh,metal,housing,style);
+  if(!factory&&!mechanical)addSwitchgear(frame,media.panel,layout,mw,mh,metal,housing,style);
   if(layout==='fleet'){
     // Extend the cluster down to the original dash pad. The sloping back forms a glare hood.
     const cowlShape=new THREE.Shape();
@@ -365,7 +372,7 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
   const ambient=new THREE.MeshStandardMaterial({color:f.chrome,emissive:new THREE.Color(f.accent),emissiveIntensity:.21,roughness:.36});
   const ribbon=new THREE.Mesh(bezel(width,.0017,.0007,.003,.0002),ambient);
   ribbon.position.set(0,-gh*.5-.008,-.002);gauges.panel.add(ribbon);
-  if(['ivory','twins','tach','singular'].includes(f.dial)){
+  if(!mechanical&&['ivory','twins','tach','singular'].includes(f.dial)){
     const twin=['ivory','twins'].includes(f.dial);
     const rim=new THREE.TorusGeometry(gh*.384,.0029*scale,10,64);
     for(const x of twin?[106,406]:[135]){
@@ -384,7 +391,8 @@ export function createSeparateDash(parent,wheel,anchor,style,car,{scale=1,detail
     frame.visible=inside;
     if(!inside){last=screenAt=-Infinity;return;}
     ambient.emissiveIntensity=options.lights?.69:.19;
-    if(time<last||time-last>=.09){
+    if(instruments)instruments(state,options.lights,options.units);
+    else if(time<last||time-last>=.09){
       last=time;gauges.ctx.setTransform(2,0,0,2,0,0);
       gaugeSkin(gauges,f,car,state,options);gauges.tex.needsUpdate=true;
     }
