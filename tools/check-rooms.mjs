@@ -1,3 +1,6 @@
+import {goods} from '../dist/market-stock.js';
+import {retailPlan} from '../dist/market.js';
+import {cutAt} from '../dist/city-front.js';
 import {stock} from '../dist/handheld-stock.js';
 import {cityWalker} from '../dist/city-walker.js';
 import assert from 'node:assert/strict';
@@ -13,6 +16,10 @@ import {plans} from '../dist/room-plans.js';
 import {prepareFurniture,furniture} from '../dist/room-furniture.js';
 import {createRooms,carveDoorways,releaseDoorways} from '../dist/rooms-nyc.js';
 
+const selection=Object.values(goods).flat();
+assert.ok(new Set(selection).size>=200);
+for(const file of selection)assert.ok((await fs.stat(new URL('../dist/assets/market/'+file+'.glb',import.meta.url))).size>100);
+assert.equal(new Set(Array.from({length:64},(_,x)=>retailPlan({id:x,x,z:0},1).theme)).size,5);
 const handheld=Object.values(stock).flat();
 assert.ok(new Set(handheld).size>=300);
 for(const file of [...handheld.map(name=>'handheld/'+name),'gear/pistol_3','gear/assault_rifle_2','gear/assault_rifle2_1','gear/sniper',
@@ -219,8 +226,25 @@ shell.setAttribute('position',new THREE.Float32BufferAttribute([-3,0,0,3,0,0,3,4
 carveDoorways(shell,tile,data);
 p.set(0,0,2);
 const go=(x,z)=>tower.move(p.clone(),p.set(x,p.y,z),.15);
-go(0,2);await new Promise(resolve=>setImmediate(resolve));
+tower.drive({x:0,z:19,road:{y:0}},.3);
+await new Promise(resolve=>setImmediate(resolve));
+tower.drive({x:0,z:17,road:{y:0}},.3);
+const lobby=tower.lobby;
+assert.ok(lobby&&!tower.space);
+assert.ok(!cutAt(new THREE.Vector3(0,1.5,-4)));
+go(0,2);
 assert.ok(go(0,1.42).inside);
+assert.equal(tower.space,lobby);
+assert.ok(cutAt(new THREE.Vector3(0,1.5,-4)));
+assert.ok(!cutAt(new THREE.Vector3(15,1.5,-4)));
+function rideBelt(dir){
+  for(let j=0;j<36;j++){
+    const last=p.clone();
+    go(p.x,p.z);
+    assert.ok(dir*(p.y-last.y)>=-1e-5&&p.distanceTo(last)<.35,'continuous escalator');
+  }
+  assert.ok(p.z< -12.25&&!tower.riding);
+}
 scene.updateMatrixWorld();
 const ray=new THREE.Raycaster(new THREE.Vector3(0,1.4,-2.65),new THREE.Vector3(1,0,0));
 ray.layers.set(6);assert.ok(tower.shatter(ray));
@@ -232,13 +256,13 @@ assert.match(go(3.95,-43).notice,/2\/8/);
 go(0,-35);go(-3.95,-36);assert.match(go(-3.95,-43).notice,/1\/8/);
 go(0,-3);go(3.87,-4.6);
 assert.ok(tower.riding);
-for(let j=0;j<36;j++)go(p.x,p.z);
+rideBelt(1);
 assert.ok(!tower.riding&&Math.abs(p.y-4.3)<.01);
 assert.match(go(p.x,p.z).notice,/2\/8/);
 go(0,-12);
 assert.ok(p.x>2.73,'guardrail blocks central void');
 go(0,-3);go(-3.87,-4.6);
-for(let j=0;j<36;j++)go(p.x,p.z);
+rideBelt(-1);
 assert.equal(p.y,0);
 tower.dispose();releaseDoorways(tile,data);
 assert.equal(scene.children.length,0);

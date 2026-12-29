@@ -48,3 +48,13 @@ test.dispose();
 assert.equal(lane.children.length,0);
 assert.equal(floor.seats[0].occupied,false);
 console.log('Straight sidewalk, route budget, rig reuse and seat cleanup passed.');
+
+import {sidewalks,crossing} from '../dist/street-life.js';
+const block={getCell:(x,z)=>z>0&&z<9?2:3,getHeight:()=>0};
+const curb=(x,z)=>block.getCell(x,z)===3;
+const points=sidewalks(block,p,curb);
+assert.ok(points.length&&points.every(q=>curb(q.x,q.z)));
+assert.deepEqual(points,sidewalks(block,{...p,yaw:2},curb));
+const player={x:65,y:0,z:1,yaw:0,v:0};
+assert.ok(crossing(block,p,0,[],player,curb));
+assert.ok(!crossing(block,p,0,[{x:-18,y:0,z:5,yaw:Math.PI/2,speed:8}],player,curb));

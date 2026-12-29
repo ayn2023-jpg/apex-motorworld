@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.js';
 import {placeModel,tabletop} from './city-models.js';
+import {merchandise} from './market.js';
 import {fixtures} from './concourse.js';
 
 export function district(a,n,plan,ground=plan){
@@ -27,7 +28,7 @@ export function furnishFloor(r,a,n,box,fill){
   const variant=Math.abs(Math.round(a.x*13+a.z*53)+n)%4;
   const floors= [['#747e83','#615c54','#596e70','#797278'],['#986a49','#825139','#826754','#623d33'],['#b49475','#9d7957','#b29980','#aa855f']];
   const office=r.kind==='office',dining=r.kind==='dining';
-  r.objects=[];r.sockets=[];r.portables=[];r.seats=[];
+  r.jobs=[];r.objects=[];r.sockets=[];r.portables=[];r.seats=[];
   r.plan={name:office?'Office suites':dining?'Restaurant & kitchen':'Apartments'};
   r.tick=()=>{};
   // Keep the stair opening in the same lane as the walkable flight.
@@ -65,7 +66,8 @@ export function furnishFloor(r,a,n,box,fill){
           block(u,z-.23,2.26,1.29);block(u,z+1.07,.7,.7);
           const seat={kind:'seat_socket',label:'sit',x:u,z:z+1.07,angle:Math.PI,yaw:Math.PI,height:1};
           r.seats.push(seat);r.sockets.push(seat);
-          if(desk<14)tabletop(r,root,'office',r.key,u+.325,z+.1,.76,.19);
+          if(desk<2)merchandise(r,'decor',u+.325,z+.1,.76,.16,0,true);
+          else if(desk<14)tabletop(r,root,'office',r.key,u+.325,z+.1,.76,.19);
           desk++;
         }
       }
@@ -85,7 +87,11 @@ export function furnishFloor(r,a,n,box,fill){
         prop('cafe-counter',x,z,2.5,0,-s*Math.PI/2);
         prop(['coffee-machine','deep-fryer','environment_bottles','cash-register-cafe'][j],x,z,.53,1.01);
         prop('bar-stool',x-s*1.15,z,.54);
-        tabletop(r,root,'dining',r.key,x,z+.69,1.02);
+        if(!j){
+          const prop=merchandise(r,'food',x,z+.69,1.02,.26);
+          r.jobs.push({x:x+s*.87,z:z+.58,yaw:-s*Math.PI/2,role:'barista',prop});
+        }else if(j===1)merchandise(r,'food',x,z+.69,1.02,.26,0,true);
+        else tabletop(r,root,'dining',r.key,x,z+.69,1.02);
         if(!j)prop('metal_tray',x,z-.72,.48,1.02);
         block(x,z,1.14,2.45);
       }
@@ -138,17 +144,31 @@ export function furnishFloor(r,a,n,box,fill){
 }
 
 export function mallProps(r){
-  const {root,half:w,depth:d}=r;
+  const {root,half:w,depth:d,layout}=r;
+  r.jobs=[];
   for(const s of [-1,1]){
     const x=s*(w-4);
     for(let z=-5,j=0;z>-d+4;z-=6.4,j++){
-      const name=['cash_register','clothes-rack','stylized-mannequin','vending-machine','atm'][j%5];
-      placeModel(root,name,x,z,j%5===0?.55:1.04,j%5===0?.98:0,-s*Math.PI/2);
+      const name=['cash_register','clothes-rack','stylized-mannequin','vending-machine','atm'][j?1+(j+layout.theme)%4:0];
+      if(!j){
+        placeModel(root,name,x,-3.65,.45,.98,-s*Math.PI/2);
+        const prop=merchandise(r,layout.theme%2?'food':'ceramics',x+.19*s,-4.24,.98,.22);
+        r.jobs.push({x:x+s*.98,z:-4.22,yaw:-s*Math.PI/2,role:'cashier',prop});
+
+      }else if(j<4){
+        merchandise(r,j===1?layout.goods:s<0?'seating':'market',x,z,0,1.1,-s*Math.PI/2);
+        r.objects.push({x,z,w:1.12,d:1.12});
+      }else placeModel(root,name,x,z,1.04,0,-s*Math.PI/2);
     }
-    const display=s*(w-3.2);
-    placeModel(root,'office-desk',display,-2.8,1.64);
-    r.objects.push({x:display,z:-2.8,d:1.64,w:.82});
-    for(const offset of [-.54,0,.54])tabletop(r,root,'shop',r.key,display+offset,-2.7,.76,.38);
+    const display=s*(w-3.55-layout.shift),line=-1.84;
+    placeModel(root,'office-desk',display,line,1.64);
+    r.objects.push({x:display,z:line,d:1.64,w:.82});
+    const cleaner=s<0&&(layout.theme===2||layout.theme===4||r.floor>1);
+    if(cleaner){
+      const prop=merchandise(r,'tools',display,line,.76,.28,0,false,'','all_purpose_cleaner');
+      r.jobs.push({x:display,z:line-.98,yaw:0,role:'cleaner',prop});
+    }
+    for(const offset of (cleaner?[-.54,.54]:[-.54,0,.54]))merchandise(r,['tools','decor','ceramics','food','decor'][layout.theme],display+offset,line,.76,.32,0,true);
     placeModel(root,'trashcan',s*(w-1.6),-1.6,.51);
     if(d>30){
       const u=s*(w-3.2);
@@ -159,7 +179,21 @@ export function mallProps(r){
     placeModel(root,'wet-floor-sign',s*2.7,-2.2,.41);
     placeModel(root,'street-planter',s*(w-4),-d+2,1.07);
   }
-  if(r.floor===1&&d>27){
+  if(r.floor===1&&layout.theme!==2){
+    const z=-d*.54;
+    const arcade=layout.theme===1,stalls=layout.theme===3;
+    for(const s of [-1,1]){
+      const x=s*(arcade?1.84:stalls?1.5:.95);
+      const at=z+(arcade?s*1.8:stalls?-1.9:0);
+      const kind=['furniture','games','decor','market','seating'][layout.theme];
+      merchandise(r,kind,x,at,0,1.38,s*Math.PI*.5);
+      r.objects.push({x,z:at,d:1.42,w:1.42});
+      if((arcade||stalls)&&d>29){
+        merchandise(r,kind,x,at+3.8,0,1.38,s*Math.PI*.5);
+        r.objects.push({x,z:at+3.8,d:1.42,w:1.42});
+      }
+    }
+  }else if(r.floor===1&&d>27){
     placeModel(root,'fountain',0,-d*.55,3.35);
     r.objects.push({x:0,z:-d*.55,d:3.35,w:3.35});
   }

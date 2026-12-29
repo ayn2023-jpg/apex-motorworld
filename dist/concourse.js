@@ -53,39 +53,66 @@ export function fixtures(room,roof,office=false){
 export function concourse(room,n,levels,slab,beam,pane,own,box){
   const {half:w,depth:d,step:h,root}=room;
   const gap=Math.min(5,w*.21),front=-6,back=-d+9,span=front-back,mid=(back+front)*.5;
+  const bridge=span>16&&room.layout.seed%3===0;
   const gold=0xb9874e,ivory=0xe6cfaf;
   const ramps=room.ramps=[];
   if(n===1)slab(-w,w,-d,0);
   else{
-    room.void={gap,front,back};
+    room.void={gap,front,back,bridge:bridge?mid:null};
+    if(bridge){
+      slab(-gap,gap,mid-1.42,mid+1.42);
+      for(const side of [-1,1]){
+        pane(0,.54,mid+side*1.42,gap*2,1.08,.045);
+        beam(0,1.1,mid+side*1.42,gap*2,.085,.09,gold);
+      }
+    }
     slab(-w,w,-4.65,0);slab(-w,-gap-1.92,-11.85,-4.65);
     slab(-gap-.36,w,front,-4.65);slab(-gap-.36,-gap,back,front);
     slab(-w,-gap-.36,back,-11.85);slab(gap,w,back,front);
     slab(-w,w,-d+7.94,back);slab(-w,-4.88,-d,-d+7.94);slab(-3.02,w,-d,-d+7.94);
     beam(0,-h*(n-1),mid,gap*2+4,.2,span+4,ivory);
     for(const s of [-1,1]){
-      pane(s*gap,.54,mid,.046,1.08,span);
-      beam(s*gap,1.1,mid,.098,.085,span,gold);
+      for(const side of bridge?[-1,1]:[0]){
+        const length=bridge?span*.5-1.42:span,z=mid+side*(1.42+length*.5);
+        pane(s*gap,.54,z,.046,1.08,length);
+        beam(s*gap,1.1,z,.098,.085,length,gold);
+      }
       pane(0,.54,mid+s*span/2,gap*2,1.08,.046);
       beam(0,1.1,mid+s*span/2,gap*2,.085,.098,gold);
-      for(let j=1;j<n;j++){
+      for(let j=1;j<Math.min(n,5);j++){
         const y=-j*h;
         beam(s*(gap+1.38),y-.13,mid,2.76,.26,span+5,ivory);
         beam(0,y-.13,mid+s*(span/2+1.25),gap*2,.26,2.5,ivory);
         beam(s*gap,y+.89,mid,.08,.09,span,gold);
         beam(s*gap,y-.08,mid,.08,.052,span,0xffdf93,0,true);
-        beam(s*(gap+2.8),y+h*.5,mid,.12,h,span+5,0x876448);
+        if(j>1)beam(s*(gap+2.8),y+h*.5,mid,.12,h,span+5,0x876448);
         beam(0,y+h*.5,mid+s*(span/2+2.5),gap*2,h,.13,0x976e57);
       }
     }
   }
   const run=7.2,start=-4.65;
+  // The upper gallery meets the comb plate without covering the moving treads.
+  if(n<levels&&room.connects(1)){
+    const end=start-run,outer=w-5.37;
+    for(const side of [-1,1]){
+      const edge=side>0?end:start;
+      const length=edge-back;
+      if(length<=0||outer<=gap)continue;
+      const z=(back+edge)*.5;
+      beam(side*(gap+outer)/2,h-.17,z,outer-gap,.32,length,ivory);
+      pane(side*gap,h+.54,z,.047,1.08,length);
+      beam(side*gap,h+1.1,z,.098,.085,length,gold);
+      beam(side*gap,h-.14,z,.09,.05,length,0xffdea6,0,true);
+    }
+    beam(0,h-.17,back-1.5,outer*2,.32,3,ivory);
+    if(bridge)beam(0,h-.17,mid,gap*2,.32,2.84,ivory);
+  }
   const steel=own(new T.MeshStandardMaterial({color:0x535b62,roughness:.34,metalness:.47}));
   for(const s of [-1,1]){
-    if(n+s<1||n+s>levels)continue;
+    if(n+s<1||n+s>levels||!room.connects(s))continue;
     const x=s*(gap+1.14),z=start-run*.5,y=s*h*.5;
     const belt=own(new T.InstancedMesh(box,steel,27));belt.frustumCulled=false;root.add(belt);
-    placeModel(root,'escalator',x,z,run,Math.min(0,s*h),s<0?Math.PI:0,(group,size)=>{
+    const model=placeModel(root,'escalator',x,z,run,Math.min(0,s*h),s<0?Math.PI:0,(group,size)=>{
       group.scale.set(1.72/size.x,(h+1.02)/size.y,run/size.z);
       const rail=group.getObjectByName('escalator_glass_balustrade');
       if(rail){
@@ -95,7 +122,7 @@ export function concourse(room,n,levels,slab,beam,pane,own,box){
         room.panes.push(rail);
       }
     });
-    ramps.push({x,start,run,s,belt});
+    ramps.push({x,start,run,s,belt,model});
   }
   const obj=new T.Object3D();obj.scale.set(1.44,.17,.29);
   let clock=0;
@@ -103,7 +130,7 @@ export function concourse(room,n,levels,slab,beam,pane,own,box){
     clock+=dt;
     for(const {x,s,belt} of ramps){
       for(let i=0;i<27;i++){
-        const t=(i/27+clock/5.2)%1;
+        const t=(i/27+clock/4.9)%1;
         obj.position.set(x,s*h*t-.08,start-run*t);obj.updateMatrix();belt.setMatrixAt(i,obj.matrix);
       }
       belt.instanceMatrix.needsUpdate=true;

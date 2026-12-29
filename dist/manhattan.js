@@ -1,4 +1,4 @@
-import {frontage,opening} from './city-front.js';
+import {frontage,opening,interiorBounds} from './city-front.js';
 import {treeStand,streetDetails} from './city-models.js';
 import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
 import {carveDoorways,releaseDoorways} from './rooms-nyc.js';
@@ -525,7 +525,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
     shader.uniforms.roofSnow=environment.snow;
     shader.uniforms.bricks={value:textures.masonry};
     shader.uniforms.curtainWall={value:textures.curtainWall};
-    shader.uniforms.portalFrame=frontage;shader.uniforms.portalSize=opening;
+    shader.uniforms.portalFrame=frontage;shader.uniforms.portalSize=opening;shader.uniforms.interiorBounds=interiorBounds;
     shader.uniforms.surveyRoof={value:aerial??textures.curtainWall};
     shader.uniforms.roofFrame={value:new THREE.Vector4(bounds.minX,bounds.minZ,bounds.width,bounds.depth)};
     if(!japan)Object.assign(shader.uniforms,{brickNormal:{value:textures.masonryNormal},
@@ -558,7 +558,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       uniform sampler2D bricks;
       uniform sampler2D curtainWall;
       uniform sampler2D surveyRoof;
-      uniform vec4 portalFrame,portalSize;
+      uniform vec4 portalFrame,portalSize,interiorBounds;
       ${japan?'':'uniform sampler2D brickNormal,brickRoughness,facadeRoughness;'}
       uniform vec4 roofFrame;
       float facadeRandom(vec2 v) {
@@ -573,6 +573,8 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
         vec2 off=p.xz-portalFrame.xy;
         float heightHere=p.y-portalSize.x;
         float u=abs(dot(off,vec2(portalFrame.w,-portalFrame.z)));
+        float inward=-dot(off,portalFrame.zw);
+        if(u<interiorBounds.x&&inward>.04&&inward<interiorBounds.y&&heightHere>-interiorBounds.w&&heightHere<interiorBounds.z)discard;
         bool door=portalSize.w>.5&&u<portalSize.z;
         bool bay=u>portalSize.z&&u<portalSize.y&&heightHere>.36&&heightHere<2.48;
         if(abs(dot(off,portalFrame.zw))<.24&&heightHere>-.08&&heightHere<2.62&&(door||bay))discard;

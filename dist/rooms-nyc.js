@@ -89,7 +89,7 @@ function local(a,p){const dx=p.x-a.x,dz=p.z-a.z;return [dx*a.nz-dz*a.nx,dx*a.nx+
 function place(a,p,x,z,y){p.set(a.x+x*a.nz+z*a.nx,y,a.z-x*a.nx+z*a.nz);}
 export function createRooms({scene,course,rayGlass=true}){
   if(typeof document!=='undefined'&&!course.data?.leftHandTraffic)loadFloors();
-  let ride=null,preview=null,fall=null;
+  let ride=null,preview=null,fall=null,staged=null,queued=null;
   const debris=windowDebris(scene);
   const broken=new Set();
   const glass=new THREE.MeshPhysicalMaterial({color:0xb2e6fa,transparent:true,opacity:.18,
@@ -149,7 +149,7 @@ export function createRooms({scene,course,rayGlass=true}){
     carried=null;
   }
   function grab(p){
-    if(!active||!room||chair)return;
+    if(!active||!room||chair||ride)return;
     if(carried){carried.returning=true;return carried.origin.clone().applyMatrix4(carried.node.parent.matrixWorld);}
     const prop=nearbyProp(...local(active,p));
     if(!prop)return;
@@ -168,14 +168,19 @@ export function createRooms({scene,course,rayGlass=true}){
   function destroyRoom(){
     putBack();
     ride=lift=null;showLift();
+    queued=null;
+    if(staged)releaseRoom(staged.room);
+    staged=null;
     if(!room)return;
+    expose(null);preview=null;
+    releaseRoom(room);room=null;
+  }
+  function releaseRoom(room){
     room.root.userData.retired=true;
     room.resources.forEach(r=>r.dispose());
-    expose(null);preview=null;
     room.cleanup?.();
     room.root.removeFromParent();
     room.root.traverse(o=>{if(o.userData.screen){o.geometry.dispose();o.material.dispose();}});
-    room=null;
   }
   function groupAt(a,y){
     const g=new THREE.Group();g.position.set(a.x,y,a.z);g.rotation.y=Math.atan2(a.nx,a.nz);scene.add(g);return g;
@@ -190,7 +195,15 @@ export function createRooms({scene,course,rayGlass=true}){
     d.g.userData.local.forEach(m=>m.dispose());
     d.g.removeFromParent();
   }
-  function scanStreet(p){
+  function drive(p,dt){
+    if(active)return;
+    debris.tick(dt);
+    scan-=dt;
+    if(scan<=0){scanStreet({x:p.x,z:p.z,y:p.road?.y??p.y},true);scan=.21;}
+    for(const [a,{g}] of doorways)animateDoors(g,a.passing>performance.now(),dt);
+    if(preview)room.tick(dt);
+  }
+  function scanStreet(p,driving=false){
     const data=course.data?.usingSurvey?course.data.survey:course.data;
     const found=new Set(),size=data?.meta?.tileSize??240;
     let best=Infinity;nearest=null;
@@ -199,36 +212,53 @@ export function createRooms({scene,course,rayGlass=true}){
       site.doors??=entrances(site.geometry,data);
       for(const a of site.doors){
         const dist=Math.hypot(p.x-a.x,p.z-a.z);
-        if(dist>25||Math.abs(p.y-a.y)>6)continue;
+        if(dist>38||Math.abs(p.y-a.y)>6)continue;
         found.add(a);
         if(!doorways.has(a))doorways.set(a,door(a));
-        if(dist<best&&local(a,p)[1]>-.35){nearest=a;best=dist;}
+        const score=dist-(a===preview&&dist>5?Math.min(driving?6:1.5,dist*.28):0);
+        if(score<best&&local(a,p)[1]>-.35){nearest=a;best=score;}
       }
     }
     for(const [a,d] of doorways)if(!found.has(a)){removeDoor(d);doorways.delete(a);}
     if(preview&&preview!==nearest)destroyRoom();
-    if(ready&&best<18&&!room){
-      nearest.levels=floorsFor(nearest);
-      build(1,nearest);
-      preview=nearest;
+    if(ready&&best<29&&!room&&nearest){
+      const site=nearest;
+      const mount=()=>{
+        if(active||room||nearest!==site)return;
+        queued=null;
+        site.levels=floorsFor(site);
+        build(1,site);preview=site;
+      };
+      if(driving&&globalThis.requestIdleCallback){
+        if(queued!==site){
+          queued=site;
+          requestIdleCallback(()=>{if(queued===site)mount();},{timeout:130});
+        }
+      }else mount();
     }
-    if(best<25&&!ready&&!failed&&!loading){
+    if(best<38&&!ready&&!failed&&!loading){
       loading=true;
       Promise.all([prepareFurniture(),course.data?.leftHandTraffic?null:loadFloors()]).then(()=>{ready=true}).catch(e=>{console.warn(e);failed=true}).finally(()=>{loading=false});
     }
   }
   function build(n,site=active){
     destroyRoom();level=n;
+    ({room,lift}=construct(n,site));
+    expose(site,room,!!active);
+  }
+  function construct(n,site){
+    let lift=null;
     const a=site,index=choose(a,n),plan=plans[index],wall=plan.wall;
     const {half,depth,step}=mallSize(a);
     const root=groupAt(a,a.y+step*(n-1));
     const light=new THREE.PointLight(0xffe4b0,9,8);light.position.set(0,2.43,-3);
     root.add(light,new THREE.HemisphereLight(0xfff8ed,0x9b8b78,1.15));
     const content=new THREE.Group();root.add(content);
-    room={root,light,ramps:[],content,index,half,depth,step,rayGlass,large:half>3};
+    const room={root,light,ramps:[],content,index,half,depth,step,rayGlass,large:half>3};
     Object.assign(room,{site:a,floor:n,broken,unit,plaster,key:a.id+'/'+n,levels:a.levels,resources:[],panes:[],kind:district(a,n,plan,plans[choose(a,1)])});
     if(room.large){
       if(room.kind==='mall'){
+        room.connects=dir=>district(a,n+dir,plans[choose(a,n+dir)],plans[choose(a,1)])==='mall';
         makeAtrium(room,a,n,fill);
         mallProps(room);
       }else furnishFloor(room,a,n,box,fill);
@@ -275,7 +305,7 @@ export function createRooms({scene,course,rayGlass=true}){
       p.visible=!broken.has(p.userData.key);
     });
     root.traverse(o=>o.layers.set(layer));
-    expose(a,room);
+    return {room,lift};
   }
   function near(x,z){
     if(chair)return {label:'stand',action:'stand'};
@@ -303,9 +333,10 @@ export function createRooms({scene,course,rayGlass=true}){
       active=nearest;entry=p.clone();
       if(!course.data.leftHandTraffic)active.levels=floorsFor(active);
       if(local(active,entry)[1]<1.2)place(active,entry,0,1.7,active.y);
-      try{if(preview!==active)build(1);preview=null;}catch(e){console.warn('Interior unavailable',e);leave();return 'Unable to enter this building';}
+      try{if(preview!==active)build(1);preview=null;expose(active,room,true);}catch(e){console.warn('Interior unavailable',e);leave();return 'Unable to enter this building';}
       transition='in';return room.plan.name;
     }
+    if(ride)return '';
     const hit=near(...local(active,p));
     if(!hit)return '';
     if(hit.action==='exit'){transition='out';return 'Returning to street';}
@@ -338,14 +369,14 @@ export function createRooms({scene,course,rayGlass=true}){
     if(!active){
       scan-=dt;if(scan<=0){scanStreet(from);scan=.14;}
       const dist=nearest?Math.hypot(from.x-nearest.x,from.z-nearest.z):Infinity;
-      for(const [a,{g}] of doorways)animateDoors(g,a===nearest&&dist<2.55,dt);
+      for(const [a,{g}] of doorways)animateDoors(g,a===nearest&&dist<2.55||a.passing>performance.now(),dt);
       if(preview)room.tick(dt);
       if(nearest&&ready&&!exitWait&&preview===nearest&&dist<room.front+2.36){
         const [x,z]=local(nearest,to);
         const portal=passage(x);
         if(portal&&z<1.68&&z<local(nearest,from)[1]-.0001){
           if(portal===2){
-            active=nearest;preview=null;entry=from.clone();
+            active=nearest;preview=null;expose(active,room,true);entry=from.clone();
             place(active,entry,0,1.75,active.y);
             return move(from,to,0);
           }
@@ -384,7 +415,7 @@ export function createRooms({scene,course,rayGlass=true}){
       }
     }
     if(z>1.6&&passage(x)&&!chair){
-      preview=active;active=null;scan=0;exitWait=.24;
+      preview=active;active=null;expose(preview,room);scan=0;exitWait=.24;
       return {inside:false,exited:true};
     }
     if(lift){
@@ -412,15 +443,33 @@ export function createRooms({scene,course,rayGlass=true}){
     }
     if(!ride&&!chair&&large){
       for(const r of room.ramps){
-        if(Math.abs(x-r.x)<.73&&Math.abs(z-r.start)<.32&&z<local(a,from)[1])ride={...r,t:0};
+        if(Math.abs(x-r.x)<.73&&z<=r.start+.08&&z>=r.start-.4&&z<local(a,from)[1]){
+          const ticket=ride={...r,t:0,x0:x,z0:z};
+          const stage=()=>{
+            if(ride!==ticket||staged)return;
+            staged=construct(level+r.s,a);
+            staged.room.root.visible=false;
+          };
+          if(globalThis.requestIdleCallback)requestIdleCallback(stage,{timeout:650});else stage();
+          break;
+        }
       }
     }
     if(ride){
-      ride.t=Math.min(1,ride.t+dt/5.2);
-      const {x:lane,t,s,start,run}=ride;
-      if(t===1){build(level+s);place(a,to,lane,start-run-.52,room.root.position.y);}
-      else place(a,to,lane,start-run*t,room.root.position.y+s*t*room.step);
-      return {inside:true,notice:'Escalator   '+(t===1?level:level+s)+' / '+a.levels};
+      // Match the moving treads, then carry the rider past the comb plate.
+      ride.t=Math.min(5.32,ride.t+dt);
+      const {x:lane,t,s,start,run,x0,z0}=ride;
+      const align=THREE.MathUtils.smoothstep(t,0,.77);
+      const u=Math.min(1,t/4.9);
+      place(a,to,x0+(lane-x0)*align,z0+(start-z0)*align-run*t/4.9,room.root.position.y+s*u*room.step);
+      const target=level+s;
+      if(t>=5.32){
+        staged??=construct(target,a);
+        putBack();releaseRoom(room);
+        ({room,lift}=staged);room.root.visible=true;
+        level=target;ride=staged=null;expose(a,room,true);
+      }
+      return {inside:true,notice:'Escalator   '+target+' / '+a.levels};
     }
     let stair=0;
     if(chair){x=chair.x;z=chair.z;}
@@ -430,7 +479,7 @@ export function createRooms({scene,course,rayGlass=true}){
       z=clamp(z,-depth+(lift?.open&&Math.abs(x)<.86?-1.85:.54),passage(x)?1.65:-.39);
       if(room.void){
         const {gap,front,back}=room.void;
-        if(Math.abs(x)<gap+.22&&z<front+.22&&z>back-.22)[x,z]=local(a,from);
+        if(Math.abs(x)<gap+.22&&z<front+.22&&z>back-.22&&(room.void.bridge===null||Math.abs(z-room.void.bridge)>1.14))[x,z]=local(a,from);
       }
       for(const r of room.ramps)if(Math.abs(x-r.x)<.96&&z<r.start-.36&&z>r.start-r.run-.21)[x,z]=local(a,from);
       for(const o of room.objects){
@@ -465,10 +514,18 @@ export function createRooms({scene,course,rayGlass=true}){
     if(!active)return;
     const [x,z]=local(active,p),y=room.root.position.y;
     if(z>-.24&&passage(x))return;
+    // An ascending flight on the next floor can sit between the chase
+    // camera and the player stepping off the flight below it.
+    for(const r of room.ramps){
+      const cutaway=!ride&&r.s===1&&Math.abs(x-r.x)<1.08&&z<r.start-1&&z>r.start-r.run-.18&&
+        p.y-y<(r.start-z)*room.step/r.run+1.1;
+      r.belt.visible=!cutaway;
+      if(r.model)r.model.visible=!cutaway;
+    }
     const cabin=lift?.inside;
     const edge=cabin?.94:room.half-.22;
     place(active,p,clamp(x,-edge,edge),clamp(z,-room.depth+(cabin?-2.4:.18),cabin?-room.depth-.1:-.24),
-      clamp(p.y,y+(room.large?-3.9:-2.8),y+(room.large?7.9:4.85)));
+      clamp(p.y,ride||cabin||stairWait?y-room.step:y+.12,ride||cabin||room.kind==='mall'||stairWait?y+2*room.step-.25:y+room.step-.22));
   }
   function leave(){
     fall=null;stairWait=false;turn=undefined;destroyRoom();active=nearest=chair=entry=returnTo=transition=null;scan=0;
@@ -521,7 +578,7 @@ export function createRooms({scene,course,rayGlass=true}){
     camera.lookAt(cab.localToWorld(new THREE.Vector3(-.52,1.54,.79)));
     return true;
   }
-  return {move,interact,leave,dispose,clampCamera,selectFloor,liftView,
+  return {drive,get lobby(){return preview?room:null;},move,interact,leave,dispose,clampCamera,selectFloor,liftView,
     get space(){return active?room:null;},get nearby(){return !!room;},grab,followHand,putBack,floorKey,paneHit,shatter,wallHit,
     get riding(){return !!ride||!!fall;},get inLift(){return !!lift?.inside;},get carrying(){return !!carried;}};
 }

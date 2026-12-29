@@ -202,7 +202,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     clearDoor();jump.reset();liftY=reachTime=0;
     current.root.visible=false;current=null;
     if(!wasParked&&car.parked)vehicle.togglePark();
-    inside=seated=false;hint='';rooms.leave?.();
+    inside=seated=false;hint='';if(rooms.space||rooms.riding)rooms.leave?.();
     message('Back in your car');
     return true;
   }
@@ -251,7 +251,11 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       }
       traveled+=Math.hypot(next.x-pos.x,next.z-pos.z);pos.copy(next);
     }
-    if(armed&&!seated)facing=yaw;
+    if(rooms.riding&&rooms.space){
+      const angle=rooms.space.root.rotation.y+Math.PI-facing;
+      facing+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-9*dt));
+      traveled=0;
+    }else if(armed&&!seated)facing=yaw;
     else if(!seated&&!turned&&globalThis.document?.pointerLockElement&&traveled<.00001)
       facing+=Math.atan2(Math.sin(yaw-facing),Math.cos(yaw-facing))*(1-Math.exp(-10*dt));
     else if(!turned&&!seated&&traveled>.00001){
@@ -321,7 +325,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     get active(){return !!current;},get loading(){return loading;},pose,position:pos,step,cameraView,leave,
     get notice(){return hint||current.name+' · E interact · I switch · Enter drive · R return';},
     get inside(){return inside;},
-    get busy(){return !!passage||!!seated||rooms.carrying||!!rooms.inLift;},
+    get busy(){return !!passage||!!seated||rooms.carrying||!!rooms.inLift||rooms.riding;},
     get actor(){return current;},get inLift(){return rooms.inLift;},
     get space(){return rooms.space;},selectFloor:rooms.selectFloor,floorKey:code=>rooms.floorKey(code),wallHit:ray=>rooms.wallHit(ray),paneHit:rooms.paneHit,shatter:rooms.shatter,
     enter:()=>select(current?1-index:index),

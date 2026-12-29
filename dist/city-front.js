@@ -2,8 +2,10 @@ import * as T from './vendor/three.module.js';
 import {model,placeModel} from './city-models.js';
 
 // The surveyed facade and hit test use the same doorway-local coordinates.
-export const frontage={value:new T.Vector4()},opening={value:new T.Vector4()};
-export function expose(a,room){
+export const frontage={value:new T.Vector4()},opening={value:new T.Vector4()},interiorBounds={value:new T.Vector4()};
+export function expose(a,room,inside=false){
+  const h=room?.step||0;
+  interiorBounds.value.set(inside?room.half:0,room?.depth||0,room?.kind==='mall'?h*2:h,room?.kind==='mall'?h:.15);
   if(!a){opening.value.set(0,0,0,0);return;}
   frontage.value.set(a.x,a.z,a.nx,a.nz);
   opening.value.set(room.root.position.y,room.front,room.door,room.floor===1?1:0);
@@ -12,6 +14,8 @@ export function cutAt(p){
   const f=frontage.value,u=opening.value;
   const x=p.x-f.x,z=p.z-f.y,h=p.y-u.x;
   const w=Math.abs(x*f.w-z*f.z);
+  const v=interiorBounds.value,d=-(x*f.z+z*f.w);
+  if(w<v.x&&d>.04&&d<v.y&&h>-v.w&&h<v.z)return true;
   return u.y>0&&Math.abs(x*f.z+z*f.w)<.24&&h>-.08&&h<2.62&&
     ((u.w&&w<u.z)||(w>u.z&&w<u.y&&h>.36&&h<2.48));
 }

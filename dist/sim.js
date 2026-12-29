@@ -450,6 +450,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const heatLimit=()=>options.pursuit==='six'?6:5;
   const addHeat=amount=>{if(options.pursuit!=='off'){wantedHeat=Math.min(heatLimit(),wantedHeat+amount);lastOffense=gameTime;}};
   let walker=null;
+  const interiors=open?createRooms({scene,course,rayGlass:options.rayGlass!=='off'}):null;
   let gearIndex=0, gearUnlocked=localStorage.getItem('gt11.minigun')==='1', gearAim=false, gearModel=null;
   let lastCycle=-Infinity,lastPulse=-Infinity;
   const rangeHud=document.getElementById('range-gear');
@@ -632,7 +633,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(Math.hypot(state.v,state.lateral)>.6||state.waterDepth>0){
       message('Stop on dry ground to step out');return;
     }
-    walker??=createWalker({scene,course,vehicle,traffic,rooms:createRooms({scene,course,rayGlass:options.rayGlass!=='off'}),message,disposeScene,
+    walker??=createWalker({scene,course,vehicle,traffic,rooms:interiors,message,disposeScene,
       doors:visual.doors,finishEntry:()=>backToCar(true)});
     clearInput();driver.clear();radar=null;
     lockLook();await walker.enter();
@@ -1261,7 +1262,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
     }
     kickBack*=Math.exp(-dt*11);fx.tick(dt,walker?.inside);
-    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||ride||walker?.inLift),walker?.space);
+    if(interiors&&!walker?.active){
+      if(dt>0&&!flight&&!boat)interiors.drive(state,dt);
+      if(!flight&&!boat&&interiors.nearby)camera.layers.enable(6);else camera.layers.disable(6);
+    }
+    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||ride||walker?.inLift),walker?.space,interiors?.lobby,traffic?.cars);
     if(dt>0&&open&&!walker?.active){
       const targetState=flight?.state??boat?.state??state;
       const airResponse=world.airports?.updateResponse(targetState,gameTime,options.pursuit==='six'&&wantedHeat>5);
@@ -1460,7 +1465,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function dispose() {
     disposed=true;clearTimeout(recoveryTimer);monitor.dispose();
     canvas.removeEventListener('webglcontextrestored',restored);
-    releaseLook();dial.dispose();patrol?.dispose();cast?.dispose();fx.dispose();walker?.dispose();
+    releaseLook();dial.dispose();patrol?.dispose();cast?.dispose();fx.dispose();if(walker)walker.dispose();else interiors?.dispose();
     setGear(0);
     rangeHud.hidden=true;
     
