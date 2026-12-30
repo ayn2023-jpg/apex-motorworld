@@ -72,8 +72,8 @@ export function prepareActor(driver,rig){
       const cycle=sin(phase)*s.sign, recovery=Math.max(0,cos(phase)*s.sign);
       const bend=(.09+(.67+.58*run)*recovery**2)*moving;
       const thigh=-cycle*(.36+.19*run)*moving-bend*.51;
-      s.thigh.rotation.x=lerp(thigh,action.driving?-1.67:-1.48,crouch);
-      s.shin.rotation.x=lerp(bend,action.driving?.89:1.45,crouch);
+      s.thigh.rotation.x=lerp(thigh,action.driving?-1.81:-1.48,crouch);
+      s.shin.rotation.x=lerp(bend,action.driving?.86:1.45,crouch);
       s.foot.rotation.x=lerp(-thigh-bend+recovery*.35*moving,action.driving?.66:0,crouch);
       const use=s.sign<0?reach:0, hold=s.sign<0?grip:0;
       const swingArm=cycle*moving*(.34+.34*run);

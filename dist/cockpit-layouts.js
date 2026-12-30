@@ -141,6 +141,10 @@ function gaugeSkin(d,f,car,state,options){
     text(unit,x,y+30,15,'#e1d6c5','center');
     text(gear,x,H-14,22,f.accent,'center');
   }
+  const imperial=unit==='MPH';
+  const odo=((state.odometer||0)/(imperial?1609.344:1000)).toFixed(1);
+  fill(9,H-23,124,20,'#080d12',3);
+  text(odo+(imperial?' mi':' km'),71,H-8,14,'#c6dbde','center',116,600);
   const flags=[state.absActive?'ABS':'',state.fuel<.12?'FUEL':'',state.systems?.powertrain>.30?'SERVICE':'',state.driverAssist?.aeb==='Braking'?'BRAKE':'',state.snow>.12?'WINTER':''].filter(Boolean);
   text(flags.join(' · '),256,18,14,'#ffaf73','center',307);
   if(state.signalOn&&(state.signal<0||state.signal===2))text('◀',24,20,18,'#7af0aa');
@@ -298,6 +302,18 @@ export function historicDials(interior){
         if(j%10===0)ctx.fillText(String(j*max/40),x*57,y*57+5);
       }
       ctx.fillText(label,0,34);
+      if(key===4){
+        ctx.save();ctx.beginPath();ctx.rect(-42,46,84,19);ctx.clip();
+        ctx.font='bold 15px monospace';
+        const mi=(s.odometer||0)/1609.344;
+        for(let i=0;i<6;i++){
+          const n=mi/10**i,num=Math.floor(n),x=35-i*14;
+          const shift=Math.max(0,(n-num-1)*10**i+1)*19;
+          ctx.fillStyle='#040607';ctx.fillRect(x-6,46,12,19);
+          ctx.fillStyle='#eee6d4';ctx.fillText(num%10,x,61-shift);ctx.fillText((num+1)%10,x,80-shift);
+        }
+        ctx.restore();
+      }
       ctx.rotate(2.36+4.712*clamp(value(s)/max,0,1));
       ctx.fillStyle='#fe663d';ctx.fillRect(-16,-2,94,4);
       ctx.fillStyle='#e9dfcc';ctx.beginPath();ctx.arc(0,0,6,0,Math.PI*2);ctx.fill();

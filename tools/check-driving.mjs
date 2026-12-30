@@ -211,3 +211,41 @@ assert.equal(fixed.scale,1);
 assert.equal(stable.scale,1);
 for(let i=0;i<500;i++)budget.observe(1/60);
 assert.ok(budget.scale>.67,'Sustained headroom should restore quality');
+
+// A percentage must follow the selected car, including both endpoints.
+// Keep a route armed over a shoulder excursion, a missing lane and a slide.
+{
+  const neutral={steer:0,throttle:0,brake:0,hand:false};
+  for(const model of cars){
+    const d=driverAssistance({cruisePercent:50},model);
+    const s={v:12,surface:'road',gear:1,yaw:0,road:flat};
+    d.setCruise(s);d.update(neutral,s,null,1,false);
+    assert.ok(Math.abs(d.status.target-model.top/7.2)<.001,model.id);
+    d.setTarget(100);d.update(neutral,s,null,1.1,false);
+    assert.ok(Math.abs(d.status.target-model.top/3.6)<.001);
+    d.setTarget(0);d.update(neutral,s,null,1.2,false);
+    assert.equal(d.status.active,false);
+  }
+  const trip={drivePath:[{x:0,z:0},{x:0,z:100}],meters:100,label:'Recovery'};
+  const s={x:0,z:0,v:12,gear:1,surface:'road',yaw:0,road:flat};
+  const pilot=driverAssistance({cruisePercent:60},car);pilot.setRoute(s,trip);
+  s.surface='grass';
+  const lane={yaw:0,offset:6,aim:-.36,limit:29};
+  const result=pilot.update(neutral,s,{lane},1,false,trip);
+  assert.ok(result.brake>0&&result.steer<0&&pilot.routing);
+  s.v=0;
+  for(let j=1;j<=40;j++)pilot.update(neutral,s,null,1+j/10,false,trip);
+  assert.ok(pilot.routing);
+  Object.assign(s,{ice:true,v:14,lateral:3,surface:'road',slip:.32});
+  pilot.update(neutral,s,{lane},6,false,trip);
+  assert.equal(pilot.status.lane,'Stabilizing');
+  pilot.update({...neutral,brake:.6},s,{lane},7,false,trip);
+  assert.equal(pilot.routing,false);
+  const points=[[0,0],[0,100],[0,200]],edges=[[0,1,0,7,22,4,0],[1,2,0,7,22,4,0]];
+  const course={openWorld:true,data:{traffic:{points,edges},getCell:()=>2,getHeight:()=>0},
+    blocked:(x,z,yaw,box)=>z>28&&z<38&&box.roadY===0};
+  const traffic=makeTraffic(new Group(),course,{scenery:1},'off');
+  const scan=traffic.scan({...s,x:-1.75,z:7},{},{active:true,seek:true,target:19});
+  assert.ok(scan.lead?.obstacle&&scan.lead.gap>10&&scan.lead.gap<26);
+  console.log('Fleet percentage targets, shoulder recovery, winter slide and live obstruction passed');
+}

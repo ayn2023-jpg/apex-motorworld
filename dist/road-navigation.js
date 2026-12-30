@@ -121,7 +121,8 @@ function heap(){
   }};
 }
 
-function graphRoute(data,origin,target,reverseStart=false){
+function graphRoute(data,origin,target,reverseStart=false,avoid=null){
+  const closed=(a,b)=>avoid&&a===avoid.from&&b===avoid.to;
   if(!data?.traffic?.edges?.length||!origin||!target)return null;
   if(distance(origin,target)<6)return [{x:origin.x,z:origin.z},{x:target.x,z:target.z}];
   const net=engine(data.traffic),starts=snap(net,origin),ends=snap(net,target);
@@ -133,6 +134,7 @@ function graphRoute(data,origin,target,reverseStart=false){
     if(start.edge!==end.edge||(end.t>start.t&&start.edge.mode===2)||(end.t<start.t&&start.edge.mode===1))continue;
     const forward=end.t>=start.t,{a,b}=start.edge;
     const from=forward?a:b,to=forward?b:a;
+    if(closed(from,to))continue;
     const yaw=heading(net.points[from],net.points[to]);
     if(Math.abs(wrapAngle(yaw-(origin.yaw??yaw)))>1.42)continue;
     const cost=start.gap*4+end.gap*3+distance(start.pin,end.pin);
@@ -141,6 +143,7 @@ function graphRoute(data,origin,target,reverseStart=false){
   for(const end of ends){
     const {a,b,mode,length}=end.edge;
     const add=(from,to,cost)=>{
+      if(closed(from,to))return;
       if(cost<(finish.get(from)?.cost??Infinity))finish.set(from,{cost,pin:{...end.pin,from,to}});
     };
     if(mode!==2)add(a,b,end.gap*3+length*end.t);
@@ -150,6 +153,7 @@ function graphRoute(data,origin,target,reverseStart=false){
   for(const start of starts){
     const {a,b,mode,length}=start.edge;
     const add=(id,cost,reverse)=>{
+      if(closed(reverse,id))return;
       const facing=Number.isFinite(origin.yaw)?Math.abs(wrapAngle(heading(net.points[reverse],net.points[id])-origin.yaw)):0;
       if(facing>1.42&&!reverseStart)return;
       cost+=start.gap*4+facing*12;
@@ -176,6 +180,7 @@ function graphRoute(data,origin,target,reverseStart=false){
       route.push(origin);result=route.reverse();
     }
     for(const [id2,length] of net.adjacent[id]){
+      if(closed(id,id2))continue;
       const next=cost+length;
       if(next>=scores[id2])continue;
       scores[id2]=next;parents[id2]=id;
@@ -262,7 +267,11 @@ export function routeLength(points){
 
 export function makeGuidance(data){
   let destination,path,rerouted=false,cursor=0,lastFix=-Infinity,failedAt=null;
-  function reset(point){destination=point;path=null;cursor=0;failedAt=null;lastFix=-Infinity;}
+  let obstruction=null,retry=0;
+  function avoidEdge(from,to){
+    if(from!=null&&to!=null)obstruction={from,to};
+  }
+  function reset(point){obstruction=null;retry=0;destination=point;path=null;cursor=0;failedAt=null;lastFix=-Infinity;}
   function update(position,time){
     if(!destination||position.flying)return null;
     const fallback={label:destination.name,points:null,meters:distance(position,destination),maneuver:'Follow waypoint · direct'};
@@ -275,6 +284,13 @@ export function makeGuidance(data){
         if(!best||cost<best.cost)best={i,cost,gap,point};
       }
       return best;
+    }
+    if(obstruction&&time>=retry&&path){
+      const alternate=graphRoute(data,position,destination,false,obstruction);
+      retry=time+8000;obstruction=null;
+      if(alternate&&routeLength(alternate)<routeLength(path)*3+150){
+        path=alternate;cursor=0;lastFix=time;rerouted=true;
+      }
     }
     let active=path?progress():null;
     if((!active||active.gap>17)&&time-lastFix>650&&(!failedAt||distance(failedAt,position)>22||time-lastFix>6500)){
@@ -293,7 +309,7 @@ export function makeGuidance(data){
       turnMeters+=distance(path[i],path[i+1]);
     }
     const meters=routeLength(points);
-    return {label:destination.name,points,meters,eta:meters/9.5,rerouted,maneuver,turnMeters,drivePath:path,driveIndex:active.i};
+    return {avoidEdge,label:destination.name,points,meters,eta:meters/9.5,rerouted,maneuver,turnMeters,drivePath:path,driveIndex:active.i};
   }
   return {reset,update};
 }

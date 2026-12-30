@@ -128,6 +128,9 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     const side=Math.sign((pos.x-car.x)*Math.cos(car.yaw)-(pos.z-car.z)*Math.sin(car.yaw))||1;
     const door=doors?.find(d=>d.front&&d.side===side);
     const seat=new THREE.Vector3(car.x,car.road.y,car.z);
+    const along=door?.entryZ??0;
+    seat.x+=Math.sin(car.yaw)*along;seat.z+=Math.cos(car.yaw)*along;
+    seat.y+=Math.max(0,(door?.seatY??1)-1);
     seat.x+=side*car.bodyWidth*.21*Math.cos(car.yaw);
     seat.z-=side*car.bodyWidth*.21*Math.sin(car.yaw);
     passage={door,seat,side,entering,time:0};
@@ -153,7 +156,8 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     const fx=Math.sin(car.yaw),fz=Math.cos(car.yaw);
     for(const offset of [.75,1.25])for(const side of [1,-1]){
       const x=(car.bodyWidth*.5+offset)*side;
-      next.set(car.x+fz*x,car.road.y,car.z-fx*x);
+      const along=doors?.find(d=>d.front&&d.side===side)?.entryZ??0;
+      next.set(car.x+fz*x+fx*along,car.road.y,car.z-fx*x+fz*along);
       if(ground(next,car.road.y,car.yaw)){pos.copy(next);return true;}
     }
     return false;

@@ -108,15 +108,22 @@ function palm(actor,side,direction,index,kick){
   rotation.setFromUnitVectors(along,direction.normalize().applyQuaternion(orient));
   wrist.parent.getWorldQuaternion(parent);
   wrist.quaternion.copy(parent.invert().multiply(rotation).multiply(world));
+  if(index===0){
+    const twist=actor.name==='Mason'?2.02:.32;
+    wrist.quaternion.multiply(delta.setFromAxisAngle(wrist.userData.palm,side?twist:-twist));
+  }
   wrist.getWorldQuaternion(world);
   bend.set(side?-1:1,.05,-.46).applyQuaternion(orient).applyQuaternion(world.invert());
   bend.crossVectors(wrist.userData.palm,bend).normalize();
-  const curl=side?[1.39,1.62,1.80,1.94]:[.82,1.58,1.73,1.89];
-  const amount=(side?[0,1,.89,.83,.91,.98]:[0,1,.96,.94,.97,.91])[index];
+  // The outer hand wraps around a roughly 35 mm rim. Keep the trigger
+  // finger independent and limit the distal joint on the thicker glove.
+  const steering=index===0;
+  const curl=steering?[1.25,1.48,1.56,1.62]:side?[1.39,1.62,1.80,1.94]:[.82,1.58,1.73,1.89];
+  const amount=(actor.name==='Mason'?.89:.96)*(side?[1,.89,.86,.79,.86,.89]:[1,.94,.89,.86,.91,.84])[index];
   wrist.userData.grip.forEach((finger,digit)=>{
     const angle=curl[digit]*amount+(side===0&&digit===0?.24*kick:0);
     finger.quaternion.setFromAxisAngle(bend,angle*.76);
-    finger.children[0].quaternion.setFromAxisAngle(bend,angle*.51);
+    finger.children[0].quaternion.setFromAxisAngle(bend,angle*(steering?.37:.46));
   });
 }
 // Reach the wheel in car space. Limit wrist rotation and feed the rim
@@ -156,7 +163,7 @@ export function drivePose(actor,visual,dt,time,style,seat=1){
   root.position.set(0,0,0);root.quaternion.identity();
   target.set(0,.98,0);
   head?.getWorldPosition(target);
-  root.position.set(driver.x*seat,driver.y+(visual.car?.id==='range'?.085:-.069)-target.y,driver.z+.054-target.z);
+  root.position.set(driver.x*seat,driver.y+(visual.car?.id==='range'?.085:visual.car?.id==='bentley-mulliner'?-.148:-.069)-target.y,driver.z+.054-target.z);
   body.localToWorld(root.position);body.getWorldQuaternion(root.quaternion);
   const angle=visual.steeringAngle||0;
   head?.rotateY(-.19*Math.tanh(angle)+.065*Math.sin(time*.84+style));
@@ -166,13 +173,13 @@ export function drivePose(actor,visual,dt,time,style,seat=1){
   for(let i=0;i<2;i++){
     const side=i?1:-1;
     const relax=style%3===2&&!i?T.MathUtils.smoothstep(Math.sin(.7*time+style),.28,.88)*Math.exp(-angle*angle*3):0;
-    const a=.82*Math.tanh(angle*1.17)+side*([0,-.43,.55][style%3]+.034*Math.sin(time+style+i));
-    goal.set(side*((visual.wheelRadius||.15)+.036),0,0).applyAxisAngle(visual.steeringAxis,a).add(wheelCenter);
-    goal.y+=.048-.24*relax;
-    goal.z-=.11+.13*relax;
+    const a=.82*Math.tanh(angle*1.17)+side*([.16,-.28,.56][style%3]+.034*Math.sin(time+style+i));
+    goal.set(side*((visual.wheelRadius||.15)+(actor.name==='Mason'?.018:.043)),0,0).applyAxisAngle(visual.steeringAxis,a).add(wheelCenter);
+    goal.y+=.038-.24*relax;
+    goal.z-=(actor.name==='Mason'?.102:.124)+.13*relax;
     body.localToWorld(goal);
     reach(actor.arms[i],goal,side,yaw);
-    palm(actor,i,target.set(side*.38,.33,.85),2,0);
+    palm(actor,i,target.set(side*(actor.name==='Mason'?.12:.36),.24,.91),0,0);
   }
 }
 export function poseGear(actor,model,index,aim,pitch,kick){
@@ -190,7 +197,7 @@ export function poseGear(actor,model,index,aim,pitch,kick){
   model.quaternion.copy(orient).multiply(delta.setFromAxisAngle(up,Math.PI));
   const glove=actor.name==='Mason';
   const offset=[0,-.065,.029,.004,.021,-.062][index];
-  goal.copy(model.position).add(target.set(glove?.058:.046,heavy?.124:pistol?-.056:glove?-.037:-.023,
+  goal.copy(model.position).add(target.set(glove?.065:.050,heavy?.124:pistol?-.056:glove?-.037:-.023,
     fittings[index][5]+offset-(glove?.023:0)).applyQuaternion(orient));
   reach(arms[1],goal,1,yaw);
   palm(actor,1,target.set(-.77,heavy?.36:.58,.52),index,kick);

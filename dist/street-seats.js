@@ -1,10 +1,26 @@
-import {Object3D,Vector3,MathUtils} from './vendor/three.module.js';
+import {Object3D,Vector3,MathUtils,BufferGeometry,Float32BufferAttribute,BufferAttribute,MeshLambertMaterial,DoubleSide,InstancedMesh,Matrix4,DynamicDrawUsage} from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {prepareDriver,drivers} from './on-foot.js';
 import {drivePose} from './aim-rig.js';
 
-// Keep just two additional rigs. A passenger keeps the same driver throughout the ride.
+// Distant occupants reuse two baked upper bodies, leaving animation time
+// for the closest drivers. One instanced draw per outfit, no per-frame skinning.
+async function seatedBatch(index){
+  const response=await fetch(new URL('./assets/people/seat-'+index+'.bin',import.meta.url));
+  if(!response.ok)throw Error('Driver LOD unavailable');
+  const bytes=await response.arrayBuffer(),[count,size]=new Uint32Array(bytes,0,2);
+  if(bytes.byteLength!==8+count*9+size*2||!count||size%3)throw Error('Invalid driver LOD');
+  const geo=new BufferGeometry();
+  geo.setAttribute('position',new Float32BufferAttribute(Float32Array.from(new Int16Array(bytes,8,count*3),v=>v/1000),3));
+  geo.setIndex(new BufferAttribute(new Uint16Array(bytes,8+count*6,size),1));
+  geo.setAttribute('color',new BufferAttribute(new Uint8Array(bytes,8+count*6+size*2,count*3),3,true));
+  geo.computeVertexNormals();
+  const batch=new InstancedMesh(geo,new MeshLambertMaterial({vertexColors:true,side:DoubleSide}),10);
+  batch.count=0;batch.frustumCulled=false;batch.instanceMatrix.setUsage(DynamicDrawUsage);
+  return batch;
+}
 export function streetSeats(scene,disposeScene,course){
+  const pose=new Matrix4(),offset=new Matrix4();
   const slots=[{index:2},{index:5}];
   let disposed=false,pending=false,nextStop=7;
   const cabin={body:new Object3D(),driver:new Vector3(),wheelCenter:new Vector3(),steeringAxis:new Vector3(0,-.3,.954).normalize()};
@@ -28,6 +44,10 @@ export function streetSeats(scene,disposeScene,course){
   }
   async function load(slot){
     pending=true;
+    seatedBatch(slot.index).then(batch=>{
+      if(disposed){batch.geometry.dispose();batch.material.dispose();batch.dispose();return;}
+      slot.batch=batch;scene.add(batch);
+    }).catch(e=>console.warn('Traffic seat detail',e));
     try{
       const file=drivers[slot.index].file;
       const data=await new GLTFLoader().loadAsync(new URL('./assets/people/'+file+'.glb',import.meta.url).href);
@@ -42,14 +62,15 @@ export function streetSeats(scene,disposeScene,course){
       const slot=slots.find(s=>s.car===n);
       if(slot){slot.flee={n,d:n.bodyWidth*.53+.56,age:0};slot.car=null;}
     },
-    update(traffic,visual,state,active,passenger,dt,time){
+    update(traffic,visual,state,active,passenger,dt,time,scale=1){
+      for(const slot of slots)if(slot.batch)slot.batch.count=0;
       let used=false;
       for(const slot of slots)if(slot.actor)slot.actor.root.visible=false;
       for(const slot of slots)if(slot.car?.curbStop&&(!active||!traffic?.cars?.includes(slot.car)||distance(slot.car,state)>32)){
         slot.car.curbStop=false;slot.car=null;
       }
       if(!active)return;
-      const nearby=traffic?.cars?.filter(n=>(n.seatVisible||n.entering)&&!n.kind&&!n.officerOut&&!n.curbStop&&distance(n,state)<28)
+      const nearby=traffic?.cars?.filter(n=>(n.seatVisible||n.entering)&&!n.kind&&!n.officerOut&&!n.curbStop&&distance(n,state)<44)
         .sort((a,b)=>Number(b.entering)-Number(a.entering)||distance(a,state)-distance(b,state))||[];
       if(passenger||nearby.length){
         const slot=slots.find(s=>!s.actor&&!s.failed);
@@ -105,7 +126,18 @@ export function streetSeats(scene,disposeScene,course){
         actor.root.visible=true;
         drivePose(actor,cabin,dt,time,n.id);
       }
+      const batches=slots.filter(s=>s.batch);
+      if(!batches.length)return;
+      let remaining=Math.max(2,Math.round(10*scale*scale));
+      for(const n of nearby){
+        if(!n.seatVisible||!n.seatFrame||n.entering)continue;
+        const b=batches[n.id%batches.length].batch;
+        offset.makeTranslation(n.bodyWidth*.21,(n.bodyHeight||1.48)-.31,-.15);
+        b.setMatrixAt(b.count++,pose.multiplyMatrices(n.seatFrame,offset));
+        b.instanceMatrix.needsUpdate=true;
+        if(--remaining===0)break;
+      }
     },
-    dispose(){disposed=true;for(const slot of slots)slot.actor?.dispose();}
+    dispose(){disposed=true;for(const slot of slots){slot.actor?.dispose();if(slot.batch){slot.batch.removeFromParent();slot.batch.geometry.dispose();slot.batch.material.dispose();slot.batch.dispose();}}}
   };
 }

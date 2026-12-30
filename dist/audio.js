@@ -6,7 +6,7 @@ const exhaustHarmonics=[0,1,.57,.31,.43,.19,.26,.11,.16,.083,.097,.057,.036,.045
 const cycleHarmonics=[0,1,.15,.19,.24,.094,.10,.060,.040];
 
 export function makeAudio(volume,initialMix={}) {
-  let timbre,boost=0,overrun=0,lastPulse=-1;
+  let tyres=[],timbre,boost=0,overrun=0,lastPulse=-1;
   const AudioCtor=window.AudioContext||window.webkitAudioContext;
   let context,master,engineBus,ambientBus,fxBus,musicBus,cabinFilter,mediaSource,noise,engine,intake,road,wind,skid,water,jet,wetFilter,impactId=-1,lastDepth=0,lastGear=1,lastSignal=false;
   const mix={music:.77,engine:.82,effects:.84,duck:true,...initialMix};
@@ -100,6 +100,14 @@ export function makeAudio(volume,initialMix={}) {
         road=noiseLoop('bandpass',302,.64);wind=noiseLoop('lowpass',1070);
         skid=noiseLoop('bandpass',1560,2.14);water=noiseLoop('bandpass',780,.93);
         jet=noiseLoop('lowpass',490,.83);
+        tyres=[-1,1,-1,1].map((pan,i)=>{
+          const sound=noiseLoop('bandpass',540,1.6);
+          if(context.createStereoPanner){
+            const p=context.createStereoPanner();p.pan.value=pan*(i<2?.57:.42);
+            sound.gain.disconnect();sound.gain.connect(p);p.connect(ambientBus);
+          }
+          return sound;
+        });
       } catch {
         context?.close().catch(()=>{});context=null;
         return;
@@ -149,8 +157,11 @@ export function makeAudio(volume,initialMix={}) {
     const speed=Math.hypot(state.v,state.lateral),rpm=state.rpm/60,depth=state.waterDepth??0;
     const electric=car.profile==='electric',pull=Math.max(state.throttle,state.v<0?state.brake*.68:0);
     const [order,induction,resonance,family]=voiceFor(car);
-    if(timbre!==family){
-      timbre=family;
+    const sport=electric?0:clamp((car.hp/(car.mass||1600)-.105)*3.15+(family==='race'?.44:family==='boxer'?.23:0),0,1);
+    const load=clamp(pull*.76+Math.max(0,state.load||0)*.05,0,1);
+    const coast=clamp(-(state.load||0)*.13,0,1)*(1-pull);
+    if(timbre!==car.id){
+      timbre=car.id;boost=overrun=0;lastGear=state.gear;
       for(const [source,wave] of [[engine,harmonics[family]],[intake,electric?harmonics.motor:cycleHarmonics]]){
         source.node.setPeriodicWave(context.createPeriodicWave(new Float32Array(wave.length),Float32Array.from(wave)));
       }
@@ -169,29 +180,40 @@ export function makeAudio(volume,initialMix={}) {
     target(musicBus.gain,mix.music*.79,.12);
     target(engine.node.frequency,Math.max(16,firing*(1-.17*Number(state.shift>0))),.04);
     target(intake.node.frequency,Math.max(19,electric?firing*2.32:firing*.504),.055);
-    target(wetFilter.frequency,(electric?580+rpm*9:245+rpm*7+pull*920)*resonance*(1-wet*.79),.071);
-    target(engine.gain.gain,(.060+pull*.145)*running*(electric?.28*clamp(speed/3,0,1):1)*(car.exhaust??1)*(state.shift>0?.48:1)*(1-wet)**1.54);
+    target(wetFilter.frequency,(electric?580+rpm*9:210+rpm*(6+sport*2)+load*(820+sport*780)+coast*240)*resonance*(1-wet*.79),.071);
+    target(engine.gain.gain,(.047+load*.142+coast*(.014+sport*.041))*(.89+.58*sport)*running*(electric?.28*clamp(speed/3,0,1):1)*(car.exhaust??1)*(state.shift>0?.48:1)*(1-wet)**1.54);
     target(intake.gain.gain,(.027+pull*.081)*running*induction*(electric?clamp(speed/4,0,1):1.37)*(1-wet)**1.65);
     target(jet.band.frequency,220+aircraft*840,.30);
     target(jet.gain.gain,aircraft*.39,.25);
     target(road.band.frequency,225+speed*8.8+(weather.rain??0)*190);
     target(road.gain.gain,clamp(speed*.0036,0,.20)*(state.surface==='park'?1.48:1)*(depth>0?.29:1));
     target(wind.gain.gain,clamp(speed*.0013+weather.rain*.084,0,.29)*(1-wet*.64),.083);
-    let angle=state.slip??0;
-    if(state.patches)for(const patch of state.patches)angle=Math.max(angle,Math.abs(patch.slip));
-    angle=Math.min(.75,angle);
+    let angle=0;
+    for(let i=0;i<tyres.length;i++){
+      const wheel=state.patches?.[i],sound=tyres[i],snow=state.ice?1:clamp(state.snow||0,0,1);
+      const scrub=wheel?Math.abs(wheel.slip||0):0;
+      const work=wheel?clamp((wheel.load||0)/Math.max(1,car.mass*2.45),0,1.7):0;
+      const spin=Math.abs(wheel?.spin||0),lock=wheel?.lock||0;
+      const rub=clamp((scrub-.047)*2.8+lock*.74+spin*.032,0,1);
+      const travel=clamp((speed+spin)/5,0,1);
+      const crunch=snow*(.36+.12*Math.sin(context.currentTime*(33+i*2+speed*.7)+i));
+      target(sound.band.frequency,(870+rub*1090+speed*11+i*59)*(1-.71*snow),.061);
+      target(sound.gain.gain,(rub*.074+crunch*.043)*travel*work*(depth>.02?.18:1),.048);
+      angle+=scrub*.25;
+    }
+    angle=Math.min(.75,Math.max(angle,state.slip||0));
     const wheelspin=state.wheelSpin||0;
     target(skid.band.frequency,(980+angle*2090+Math.min(650,speed*14)+wheelspin*14)*(state.ice?.52:1),.049);
     const rev=state.rpm/car.redline;
     if(!electric&&!aircraft&&running&&depth<.16&&state.patches){
       if(pull>.58&&rev>.42){boost=Math.max(boost,rev*pull);overrun=rev;}
       if(pull<.18&&boost>.29&&context.currentTime-lastPulse>.37){
-        if(/turbo|amg|mulliner/i.test(car.type+' '+car.id)){
+        if(family==='turbo'||/turbo|amg|mulliner/i.test(car.type+' '+car.id)){
           burst('bandpass',2250,boost*.135,.30,1.38,engineBus);
           tone(1920,560,.018*boost,.24,0,'sine',0,engineBus);
         }
-        if(overrun>.49&&speed>7){
-          const strength=(car.exhaust??1)*overrun;
+        if(overrun>.49&&speed>7&&sport>.31){
+          const strength=(car.exhaust??1)*overrun*(.42+.78*sport);
           burst('bandpass',178,.124*strength,.115,1.1,engineBus);
           tone(118,48,.043*strength,.112,-.12,'triangle',.085,engineBus);
           if(strength>.77)tone(163,64,.035*strength,.08,.16,'triangle',.184,engineBus);
@@ -200,7 +222,7 @@ export function makeAudio(volume,initialMix={}) {
       }
       if(rev<.26)boost=overrun=0;
     }else boost=overrun=0;
-    target(skid.gain.gain,clamp(Math.max(0,angle-.10)*.58*clamp(speed/5,0,1)+(state.burnout??0)*.25+wheelspin*.008,0,.39)*(depth>0?.18:1));
+    target(skid.gain.gain,.43*clamp(Math.max(0,angle-.10)*.58*clamp(speed/5,0,1)+(state.burnout??0)*.25+wheelspin*.008,0,.39)*(depth>0?.18:1));
     target(water.band.frequency,690+speed*44-wet*380);
     target(water.gain.gain,clamp(depth*.22+Math.min(depth,1)*speed*.025,0,.44)*(1-wet*.62),.10);
     if(lastDepth<.06&&depth>=.06&&speed>1)burst('bandpass',1090,clamp(speed*.031,.09,.63),.52);

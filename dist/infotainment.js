@@ -12,8 +12,8 @@ export function setupInfotainment({get,session,openMap,drawRoads,settings,save,a
   }
   for(const tab of tabs)tab.onclick=()=>choose(tab.dataset.screen);
   const settingsIds=['aeb','laneAssist','blindSpot','damageModel','ducking'];
-  const sliders=['musicMix','engineMix','effectsMix','cruiseMph'];
-  const suffix=id=>id==='cruiseMph'?' mph':'%';
+  const sliders=['musicMix','engineMix','effectsMix','cruisePercent'];
+  const suffix=id=>'%';
   const elements=[...settingsIds,...sliders];
   for(const id of elements){
     const field=get('console-'+id);
@@ -104,7 +104,7 @@ export function setupInfotainment({get,session,openMap,drawRoads,settings,save,a
       text('console-condition',race.condition??'Normal');
       text('console-aeb-state',telemetry?.aeb??'Standby');
       text('console-lane-state',telemetry?.lane??'Standby');
-      text('console-cruise-state',telemetry?.target?telemetry.cruise+' · '+Math.round(telemetry.target/.44704)+' mph':telemetry?.route?telemetry.cruise:'Off');
+      text('console-cruise-state',telemetry?.target?telemetry.cruise+' · '+settings.cruisePercent+'% · '+Math.round(telemetry.target*(metros?3.6:2.23694))+(metros?' km/h':' mph'):telemetry?.route?telemetry.cruise:'Off');
       get('console-cruise').setAttribute('aria-pressed',String((telemetry?.cruise??'Off')!=='Off'));
       text('console-blind-state',settings.blindSpot==='off'?'Off':telemetry?.left&&telemetry?.right?'Both sides':telemetry?.left?'Left':telemetry?.right?'Right':'Clear');
     }

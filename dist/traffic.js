@@ -234,7 +234,7 @@ function drawPool(scene,capacity,night,assets) {
       root.position.set(x-anchor.position.x,y+.04,z-anchor.position.z);
       root.rotation.set(mix(npc.oldPitch??npc.pitch,npc.pitch,blend),yaw,mix(npc.oldBank??npc.bank,npc.bank,blend),'YXZ');
       root.updateMatrix();
-      if(distance<30){
+      if(distance<45){
         npc.seatVisible=true;
         const frame=npc.seatFrame??=new THREE.Matrix4();
         frame.copy(root.matrix);frame.setPosition(x,y+.04,z);
@@ -876,8 +876,13 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     const waitForExit=!emergency&&!npc.turn&&npc.planned&&remain<29&&nearby.some(other=>other.route===npc.planned&&
       other.speed<2.8&&Math.abs(other.laneShift-npc.laneShift)<2.35&&other.s<nextLead+(npc.bodyLength+other.bodyLength)*.5+2.6);
     const junctionGap=Math.max(0,remain-turnStart-.40);
-    if(!npc.turn)npc.indicator=Math.abs(targetShift-npc.laneShift)>.35?Math.sign(targetShift-npc.laneShift):change>.35?-Math.sign(wrapAngle(npc.planned.yaw-route.yaw)):0;
-    npc.indicatorOn=(time+npc.id*.13)%.86<.42;
+    if(!npc.turn){
+      const shift=targetShift-npc.laneShift;
+      const intent=Math.abs(shift)>.35?Math.sign(shift):change>.35?-Math.sign(wrapAngle(npc.planned.yaw-route.yaw)):0;
+      if(intent!==npc.indicator){npc.indicator=intent;npc.signalSince=time;}
+      if(!emergency&&Math.abs(shift)>.7&&time-npc.signalSince<.32)targetShift=npc.laneShift;
+    }
+    npc.indicatorOn=(time-(npc.signalSince??0))%.86<.42;
     if(playerNear&&Math.abs(playerAlong)<10&&Math.abs(playerAcross)<4.3&&Math.abs(player.v)>15&&Math.abs(closing)>6&&time-npc.hornAt>5.3){
       audio?.horn(npc.x,npc.z,player,.54+npc.tint*.11);npc.hornAt=time;
     }
@@ -899,6 +904,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(stopAtLight)desired=Math.min(desired,Math.sqrt(Math.max(0,lineGap)*(heavy?5.4:7.2)*(1-roadWetness*.24)));
     if(waitForExit)desired=Math.min(desired,Math.sqrt(junctionGap*(5.5-roadWetness*.8)));
     if(npc.hold>0){npc.hold=Math.max(0,npc.hold-dt);desired=0;}
+    let urgent=false;
     const changingLane=Math.abs(targetShift-npc.laneShift)>.25;
     const intendedShift=emergency||changingLane?clamp(targetShift-npc.laneShift,-1.3,1.3):0;
     for(const obj of obstacles){
@@ -910,6 +916,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       const sameLane=Math.min(Math.abs(across),Math.abs(across+intendedShift))<(npc.bodyWidth+(obj.bodyWidth??1.93))*.51+.31;
       if(sameLane&&along>0&&along<lookahead){
         const gap=along-(npc.bodyLength+(obj.bodyLength??4.7))*.5-1.7-roadWetness*2.1;
+        if(gap<Math.max(1.5,(npc.speed-Math.max(0,leadSpeed))**2/7.6))urgent=true;
         const keep=emergency&&pursuitLevel===6&&!isPlayer&&!obj.police?3.05:0;
         const stopping=Math.sqrt(Math.max(0,gap)*(6.1-roadWetness*1.1));
         const headway=(heavy?1.75:1.25)+(npc.desired-.76)*.39+roadWetness*.54;
@@ -932,7 +939,12 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     npc.braking=npc.speed>desired+.42;
     const accel=emergency?(ramming?11.4:8.6):heavy?1.28:2.2;
     const braking=heavy?5.8:9.0;
-    npc.speed=Math.max(0,npc.speed+clamp(desired-npc.speed,-braking*(1.-roadWetness*.2)*dt,accel*dt));
+    const delta=desired-npc.speed;
+    const hard=urgent||emergency||stopAtLight&&lineGap<npc.speed*npc.speed/6+1||waitForExit&&junctionGap<npc.speed*npc.speed/6+1;
+    const request=clamp(delta*2.2,-(hard?braking:heavy?2.8:3.65)*(1-roadWetness*.2),accel);
+    const prev=npc.accel??0;
+    npc.accel=hard&&request<0?request:prev+clamp(request-prev,-8*dt,5*dt);
+    npc.speed=Math.max(0,npc.speed+clamp(npc.accel*dt,Math.min(0,delta),Math.max(0,delta)));
     const advance=Math.min(npc.speed*dt,stopAtLight?Math.max(0,lineGap):Infinity,
       busStop?Math.max(0,busStop.at-npc.s):Infinity,waitForExit?junctionGap:Infinity);
     if(stopAtLight&&lineGap<=.042||waitForExit&&junctionGap<=.042){npc.speed=0;npc.braking=true;}
@@ -1155,18 +1167,19 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       if(player.road?.level!==undefined&&r.level!==undefined&&r.level!==player.road.level&&
         !sameHeight(roadHeight(player.x,player.z,r),player.road.y))continue;
       const alignment=r.fx*fx+r.fz*fz;
-      if(alignment<(path?.length ? .15 : .76))continue;
+      const recover=assist?.seek&&(lastLane?.route===r||onTrip(r)||alignment>.5);
+      if(!recover&&alignment<(path?.length ? .15 : .76))continue;
       const dx=player.x-r.x,dz=player.z-r.z,t=dx*r.fx+dz*r.fz;
       const along=clamp(t,0,r.length),across=dx*r.fz-dz*r.fx;
       const gap=Math.hypot(t-along,across);
-      if(gap>Math.max(r.highway?5.2:4.8,r.section.pitch+.85))continue;
+      if(gap>(recover?17:Math.max(r.highway?5.2:4.8,r.section.pitch+.85)))continue;
       const cost=gap+(1-alignment)*(path?4:7)-(onTrip(r)?3.6:0)-
         (r===lastLane?.route&&t<r.length+1?.72:0);
       if(cost>=best)continue;
       best=cost;matched=r;progress=along;offset=across;
     }
 
-    const enabled=assist?.active&&!player.signal;
+    const enabled=assist?.active&&!player.manualSignal;
     if(!enabled||!matched||!matched.section.pass||Math.abs(matched.section.pass-(passing?.shift??0))>.4)passing=null;
     let lane=null;
     const corridor=[];
@@ -1174,7 +1187,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       const speed=Math.max(0,player.v),look=clamp(5+speed*.63,6.7,48);
       const distanceLimit=Math.max(95,speed*1.4+speed*speed/7+25);
       let r=matched,traveled=-progress,target=null,minimum=Infinity,stop=Infinity,turn=0,turnDistance=Infinity;
-      let previous=null,validTrip=onTrip(r);
+      let previous=null,validTrip=onTrip(r),bendId=null;
       for(let i=0;i<38&&traveled<distanceLimit;i++){
         corridor.push({route:r,traveled});
         if(signalAt.has(r)&&signalColor(r,clock)!==GREEN){
@@ -1204,8 +1217,8 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         if(Math.abs(angle)>.115){
           const radius=clamp(Math.min(r.length,next.length)*.30/Math.abs(angle),5.1,62);
           const cap=Math.sqrt(radius*(roadWetness>.40?2.25:3.1));
-          minimum=Math.min(minimum,Math.sqrt(cap*cap+6.4*Math.max(0,traveled-5)));
-          if(turnDistance===Infinity){turn=angle;turnDistance=traveled;}
+          minimum=Math.min(minimum,Math.sqrt(cap*cap+6.4*Math.max(0,traveled-5-(assist?.tier||0)*speed*.14)));
+          if(turnDistance===Infinity){turn=angle;turnDistance=traveled;bendId=r.end;}
           if(Math.abs(angle)>.47&&traveled<look&&corridor.length<6){
             target={r:next,t:clamp(look-traveled,3.5,Math.min(8,next.length))};
           }
@@ -1236,12 +1249,12 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       const goal=passing?.shift??0;
       const actual=-offset;
       // Bound the lateral target to prevent a snap when leaving the passing lane.
-      const lateralReach=look*(enhanced?.115:.105);
+      const lateralReach=look*(Math.abs(offset)>4.35&&!passing ? .21 : enhanced?.115:.105);
       const aimShift=actual+clamp(goal-actual,-lateralReach,lateralReach);
       const x=aimAt.r.x+aimAt.r.fx*aimAt.t-player.x-aimAt.r.fz*aimShift,z=aimAt.r.z+aimAt.r.fz*aimAt.t-player.z+aimAt.r.fx*aimShift;
       lane={yaw:matched.yaw,offset,limit:matched.limit,highway:matched.highway,connector:matched.connector,
         aim:Math.hypot(x,z)>1?Math.atan2(x,z):matched.yaw,curveSpeed:minimum,stopGap:stop,onTrip:validTrip,
-        turn,turnDistance,goal,escape:!!(clearRun&&free(shift)),passing:!!passing,
+        turn,turnDistance,bendId,goal,escape:!!(clearRun&&free(shift)),passing:!!passing,
         preview:corridor.slice(0,14).map(({route:r})=>[r.x+r.fx*r.length-r.fz*goal,r.z+r.fz*r.length+r.fx*goal])};
       lastLane={route:matched};
     }else lastLane=null;
@@ -1268,9 +1281,27 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         if(projected< -5||candidate< -1.8||candidate>=gap)continue;
         gap=candidate;velocity=projected;
       }
-      if(gap>=-1.8&&gap<(lead?.gap??150)&&along>0)lead={gap:Math.max(0,gap),speed:Math.max(0,velocity)};
+      if(gap>=-1.8&&gap<(lead?.gap??150)&&along>0)lead={gap:Math.max(0,gap),speed:Math.max(0,velocity),from:n.route?.start,to:n.route?.end};
       if(along>-margin-5&&along<margin+.75&&Math.abs(across)>lateralLimit&&Math.abs(across)<5.1){
         if(across>0)left=true;else right=true;
+      }
+    }
+    // Sweep the car's collision volume along the route, blending the first
+    // few metres from its actual position. Sample each deck at its own height.
+    if(enabled&&lane&&course.blocked){
+      const speed=Math.max(0,player.v),range=clamp(12+speed*.62+speed*speed/10,14,150);
+      const box={collisionWidth:wide*.92,collisionLength:body,roadY:player.road?.y};
+      let segment=0;
+      for(let d=body*.57;d<Math.min(range,lead?.gap??Infinity,lane.stopGap);d+=Math.max(1.7,body*.68)){
+        while(segment<corridor.length&&corridor[segment].traveled+corridor[segment].route.length<d)segment++;
+        if(!corridor[segment])break;
+        const {route:r,traveled}=corridor[segment],along=d-traveled;
+        const shift=mix(-lane.offset,lane.goal,clamp(d/(8+speed*.7),0,1));
+        const x=r.x+r.fx*along-r.fz*shift,z=r.z+r.fz*along+r.fx*shift;
+        box.roadY=roadHeight(x,z,r);
+        if(course.blocked(x,z,r.yaw,box)){
+          lead={gap:Math.max(0,d-body*.53),speed:0,obstacle:true,from:r.start,to:r.end};break;
+        }
       }
     }
     if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};

@@ -1,12 +1,20 @@
-## GT 1:1 Hudson · 1.10.14
+## GT 1:1 Hudson · 1.10.15
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.14/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in Hudson.
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.15/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in Hudson.
+
+### Driving assistance and traffic
+
+- In **Settings → Driver assistance**, choose a cruise target from 0 to 100% of the selected vehicle's top speed. Tap **N** while moving to engage cruise. Hold **N** for three seconds with a road waypoint to start route autopilot. Route limits, obstacles, turns and grip can lower the target. Brake to take over.
+- Assistance can reacquire a lane after a slide, use extra caution on difficult bends during the drive, and request another route around a blockage. Automatic indicators supplement **Z** and **X**.
+- **Pedestrians** and **Building interiors** are separate settings. Turn them off before starting your next drive to reduce the scene load. Vehicle occupants and police are separate.
+- View your odometer in the cockpit. Export or restore a local JSON backup in Driver assistance. The game keeps the higher totals for each car.
+- Engine and tire sounds respond to engine load, wheel slip, braking and snow. Both playable drivers have revised hand poses. Front doors now move on the imported road vehicles. The two single-seat race cars have open cockpits.
 
 ### Street driving and passenger rides
 
 - On foot, approach a stopped car on dry land. Hold **H** to take the driver's seat. Forced entry attracts police attention when pursuits are enabled. Police cars take longer to enter.
 - Hold **J** at a civilian car to ride as a passenger. Use **M** to choose a road destination and set the cruise speed in Settings. Stop before stepping out. **R** resets the drive to your garage vehicle.
-- Nearby traffic uses lighter versions of garage models. Full models load on entry. More powerful cars appear less often. Vesper and the two open-wheel cars stay in the garage. Detailed occupants are limited to two nearby vehicles. Door and window animation depends on the vehicle mesh.
+- Nearby traffic uses lighter versions of garage models. Full models load on entry. More powerful cars appear less often. Vesper and the two open-wheel cars stay in the garage. Two nearby drivers use full animation. Up to ten more use lighter seated models, depending on render scale.
 - Click in the game to capture the mouse. Hold **Tab** to select a weapon. **Space** jumps. Both playable characters have updated grips, jump landings and impact reactions.
 
 ### Take a drive

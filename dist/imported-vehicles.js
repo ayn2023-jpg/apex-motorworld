@@ -193,5 +193,5 @@ export async function importedCommercial(car,cockpit){
     mirrors?.visible(inside);
     damage.apply(state);
   }
-  return {root,body,driver,hood,size,car,update,setTune:tune,mirrors,consoleSurfaces:panel?[panel.surface]:[]};
+  return {root,body,wheelCenter:wheelSpot.clone(),steeringAxis:new THREE.Vector3(0,-.31,.951),driver,hood,size,car,update,setTune:tune,mirrors,consoleSurfaces:panel?[panel.surface]:[]};
 }

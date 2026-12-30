@@ -9,7 +9,7 @@ import {buildRangeModel,rangeGear} from './range-gear.js';
 
 import {sidewalks,crossing,work,clockOut} from './street-life.js';
 
-export function streetCast({scene,renderer,camera,course,audio,disposeScene,message,fx,struck}){
+export function streetCast({crowds=true,scene,renderer,camera,course,audio,disposeScene,message,fx,struck}){
   let anchors=[],block='',cursor=0,survey=null,rescan=0,lobby=null;
   const actors=[],loader=new GLTFLoader(),point=new T.Vector3(),box=new T.Box3();
   let density=1,wait=0,next=0,loading=false,disposed=false,voice=0;
@@ -199,6 +199,7 @@ export function streetCast({scene,renderer,camera,course,audio,disposeScene,mess
     return !!hit;
   }
   function update(dt,p,hide=false,interior=null,preview=null,cars=[]){
+    if(!crowds)return;
     hiding=hide;lobby=preview;
     const map=data();
     if(camera&&!interior&&!hide&&map?.getCell&&map.getHeight){

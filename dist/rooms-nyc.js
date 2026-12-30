@@ -87,7 +87,12 @@ export function entrances(geometry,data){
 }
 function local(a,p){const dx=p.x-a.x,dz=p.z-a.z;return [dx*a.nz-dz*a.nx,dx*a.nx+dz*a.nz];}
 function place(a,p,x,z,y){p.set(a.x+x*a.nz+z*a.nx,y,a.z-x*a.nx+z*a.nz);}
-export function createRooms({scene,course,rayGlass=true}){
+export function createRooms({scene,course,rayGlass=true,enabled=true}){
+  if(!enabled){
+    const noop=()=>null;
+    return {drive:noop,move:noop,selectFloor:noop,floorKey:noop,interact:noop,grab:noop,
+      wallHit:noop,paneHit:noop,shatter:noop,dispose:noop,nearby:false,inLift:false,riding:false,carrying:false};
+  }
   if(typeof document!=='undefined'&&!course.data?.leftHandTraffic)loadFloors();
   let ride=null,preview=null,fall=null,staged=null,queued=null;
   const debris=windowDebris(scene);

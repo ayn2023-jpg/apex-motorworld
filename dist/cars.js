@@ -1,5 +1,6 @@
 import {finishVehicleMaterial} from './vehicle-surfaces.js';
 import * as THREE from './vendor/three.module.js';
+import {panelDoors} from './door-panels.js';
 import {frontDoors} from './street-doors.js';
 import {splitFactoryWheel} from './steering-parts.js';
 import { makeMirrors } from './mirrors.js?v=19';
@@ -367,12 +368,16 @@ function loadCommercialVisual(car,cockpit){
     wheel.rotation.z=smoothSteeringWheel(wheel.rotation.z,-8.2*state.steer,dt);
     panel.update(time,true,state,options);
   }
-  return {root,body,driver,hood,size:{width,height,length},update,car,setTune,mirrors:null,consoleSurfaces:panel?[panel.surface]:[]};
+  return {root,body,doors:cockpit?panelDoors(body,exterior,car.id):[],wheelCenter:driver.clone().add(new THREE.Vector3(0,-.31,.32)),steeringAxis:new THREE.Vector3(0,-.3,.954),driver,hood,size:{width,height,length},update,car,setTune,mirrors:null,consoleSurfaces:panel?[panel.surface]:[]};
 }
 
 export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   if(car.commercial==='semi'||car.commercial==='bus'){
-    try{return await importedCommercial(car,cockpit);}
+    try{
+      const visual=await importedCommercial(car,cockpit);
+      if(cockpit)visual.doors=panelDoors(visual.body,visual.body,car.id);
+      return visual;
+    }
     catch(error){console.warn('Using backup commercial model',car.id,error);}
   }
   if(car.commercial)return loadCommercialVisual(car,cockpit);
@@ -597,6 +602,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   }
   setTune(selection);
   if(cockpit&&!imported&&!formula&&!local&&!custom)doors.push(...frontDoors(outer,car.id));
+  if(cockpit&&!formula&&!local&&!doors.length)doors.push(...panelDoors(body,outer,car.id));
   const steeringAxis=new THREE.Vector3(0,0,1);
   if(drivingWheel&&!formula&&!imported)steeringAxis.applyQuaternion(drivingWheel.quaternion);
   else if((drivingWheel||measured)&&!formula)steeringAxis.set(0,car.id==='apex-van'?-.65:-.29,.957).normalize();
@@ -609,6 +615,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
       view=camera;
       if(donor){
         outer.visible=camera!==1;
+        for(const door of doors)door.hinge.visible=outer.visible;
         cabin.visible=camera===1;
       }
       if(cockpit){if(cabinTrim)cabinTrim.trim.visible=camera===1;detailedWheel.visible=camera===1||!donor;}

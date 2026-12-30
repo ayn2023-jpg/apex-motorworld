@@ -223,6 +223,7 @@ function buildSettings() {
   panels.after(empty);
   const pilot=panel('section','setting-panel desktop-pilot','<h2>Driver assistance</h2><p>Tap N to set cruise while driving. With a waypoint, hold N for three seconds to follow the route. Braking cancels it.</p>');
   panels.append(pilot);
+  import('./vehicle-history.js').then(({backups})=>backups(pilot));
   const status=panel('output','profile-state','Local driver profile');
   status.setAttribute('aria-live','polite');
   search.after(status);
@@ -237,7 +238,7 @@ function buildSettings() {
     const value=document.createElement('output');
     const refresh=()=>{
       copy.checked=control.checked;copy.value=control.value;
-      value.textContent=copy.type==='range'?copy.value+(id==='cruiseMph'?' mph':'%'):copy.checked?'On':'Off';
+      value.textContent=copy.type==='range'?copy.value+'%':copy.checked?'On':'Off';
     };
     copy.oninput=()=>{
       control.checked=copy.checked;control.value=copy.value;
@@ -246,7 +247,7 @@ function buildSettings() {
     control.addEventListener('input',refresh);
     row.append(value,copy);parent.append(row);refresh();
   };
-  mirror(pilot,'cruiseMph','Cruise target','Traffic, bends and red lights can reduce your speed.');
+  mirror(pilot,'cruisePercent','Cruise target','Share of the current car’s top speed. Traffic, bends and signals can slow you down.');
   mirror(pilot,'laneAssist','Lane keeping','Nudge the steering to take over.');
   mirror(pilot,'aeb','Automatic braking','Brake when the gap closes too quickly.');
   mirror(pilot,'blindSpot','Blind spot warnings','Show nearby vehicles on either side.');
@@ -254,7 +255,7 @@ function buildSettings() {
   mirror(audio,'effectsMix','Road and effects','Tires, weather and impacts');
   mirror(audio,'musicMix','Music','Local tracks and playlists');
   for(const names of [['quality','resolution','frameLimit','adaptiveResolution','viewDistance','blood','rayGlass','shadowDetail','foliageDensity','lightingStyle','camera'],
-    ['transmission','steeringFeel','assist','abs','repair','units','traffic','pursuit','weather','daylight']]){
+    ['transmission','steeringFeel','assist','abs','repair','units','traffic','pursuit','pedestrians','buildingInteriors','weather','daylight']]){
     for(const name of names){const row=byId(name).closest('label');row.parentNode.append(row);}
   }
   const sections = [display, driving, pilot, audio, multiplayer, content, services];

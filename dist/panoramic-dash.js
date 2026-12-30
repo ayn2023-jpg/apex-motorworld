@@ -136,6 +136,8 @@ export function createPanoramicDash(parent,anchor,style,car,{width=1.07,formula=
     text(formula?'RACE':sport?'SPORT':car.commercial?'ROAD':style.premium?'COMFORT':'TOUR',wide-23,65,21,sub,650,130,'right');
     text(speed,22,158,105,ink,780,wide*.62);
     text(options.units==='mph'?'MPH':'KM/H',27,191,23,sub);
+    const imperial=options.units==='mph';
+    text(((state.odometer||0)/(imperial?1609.344:1000)).toFixed(1)+(imperial?' mi':' km'),wide*.5,190,18,sub,620,wide*.46,'center');
     text(gear,wide-26,154,79,ink,760,96,'right');
     text('GEAR',wide-28,185,21,sub,650,80,'right');
     if(state.signalOn&&(state.signal<0||state.signal===2))text('◀',24,23,22,'#64eda8');

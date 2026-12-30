@@ -20,7 +20,7 @@ export function frontDoors(model,id){
     return {hinge,side,front:true,swing:-side};
   });
   for(const mesh of [...body.children]){
-    if(!mesh.isMesh||!mesh.geometry.index||! /^(Paint|Gap|Skin|Seal|Handle|Glass|Frit|Chrome|Mirror|Piano|Plastic|Speaker|Trim|Seat$)/i.test(mesh.material.name))continue;
+    if(!mesh.isMesh||!mesh.geometry.index||! /^(Paint|Gap|Skin|Seal|Handle|Glass|Frit|Chrome|Mirror|Piano|Plastic|Speaker|Trim|Seat(?:_|$))/i.test(mesh.material.name))continue;
     const geo=mesh.geometry,pos=geo.attributes.position,idx=geo.index.array;
     const parent=Int32Array.from({length:pos.count},(_,j)=>j);
     const find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
@@ -39,7 +39,8 @@ export function frontDoors(model,id){
       const side=min.x>.39?1:max.x<-.39?-1:0;
       const mid=(min.z+max.z)/2;
       if(!side||min.y<.18||min.z<rear-.045||max.z>front+.07||mid<rear+.026||mid>front-.075)continue;
-      if(Math.max(Math.abs(min.x),Math.abs(max.x))<edge-.19)continue;
+      if(Math.max(Math.abs(min.x),Math.abs(max.x))<edge-(/^(Glass|Seal|Frit)/i.test(mesh.material.name)?.29:.19))continue;
+      if(/^Seat/.test(mesh.material.name)&&Math.max(min.x,-max.x)<edge-.17)continue;
       select.set(k,side>0?1:2);
     }
     // The inner lining can span both doors. Split at the jambs and interpolate
@@ -66,11 +67,15 @@ export function frontDoors(model,id){
       arrays.sort((a,b)=>(b.name==='position')-(a.name==='position'));
       for(let j=0;j<idx.length;j+=3){
         const tri=[idx[j],idx[j+1],idx[j+2]],key=find(tri[0]),box=bounds.get(key);
-        if(select.has(key)||Math.max(box.min.x,-box.max.x)<edge-.19||box.min.y>.62||(box.max.y>1.25&&id!=='range')){
+        // Some trim is welded across the whole dashboard. Use the face
+        // location for those seams instead of the bounds of both sides.
+        const sign=pos.getX(tri[0])>0?1:-1;
+        const lining=tri.every(i=>pos.getX(i)*sign>edge-.225&&pos.getY(i)<1.14);
+        if(select.has(key)||!lining&&(Math.max(box.min.x,-box.max.x)<.42||box.min.y>1.04)){
           emit(tri,select.get(key)||0);continue;
         }
         const [back,rest]=cutAt(tri,rear),[panel,nose]=cutAt(rest,front-.1);
-        emit(back,0);emit(nose,0);emit(panel,box.min.x>0?1:2);
+        emit(back,0);emit(nose,0);emit(panel,sign>0?1:2);
       }
       for(const {name,a,data} of arrays)geo.setAttribute(name,new T.BufferAttribute(new Float32Array(data),a.itemSize));
       addPieces(pieces);continue;
