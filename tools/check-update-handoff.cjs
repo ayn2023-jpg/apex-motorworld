@@ -62,7 +62,11 @@ class Fixture {
   static int Main(string[] args) {
     if (args[0].StartsWith("--gt-updated=")) {
       string ticket = args[0].Split('=')[1];
-      File.WriteAllText(Path.Combine(@"..\GT 101", ticket + ".launched"), "1.10.0");
+      using (var stream = new FileStream(Path.Combine(@"..\GT 101", ticket + ".launched"), FileMode.Create, FileAccess.Write, FileShare.None))
+      using (var writer = new StreamWriter(stream)) {
+        System.Threading.Thread.Sleep(800);
+        writer.Write("1.10.0");
+      }
       return 0;
     }
     foreach (string arg in args) if (arg.StartsWith("/DIR=")) {

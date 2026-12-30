@@ -59,7 +59,13 @@ try {
             do {
                 Start-Sleep -Milliseconds 250
                 if (Test-Path -LiteralPath $ack) {
-                    if ([IO.File]::ReadAllText($ack) -eq $gameVersion) { break }
+                    try {
+                        if ([IO.File]::ReadAllText($ack) -eq $gameVersion) { break }
+                    } catch [System.IO.IOException] {
+                        # A writer or scanner can briefly lock the confirmation.
+                        if ([DateTime]::UtcNow -lt $deadline) { continue }
+                        throw
+                    }
                 }
                 if ($game.HasExited -or [DateTime]::UtcNow -ge $deadline) {
                     throw 'The updated launcher did not confirm startup. Open GT 1:1 from the Start menu.'

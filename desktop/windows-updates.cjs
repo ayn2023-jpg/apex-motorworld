@@ -1,7 +1,7 @@
 const { spawn } = require('node:child_process');
 const { createHash, randomBytes } = require('node:crypto');
 const { createReadStream, createWriteStream } = require('node:fs');
-const { mkdir, readFile, rm, stat, writeFile } = require('node:fs/promises');
+const { mkdir, readFile, rename, rm, stat, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { pipeline } = require('node:stream/promises');
@@ -128,7 +128,20 @@ function register({app, ipcMain, window}) {
   const blocked = join(state, 'failed-update.txt');
   const smoke = process.argv.includes('--smoke-test');
   let ticket = process.argv.find(arg => /^--gt-updated=[a-f0-9]{32}$/.test(arg))?.split('=')[1];
-  let offered, verified, busy = false, activeDownload;
+  let offered, verified, busy = false, activeDownload, confirming;
+  async function confirmStartup(id) {
+    // Older helpers read the receipt as soon as its name appears.
+    const receipt = join(state, id + '.launched');
+    const temp = receipt + '.' + process.pid + '.tmp';
+    try {
+      await writeFile(temp, installed);
+      await rename(temp, receipt);
+      ticket = undefined;
+    } finally {
+      await rm(temp, {force:true}).catch(() => {});
+      confirming = undefined;
+    }
+  }
   function authorize(event) {
     const contents = window()?.webContents;
     if (event.sender !== contents || event.senderFrame !== contents.mainFrame ||
@@ -139,10 +152,7 @@ function register({app, ipcMain, window}) {
     authorize(event);
     // Only the packaged launcher's initialized UI sends this request. Never
     // acknowledge success just because the process was created or a file exists.
-    if (ticket) {
-      await writeFile(join(state, ticket + '.launched'), installed);
-      ticket = undefined;
-    }
+    if (ticket) await (confirming ??= confirmStartup(ticket));
     if (smoke) return {installed, available:null};
     if (busy) return {installed, available: offered?.version ?? null};
     try{
