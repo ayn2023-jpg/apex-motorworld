@@ -179,7 +179,7 @@ export function streetCast({scene,renderer,camera,course,audio,disposeScene,mess
         a.root.position.copy(point);
       }
       a.routeTime=0;a.pause=0;
-      a.mode=a.armed?'return':a.brave&&a!==hit?'fight':'flee';a.time=4+Math.random()*5;
+      a.mode=a.armed?'return':a.brave&&a!==hit?'fight':'flee';a.time=4+Math.random()*5;a.urgency=.84+Math.random()*.32;a.evade=(Math.random()-.5)*1.25;
       if(a===hit){
         a.hit=.58;a.life--;fx.spatter(a.root.position,a.root.position.y);
         if(a.life<=0){
@@ -290,8 +290,8 @@ export function streetCast({scene,renderer,camera,course,audio,disposeScene,mess
       if(a.cross&&Math.hypot(a.cross.x-pos.x,a.cross.z-pos.z)<.16){
         a.cross=null;a.cooldown=14;a.routeTime=0;
       }
-      const desired=walking?a.yaw:Math.atan2(dx,dz)+(fight?0:Math.PI);
-      const speed=punch||a.hit>.29?0:a.cross?2.08:walking?a.pace:fight?3.28:4.46;
+      const desired=walking?a.yaw:Math.atan2(dx,dz)+(fight?Math.min(1,Math.max(0,d-1.4))*.36:Math.PI)+(a.evade||0)*Math.min(1,Math.max(0,d-1.4));
+      const speed=punch||a.hit>.29?0:a.cross?2.08:walking?a.pace:(fight?3.28:4.46)*(a.urgency||1);
       let travel=0;
       a.routeTime-=dt;a.trace-=dt;a.pause-=dt;
       if(a.trace<=0&&walking){
@@ -350,7 +350,7 @@ export function streetCast({scene,renderer,camera,course,audio,disposeScene,mess
       }
       const angle=a.yaw-a.root.rotation.y;
       a.root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-11*dt));
-      const reach=punch?Math.max(0,Math.sin(a.time*7)):0;
+      const reach=punch?Math.max(0,Math.sin(a.time*7*(a.urgency||1))):0;
       if(reach>.9&&!a.strike){message('Struck · Move away',.68);audio.rangePulse(54);if(p.onFoot)struck(7);}
       a.strike=reach>.9;
       a.root.rotation.x=-.34*Math.sin(Math.PI*a.hit/.58);

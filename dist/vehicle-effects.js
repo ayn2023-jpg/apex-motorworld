@@ -127,6 +127,6 @@ export function makeVehicleEffects(scene,quality,visual) {
     geom.setDrawRange(0,n);
     for(const attr of Object.values(geom.attributes))attr.needsUpdate=true;
   }
-  return {update,resize(h){material.uniforms.pixelScale.value=h*.90;},
+  return {update,dispose(){mesh.removeFromParent();geom.dispose();material.dispose();},resize(h){material.uniforms.pixelScale.value=h*.90;},
     reset(){last=-1;particles.length=0;remainder=exhaust=splash=engine=0;}};
 }

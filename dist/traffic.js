@@ -1,6 +1,6 @@
 import {crossSection,gapAvailable} from './road-rules.js';
 import * as THREE from './vendor/three.module.js';
-import { clamp, mix, random, wrapAngle } from './data.js';
+import { cars as garage, clamp, mix, random, wrapAngle } from './data.js';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
 import { resolveImpact,vehicleOverlap } from './collisions.js?v=28';
 import { GREEN,RED,YELLOW,commitOnYellow,followingSpeed,signalColor } from './traffic-control.js';
@@ -11,6 +11,9 @@ const k=(x,z)=>Math.floor(x/cell)*4096+Math.floor(z/cell);
 
 const responseSize=[0,1,2,4,7,12,50];
 const modelNames=['sport-sedan','executive-sedan','luxury-suv','hot-hatchback','muscle-coupe','electric-fastback','boxy-off-roader','grand-tourer'];
+for(const car of garage){
+  if(!car.commercial&&!['vesper','c44','lotus-77'].includes(car.id)&&!modelNames.includes(car.model))modelNames.push(car.model);
+}
 const importedTraffic=[
   {name:'zedone',kind:'bus',mass:12600,lamps:{headY:.91,tailY:.85,turnY:.93}},
   {name:'daf-xf',kind:'semi',mass:24100,lamps:{headY:1.05,tailY:.74,turnY:.83}},
@@ -26,18 +29,23 @@ export function loadTrafficModels() {
     let bytes=await res.arrayBuffer();
     if(new Uint8Array(bytes,0,1)[0]===31)bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const [vertices,indices]=new Uint32Array(bytes,0,2);
-    if(vertices<100||vertices>65535||bytes.byteLength!==20+vertices*18+indices*2)throw new Error('Traffic geometry is incomplete');
+    const end=20+vertices*18+indices*2;
+    const tagged=bytes.byteLength===end+vertices+64;
+    if(vertices<100||vertices>65535||(!tagged&&bytes.byteLength!==end))throw new Error('Traffic geometry is incomplete');
     const size=Array.from(new Float32Array(bytes,8,3));
     const position=new Float32Array(bytes,20,vertices*3);
     const normal=new Int8Array(bytes,20+vertices*12,vertices*3);
     const color=new Uint8Array(bytes,20+vertices*15,vertices*3);
     const index=new Uint16Array(bytes,20+vertices*18,indices);
-    return {...spec,size,position,normal,color,index};
+    const source=garage.find(c=>kind?c.commercial===kind:c.model===name);
+    const labels=tagged?new Uint8Array(bytes,end,vertices):null;
+    const pivots=tagged?new Float32Array(bytes.slice(end+vertices)):null;
+    return {...spec,labels,pivots,carId:source?.id,weight:source?Math.max(1,Math.round(16*(260/source.hp)**3)):1,mass:source?.mass??spec.mass,size,position,normal,color,index};
   })).then(result=>{
     const assets=result.filter(item=>item.status==='fulfilled').map(item=>item.value);
     if(!assets.length){modelsPromise=null;return assets;}
     const available=new Set(assets.map(model=>model.kind));
-    assets.push(...commercialTraffic().filter(model=>!available.has(model.kind)));
+    assets.push(...commercialTraffic().filter(model=>!available.has(model.kind)).map(model=>({...model,carId:garage.find(c=>c.commercial===model.kind)?.id})));
     return assets;
   });
   return modelsPromise;
@@ -68,6 +76,14 @@ function setWheelAttributes(geometry,asset,capacity){
   const cached=wheelGeometry.get(asset);
   if(cached){geometry.setAttribute('wheelHub',new THREE.BufferAttribute(cached,4));return;}
   const hubs=new Float32Array(asset.position.length/3*4);
+  if(asset.labels){
+    for(let i=0;i<asset.labels.length;i++){
+      const hub=asset.labels[i];
+      if(hub>0&&hub<=4)hubs.set(asset.pivots.subarray((hub-1)*4,hub*4),i*4);
+    }
+    wheelGeometry.set(asset,hubs);
+    geometry.setAttribute('wheelHub',new THREE.BufferAttribute(hubs,4));return;
+  }
   const layout=roadAxles[asset.name];
   // Tyre centres in metres, measured after normalizing the same DAF and Zedone meshes used by the player.
   const commercial=asset.axles?[...asset.axles].sort((a,b)=>a-b).map(z=>[z,asset.size[0]*.5-.08,asset.radius,asset.radius]):
@@ -108,6 +124,8 @@ function drawPool(scene,capacity,night,assets) {
   paint.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 wheelHub;
+      attribute float livery;
+      varying float paintMask;
       attribute vec2 motion;
       varying float vTyre;
       vec3 wheelPose(vec3 v){
@@ -120,18 +138,24 @@ function drawPool(scene,capacity,night,assets) {
     `).replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
       if(abs(wheelHub.w)>.5)objectNormal=wheelPose(objectNormal);
     `).replace('#include <begin_vertex>',`#include <begin_vertex>
+      paintMask=livery;
       vTyre=abs(wheelHub.w)>.5?1.:0.;
       if(vTyre>.5)transformed=wheelHub.xyz+wheelPose(transformed-wheelHub.xyz);
     `);
-    shader.fragmentShader='varying float vTyre;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+    shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`#include <color_vertex>
+      #ifdef USE_INSTANCING_COLOR
+        vColor.rgb=mix(color.rgb,vColor.rgb,livery);
+      #endif`);
+    shader.fragmentShader='varying float vTyre; varying float paintMask;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',
       '#include <roughnessmap_fragment>\nfloat rubber=vTyre*(1.-smoothstep(.065,.20,max(max(vColor.r,vColor.g),vColor.b)));roughnessFactor=mix(roughnessFactor,.9,rubber);')
-      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-rubber;');
+      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor,.39,paintMask)*(1.-rubber);');
   };
   const white=new THREE.MeshStandardMaterial({color:0xb4bec9,emissive:0xdcecff,emissiveIntensity:night?2.0:.04});
   const red=new THREE.MeshStandardMaterial({color:0x8d180e,emissive:0xe22210,emissiveIntensity:.75});
   const amber=new THREE.MeshStandardMaterial({color:0xf6a021,emissive:0xff7f0e,emissiveIntensity:1.54});
   const bulb=new THREE.BoxGeometry(.17,.049,.025).rotateZ(.03);
   const brake=new THREE.BoxGeometry(.20,.064,.035);
+  const glazing=new THREE.MeshStandardMaterial({color:0x587890,roughness:.19,metalness:.26,transparent:true,opacity:.49,depthWrite:false});
   const shells=assets.map(asset=>{
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.BufferAttribute(asset.position,3));
@@ -139,6 +163,23 @@ function drawPool(scene,capacity,night,assets) {
     g.setAttribute('color',new THREE.BufferAttribute(asset.color,3,true));g.setIndex(new THREE.BufferAttribute(asset.index,1));
     setWheelAttributes(g,asset,capacity);
     const mesh=new THREE.InstancedMesh(g,paint,capacity);
+    const labels=asset.labels;
+    g.setAttribute('livery',new THREE.BufferAttribute(labels?Float32Array.from(labels,x=>x===32?1:0):new Float32Array(asset.position.length/3).fill(1),1));
+    if(labels){
+      const opaque=[],glass=[];
+      for(let j=0;j<asset.index.length;j+=3){
+        (labels[asset.index[j]]===16?glass:opaque).push(asset.index[j],asset.index[j+1],asset.index[j+2]);
+      }
+      if(glass.length){
+        g.setIndex(opaque);
+        const panes=new THREE.BufferGeometry();
+        for(const k of ['position','normal'])panes.setAttribute(k,g.attributes[k]);
+        panes.setIndex(glass);
+        const windows=new THREE.InstancedMesh(panes,glazing,capacity);
+        windows.instanceMatrix=mesh.instanceMatrix;windows.frustumCulled=false;windows.count=0;
+        mesh.windows=windows;anchor.add(windows);
+      }
+    }
     mesh.castShadow=false;mesh.receiveShadow=true;return mesh;
   });
   const head=new THREE.InstancedMesh(bulb,white,capacity*2);
@@ -170,8 +211,9 @@ function drawPool(scene,capacity,night,assets) {
       view.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     }
     for(const npc of cars){
+      npc.seatVisible=false;
       const distance=Math.hypot(npc.x-player.x,npc.z-player.z);
-      if(distance>390)continue;
+      if(distance>390||npc.detailed)continue;
       const asset=assets[npc.model],shell=shells[npc.model];
       const [w,h,l]=asset.size;
       if(camera&&distance>42){
@@ -192,11 +234,18 @@ function drawPool(scene,capacity,night,assets) {
       root.position.set(x-anchor.position.x,y+.04,z-anchor.position.z);
       root.rotation.set(mix(npc.oldPitch??npc.pitch,npc.pitch,blend),yaw,mix(npc.oldBank??npc.bank,npc.bank,blend),'YXZ');
       root.updateMatrix();
+      if(distance<30){
+        npc.seatVisible=true;
+        const frame=npc.seatFrame??=new THREE.Matrix4();
+        frame.copy(root.matrix);frame.setPosition(x,y+.04,z);
+      }
       shell.setMatrixAt(shell.count,root.matrix);
       const motion=shell.geometry.attributes.motion;
       motion.setXY(shell.count,mix(npc.oldRoll??npc.roll,npc.roll,blend),npc.wheelAngle??0);
       const scale=1-npc.damage*.24;
-      shell.setColorAt(shell.count++,npc.police?tint.setRGB(.56,.69,.85):tint.setRGB(scale*(1+.14*npc.tint),scale,scale*(1-.18*npc.tint)));
+      if(shell.windows)shell.windows.setColorAt(shell.count,tint.setScalar(.68+.32*npc.tint));
+      const paint=[[1,.99,.97],[.52,.58,.64],[.41,.55,.84],[.86,.37,.31],[.3,.34,.41],[.88,.77,.60],[.37,.61,.54]][npc.paintIndex??0];
+      shell.setColorAt(shell.count++,npc.police?tint.setRGB(.56,.69,.85):tint.setRGB(scale*paint[0]*(1+.09*npc.tint),scale*paint[1],scale*paint[2]*(1-.11*npc.tint)));
       if(npc.police){
         const light=policeLights[npc.lightPhase];
         if(!npc.patrol)mount(light,light.count++,(npc.lightPhase-.5)*.48,h*.95,-l*.07);
@@ -212,7 +261,13 @@ function drawPool(scene,capacity,night,assets) {
         }
       }
     }
-    for(const shell of shells)uploadInstances(shell.geometry.attributes.motion,shell.count);
+    for(const shell of shells){
+      uploadInstances(shell.geometry.attributes.motion,shell.count);
+      if(shell.windows){
+        shell.windows.count=shell.count;
+        uploadInstances(shell.windows.instanceColor,shell.count);
+      }
+    }
     for(const mesh of instances){
       uploadInstances(mesh.instanceMatrix,mesh.count);
       uploadInstances(mesh.instanceColor,mesh.count);
@@ -318,6 +373,9 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   const graph=course.data?.traffic,streaming=course.data.live&&!course.data.usingSurvey;
   const npcs=[];
   const regular=assets.flatMap((asset,i)=>asset.kind?[]:[i]);
+  // The compact traffic exports correspond to the same models as the garage.
+  // Power class serves as a price proxy since the garage has no price field.
+  const weighted=regular.flatMap(i=>Array(Math.min(22,assets[i].weight||1)).fill(i));
   const compatible=(kind,route)=>kind==='semi'?route.highway||route.width>=8.2:
     kind==='bus'?route.width>=(route.highway?6:6.8):route.width>=4.4;
   const trafficSpeed=route=>route.limit;
@@ -498,12 +556,12 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     });
     const commercial=police?[]:assets.flatMap((asset,i)=>asset.kind&&(!onHighway||asset.kind!=='truck')&&
       npcs.filter(npc=>npc.kind===asset.kind).length<(onHighway?(setting==='busy'?6:4):(setting==='busy'?3:2))?[i]:[]);
-    const requested=commercial.length&&rng()<(onHighway?.62:.35)?commercial[(serial+Math.floor(rng()*commercial.length))%commercial.length]:null;
+    const requested=commercial.length&&rng()<(onHighway?.22:.095)?commercial[(serial+Math.floor(rng()*commercial.length))%commercial.length]:null;
     const attempts=police?68:requested==null?15:29;
     for(let tries=0;tries<attempts;tries++){
       const pool=onHighway&&highway.length&&!police&&tries<attempts-3?highway:candidates;
       const route=pool[Math.floor(rng()*pool.length)];
-      const model=police?regular[0]:requested!=null&&tries<attempts-5?requested:regular[Math.floor(rng()*regular.length)];
+      const model=police?regular[0]:requested!=null&&tries<attempts-5?requested:weighted[Math.floor(rng()*weighted.length)];
       const asset=assets[model];
       if(!asset||route.length<(asset.kind?Math.min(asset.size[2]+3,route.highway?10:17):9)||asset.kind&&!compatible(asset.kind,route))continue;
       if(police&&pursuitCosts.size&&!pursuitCosts.has(route.end)&&tries<attempts*.84)continue;
@@ -515,12 +573,12 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       const forward=(x-player.x)*forwardX+(z-player.z)*forwardZ;
       if(initial&&tries<8&&forward<-14)continue;
       if(!initial&&!police&&(forward<-distance*.38||distance<145&&forward>distance*.68))continue;
-      const [bodyWidth,,bodyLength]=asset.size;
+      const [bodyWidth,bodyHeight,bodyLength]=asset.size;
       const y=roadHeight(x,z,route);
       if(course.blocked(x,z,route.yaw,{collisionWidth:bodyWidth,collisionLength:bodyLength,roadY:y})||
         npcs.some(n=>sameHeight(y,n.y)&&Math.hypot(n.x-x,n.z-z)<(pursuitLevel===6?8.2:12)))continue;
       const npc={route,s,x,z,y,yaw:route.yaw,speed:trafficSpeed(route)*(police?.88+rng()*.36:.55+rng()*.25),vx:0,vz:0,
-        desired:.94+rng()*.094,model,bodyWidth,bodyLength,id:serial++,tint:rng()*2-1,mass:asset.mass??(1380+rng()*560),kind:asset.kind,
+        desired:.92+rng()*.13,model,carId:asset.carId,paintIndex:Math.floor(rng()*7),bodyWidth,bodyHeight,bodyLength,id:serial++,tint:rng()*2-1,mass:asset.mass??(1380+rng()*560),kind:asset.kind,
         roll:0,damage:0,kickX:0,kickZ:0,pushX:0,pushZ:0,turn:null,laneShift:0,lean:0,
         braking:false,hold:0,choice:0,missing:0,indicator:0,hornAt:-8,planned:null,police,lightPhase:0,
         nextBusStop:clock+5+rng()*14};
@@ -1011,7 +1069,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         const n=npcs[i];
         n.patrol=!wanted;n.lightPhase=Math.floor(time*7+n.id)%2;
         n.oldRoll=n.roll;n.oldX=n.x;n.oldZ=n.z;n.oldY=n.y;n.oldYaw=n.yaw;n.oldPitch=n.pitch;n.oldBank=n.bank;
-        if(n.officerOut||n.entering){n.speed=n.vx=n.vz=0;n.braking=true;continue;}
+        if(n.officerOut||n.entering||n.curbStop){n.speed=n.vx=n.vz=0;n.braking=true;continue;}
         if(Math.hypot(n.x-player.x,n.z-player.z)>510||n.retired!==undefined&&time-n.retired>8||!drive(n,interval,player,time)||airside(n.x,n.z,n.route.level)){
           n.removedThisStep=true;
           npcs.splice(i,1);
@@ -1019,7 +1077,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         else{
           const distance=n.roll-n.oldRoll;
           const angle=distance>.02?Math.atan(wrapAngle(n.yaw-n.oldYaw)*n.bodyLength*.6/distance):0;
-          n.wheelAngle=mix(n.wheelAngle??0,clamp(angle,-.56,.56),.35);
+          if(distance>.02)n.wheelAngle=mix(n.wheelAngle??0,clamp(angle,-.56,.56),-Math.expm1(-interval*10));
           ride(n,interval);
         }
       }

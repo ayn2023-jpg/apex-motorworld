@@ -43,7 +43,7 @@ export function prepareActor(driver,rig){
   function animate(dt,speed,seated,action={}){
     time+=dt;
     pace=damp(pace,speed,14,dt);
-    sit=damp(sit,Number(seated),13,dt);
+    sit=action.driving?1:damp(sit,Number(seated),13,dt);
     reach=damp(reach,action.reach||0,19,dt);
     grip=damp(grip,action.carry?1:0,14,dt);
     const run=smoothstep(pace,1.7,4.7), moving=smoothstep(pace,.01,1.4)*(1-sit);
@@ -72,9 +72,9 @@ export function prepareActor(driver,rig){
       const cycle=sin(phase)*s.sign, recovery=Math.max(0,cos(phase)*s.sign);
       const bend=(.09+(.67+.58*run)*recovery**2)*moving;
       const thigh=-cycle*(.36+.19*run)*moving-bend*.51;
-      s.thigh.rotation.x=lerp(thigh,-1.48,crouch);
-      s.shin.rotation.x=lerp(bend,1.45,crouch);
-      s.foot.rotation.x=lerp(-thigh-bend+recovery*.35*moving,0,crouch);
+      s.thigh.rotation.x=lerp(thigh,action.driving?-1.67:-1.48,crouch);
+      s.shin.rotation.x=lerp(bend,action.driving?.89:1.45,crouch);
+      s.foot.rotation.x=lerp(-thigh-bend+recovery*.35*moving,action.driving?.66:0,crouch);
       const use=s.sign<0?reach:0, hold=s.sign<0?grip:0;
       const swingArm=cycle*moving*(.34+.34*run);
       const pitch=lerp(swingArm+.06-.25*crouch,-1.05,use);

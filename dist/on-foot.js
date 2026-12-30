@@ -110,7 +110,8 @@ export function prepareDriver(index, {scene:rig, animations}){
 }
 
 export function createWalker({scene,course,vehicle,traffic,rooms,message,disposeScene,doors=[],finishEntry}){
-  const car=vehicle.state, pos=new THREE.Vector3(), next=new THREE.Vector3(), target=new THREE.Vector3();
+  let car=vehicle.state;
+  const pos=new THREE.Vector3(), next=new THREE.Vector3(), target=new THREE.Vector3();
   const cache=new Map(), body={collisionWidth:.48,collisionLength:.46};
   const pose={x:0,y:0,z:0,yaw:0,v:0,lateral:0,onFoot:true};
   let current=null, loading=false, disposed=false, token=0, index=0;
@@ -132,6 +133,9 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     passage={door,seat,side,entering,time:0};
   }
   function retire(model){
+    for(const part of model.cockpitParts||[]){
+      part.mesh.geometry=part.full;part.arms.dispose();
+    }
     model.dispose();scene.remove(model.root);disposeScene(model.root);
   }
   try{index=localStorage.getItem('gt11.driver')===drivers[1].name?1:0;}catch{}
@@ -154,11 +158,26 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     }
     return false;
   }
+  let warming;
+  function warmSeat(){
+    const which=index;
+    if(!warming)warming=(async()=>{
+      const url=new URL('./assets/people/'+drivers[which].file+'.glb',import.meta.url);
+      const data=await new GLTFLoader().loadAsync(url.href);
+      if(disposed){disposeScene(data.scene);return;}
+      const model=prepareDriver(which,data);
+      model.root.visible=false;scene.add(model.root);cache.set(which,model);
+      return model;
+    })().catch(error=>console.warn('Seat preview unavailable',error)).finally(()=>{warming=null;});
+    return warming;
+  }
   async function select(which){
     if(loading||disposed||passage?.entering)return;
     const epoch=++token;
     loading=true;
     try{
+      if(warming)await warming;
+      if(disposed||epoch!==token)return;
       if(!cache.has(which)){
         message('Loading '+drivers[which].name+'…');
         const url=new URL('./assets/people/'+drivers[which].file+'.glb',import.meta.url);
@@ -207,20 +226,20 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     return true;
   }
   function step(dt,held,pad,yawOffset,armed=false){
-    if(current?.arms)for(const arm of current.arms)arm[2].userData.grip?.forEach(finger=>finger.quaternion.identity());
+    if(current?.arms)for(const arm of current.arms)arm[2].userData.grip?.forEach(finger=>{finger.quaternion.identity();finger.children[0]?.quaternion.identity();});
     if(passage){
       const p=passage;
       p.time+=dt;
       const t=clamp(p.time/(p.entering?1.08:.88),0,1);
       const progress=p.entering?t:1-t;
       const open=smooth(progress,0,.31)*(1-smooth(progress,.72,1));
-      if(p.door)p.door.hinge.rotation.y=p.side*open*1.03;
+      if(p.door)p.door.hinge.rotation.y=(p.door.swing??p.side)*open*1.03;
       const board=smooth(progress,.29,.78);
       current.root.position.lerpVectors(pos,p.seat,board);
       current.root.rotation.y=car.yaw-p.side*open*(1-board)*1.32;
       current.animate(dt,0,false,{board,reach:open*(1-board)});
       Object.assign(pose,{x:pos.x,y:pos.y,z:pos.z,yaw:bearing,v:0});
-      if(t<1&&!(held('KeyW','KeyS','KeyA','KeyD')&&!p.entering))return;
+      if(t<1)return;
       clearDoor();
       if(p.entering){finishEntry();return;}
     }
@@ -326,9 +345,10 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     get notice(){return hint||current.name+' · E interact · I switch · Enter drive · R return';},
     get inside(){return inside;},
     get busy(){return !!passage||!!seated||rooms.carrying||!!rooms.inLift||rooms.riding;},
+    bind(next,gates){clearDoor();vehicle=next;car=next.state;doors=gates??[];},
     get actor(){return current;},get inLift(){return rooms.inLift;},
     get space(){return rooms.space;},selectFloor:rooms.selectFloor,floorKey:code=>rooms.floorKey(code),wallHit:ray=>rooms.wallHit(ray),paneHit:rooms.paneHit,shatter:rooms.shatter,
-    enter:()=>select(current?1-index:index),
+    warmSeat,enter:()=>select(current?1-index:index),
     interact(){
       if(passage?.entering)return;
       const note=rooms.interact(pos,pose.yaw);

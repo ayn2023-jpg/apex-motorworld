@@ -70,7 +70,19 @@ export function actionFX(scene,hud,blood){
       m.rotation.y=Math.random()*Math.PI;m.scale.setScalar(.014+Math.random()*.026);
     }
   }
+  const chip=own(new T.TetrahedronGeometry(.025));
+  const crystal=own(new T.MeshStandardMaterial({color:0xb8d8df,transparent:true,opacity:.68,roughness:.18}));
   return {fire,spatter,
+    windowBreak(pane,floor){
+      pane.updateWorldMatrix(true,false);
+      const origin=new T.Box3().setFromObject(pane,true).getCenter(new T.Vector3());
+      pane.visible=false;
+      for(let i=0;i<24;i++){
+        const velocity=new T.Vector3(Math.random()*3-1.5,Math.random()*2,Math.random()*3-1.5);
+        const m=bounce(chip,crystal,origin,0,floor,velocity);
+        m.scale.set(.35+Math.random(),.18,.45+Math.random()*1.4);
+      }
+    },
     hit(p){damage=1;spatter(p,p.y);},
     mark(hit,inside){
       const normal=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);

@@ -1,6 +1,13 @@
-## GT 1:1 Hudson · 1.10.13
+## GT 1:1 Hudson · 1.10.14
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.13/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in Hudson.
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.14/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in Hudson.
+
+### Street driving and passenger rides
+
+- On foot, approach a stopped car on dry land. Hold **H** to take the driver's seat. Forced entry attracts police attention when pursuits are enabled. Police cars take longer to enter.
+- Hold **J** at a civilian car to ride as a passenger. Use **M** to choose a road destination and set the cruise speed in Settings. Stop before stepping out. **R** resets the drive to your garage vehicle.
+- Nearby traffic uses lighter versions of garage models. Full models load on entry. More powerful cars appear less often. Vesper and the two open-wheel cars stay in the garage. Detailed occupants are limited to two nearby vehicles. Door and window animation depends on the vehicle mesh.
+- Click in the game to capture the mouse. Hold **Tab** to select a weapon. **Space** jumps. Both playable characters have updated grips, jump landings and impact reactions.
 
 ### Take a drive
 

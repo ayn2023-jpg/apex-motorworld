@@ -1,5 +1,6 @@
 import {finishVehicleMaterial} from './vehicle-surfaces.js';
 import * as THREE from './vendor/three.module.js';
+import {frontDoors} from './street-doors.js';
 import {splitFactoryWheel} from './steering-parts.js';
 import { makeMirrors } from './mirrors.js?v=19';
 import { integrateSignals } from './model-surfaces.js';
@@ -443,6 +444,9 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   const wheelPoint=measured|| (anchorPart?new THREE.Box3().setFromObject(anchorPart).getCenter(new THREE.Vector3()):
     new THREE.Vector3(...(seat??(formula?[0,.66,.6]:[.39,.63,.37]))));
   if(!Number.isFinite(wheelPoint.y)||wheelPoint.y<.15)wheelPoint.set(formula?0:.39,formula?.66:.63,formula?.60:.37);
+  // The original hub is on the column. A flat-bottom rim's bounding
+  // centre is above it and causes the steering animation to orbit.
+  if(drivingWheel&&!imported&&!formula&&!local)drivingWheel.getWorldPosition(wheelPoint);
   const interiorSize=donor?fitCar(interior):size;
   const cabin=new THREE.Group();
   const style=Object.assign(cabinStyle(car),{formula:formula&&car.id!=='lotus-77'});
@@ -592,9 +596,12 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
     for(const [m,,color] of glass)m.color.copy(color).multiplyScalar(1-dark);
   }
   setTune(selection);
+  if(cockpit&&!imported&&!formula&&!local&&!custom)doors.push(...frontDoors(outer,car.id));
   const steeringAxis=new THREE.Vector3(0,0,1);
   if(drivingWheel&&!formula&&!imported)steeringAxis.applyQuaternion(drivingWheel.quaternion);
   else if((drivingWheel||measured)&&!formula)steeringAxis.set(0,car.id==='apex-van'?-.65:-.29,.957).normalize();
+  const wheelRadius=drivingWheel&&!imported&&!formula?
+    clamp(new THREE.Box3().setFromObject(drivingWheel,true).getSize(new THREE.Vector3()).x*.5-.019,.13,.207):style.radius??.16;
   let steeringAngle=0;
   let view=-1;
   function update(state,camera,dt,gameTime,options) {
@@ -625,5 +632,5 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
     signals?.(state,camera,redLevel);
     impactSurface.apply(state);
   }
-  return {root,body,driver:driver.multiply(scale),hood,size,update,car,setTune,mirrors,consoleSurfaces,doors};
+  return {root,body,wheelRadius,steeringAxis,wheelCenter:wheelPoint.clone().multiply(scale),get steeringAngle(){return steeringAngle;},driver:driver.multiply(scale),hood,size,update,car,setTune,mirrors,consoleSurfaces,doors};
 }

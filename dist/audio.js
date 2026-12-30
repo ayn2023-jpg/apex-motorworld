@@ -245,12 +245,24 @@ export function makeAudio(volume,initialMix={}) {
   return {wake,tick,horn,siren,shout,
     glass(){if(context){burst('highpass',3450,.32,.44);tone(2210,1740,.052,.21);tone(3710,3560,.038,.23,0,'sine',.09);}},
     rangeSelect(){wake();if(context)tone(480,710,.071,.083,0,'triangle');},
-    rangePulse(pitch){
+    doorSound(forced){
+      wake();if(!context)return;
+      burst('bandpass',forced?4700:1750,forced?.26:.092,forced?.19:.052,.68);
+      tone(151,53,.105,.16,.18,'triangle',.055);
+      tone(650,320,.026,.044,.18,'triangle',.127);
+    },
+    rangePulse(pitch,index=1,inside=false){
       wake();
       if(!context)return;
-      tone(pitch,pitch*.38,.14,.16,0,'triangle');
-      tone(pitch*2.8,pitch*.8,.065,.095,0,'sine',.018);
-      burst('lowpass',pitch*12,.49,29/pitch);burst('highpass',pitch*16,.19,.074);
+      const f=pitch*(.947+.108*Math.random()),tail=[0,.17,.26,.48,.21,.13][index]||.2;
+      const size=index===5?.59:index===3?1.12:.91;
+      burst('highpass',3100+f*3,.21*size,.035,.5);
+      burst('bandpass',f*9,.55*size,tail*.67,.58);
+      burst('lowpass',f*3,.38*size,tail,.88);
+      tone(f*1.45,f*.32,.155*size,.103,0,'triangle');
+      tone(f*5.2,f*2,.027,.034,.22,'square',.048+Math.random()*.012);
+      for(const side of [-1,1])tone(f*1.7,f*.46,inside?.046:.023,tail,.54*side,'triangle',
+        (inside?.031:.093)+Math.random()*.04);
     },
     setTracks(files){
       const current=tracks[trackIndex];

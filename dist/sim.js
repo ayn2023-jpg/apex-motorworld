@@ -34,6 +34,10 @@ import {createRooms} from './rooms-nyc.js';
 
 const HANDLED=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','KeyR','KeyQ','KeyE','KeyH','KeyV','KeyM','KeyF','KeyB','KeyZ','KeyX','KeyK','KeyJ','KeyP','KeyL','KeyI','KeyU','KeyO','Comma','Period','KeyG','KeyT','KeyY','KeyN','Home']);
 for(const key of ['Enter','ShiftLeft','ShiftRight'])HANDLED.add(key);
+import {drivePose,cockpitArms} from './aim-rig.js';
+import {cars as garageCars} from './data.js';
+import {tuneCar} from './tuning.js';
+import {streetSeats} from './street-seats.js';
 function vehicleLog(id){
   const key='gt11.vehicle.v1.'+id;
   let meters=0,last=0;
@@ -355,7 +359,7 @@ function makeLamps(scene,size) {
       reverse.intensity=state.gear<0&&!state.parked?28*electrical:0;
     }
   }
-  return {update,get on(){return on;}};
+  return {update,dispose(){lights.removeFromParent();},get on(){return on;}};
 }
 
 function contactShadow() {
@@ -387,7 +391,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     options.shadowDetail=scale<.73?'off':'on';
   }
   tuneAutomatic(1);
-  const [visual,trafficModels]=await Promise.all([
+  let [visual,trafficModels]=await Promise.all([
     loadVehicleVisual(car,{cockpit:true}),
     course.openWorld?loadTrafficModels():[],
   ]);
@@ -421,18 +425,18 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   world.setSnow(winter.amount);
   const rain=rainEffect(scene,quality.rain);
   const tyreParticles=makeTyreParticles(scene,quality);
-  const effects=makeVehicleEffects(scene,quality,{...visual,car});
-  const lamps=makeLamps(scene,visual.size);
+  let effects=makeVehicleEffects(scene,quality,{...visual,car});
+  let lamps=makeLamps(scene,visual.size);
   const trafficRoot=new THREE.Group();scene.add(trafficRoot);
   const createTraffic=()=>makeTraffic(trafficRoot,course,quality,options.traffic,world.night,trafficModels,audio);
   let activeTraffic=open?createTraffic():null,trafficGraph=course.data?.traffic,
     trafficCenter=null,trafficRegion=course.data?.usingSurvey;
   const traffic=open?new Proxy({},{get:(_,prop)=>activeTraffic[prop]}):null;
   
-  const vehicle=createVehicle({...car,collisionWidth:visual.size.width,collisionLength:visual.size.length},course,traffic);
-  const state=vehicle.state;
+  let vehicle=createVehicle({...car,collisionWidth:visual.size.width,collisionLength:visual.size.length},course,traffic);
+  let state=vehicle.state;
   let otherVehicles;
-  const driver=driverAssistance(options,car);
+  let driver=driverAssistance(options,car);
   let radar=null,nextScan=0;
   state.damageEnabled=options.damageModel!=='off';
   state.driverAssist=driver.status;
@@ -453,7 +457,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   }:course.data?.getHeight;
   const screenRay=new THREE.Raycaster(),screenPointer=new THREE.Vector2();
   state.bodyWidth=visual.size.width;state.bodyLength=visual.size.length;
-  const logbook=vehicleLog(car.id);
+  let logbook=vehicleLog(car.id);
   state.odometer=logbook.meters;
   state.bodyMass=car.mass;state.bodyWheelbase=car.wheelbase;
   const trial=!open&&options.mode==='trial';
@@ -503,26 +507,104 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const limit=()=>rangeGear.length-(gearUnlocked?0:1);
   const patrol=open?patrolUnit(scene,cast,course,message):null;
   let startMotor=open?ignition(car):null,borrowed=null,entry=null,ride=null,recovery=escapeAssist(),resumeUntil=0;
-  function cancelEntry(){if(entry)entry.n.entering=false;entry=null;}
+  const home={car,visual,vehicle,driver};
+  const seats=streetSeats(scene,disposeScene,course);
+  let passenger=null,seatActor=null,routeRequested=null;
+  function retireCab(v){
+    v.root.removeFromParent();v.mirrors?.dispose();disposeScene(v.root);
+  }
+  function switchCab(next){
+    if(visual!==home.visual)retireCab(visual);
+    else visual.root.visible=false;
+    effects.dispose();lamps.dispose();logbook.close();
+    ({car,visual,vehicle,driver}=next);state=vehicle.state;
+    if(!visual.root.parent)scene.add(visual.root);
+    visual.root.visible=true;
+    effects=makeVehicleEffects(scene,quality,{...visual,car});effects.resize(canvas.height);
+    lamps=makeLamps(scene,visual.size);
+    logbook=vehicleLog(car.id);
+    Object.assign(state,{odometer:logbook.meters,bodyWidth:visual.size.width,bodyLength:visual.size.length,
+      bodyMass:car.mass,bodyWheelbase:car.wheelbase,driverAssist:driver.status,damageEnabled:options.damageModel!=='off'});
+    walker?.bind(vehicle,visual.doors);
+    radar=null;nextScan=0;
+  }
+  function restoreGarage(){
+    cancelEntry();passenger=routeRequested=borrowed=null;
+    if(visual!==home.visual)switchCab(home);
+  }
+  function cancelEntry(){
+    if(entry){
+      const {n,preview}=entry;n.entering=n.detailed=false;n.exitProgress=0;
+      if(preview)retireCab(preview);
+    }
+    entry=null;
+  }
   function nearbyVehicle(){
     if(!walker?.active||walker.inside||walker.busy||ride)return;
     const p=walker.pose;
-    return traffic.cars?.find(n=>!n.kind&&Math.abs(n.speed)<.85&&Math.abs(p.y-n.y)<1.55&&Math.hypot(n.x-p.x,n.z-p.z)<3.05);
+    let best=null,gap=3.25;
+    for(const n of traffic?.cars??[]){
+      if(n.curbStop||!n.carId||Math.abs(n.speed)>.85||Math.abs(p.y-n.y)>1.55)continue;
+      const d=Math.hypot(n.x-p.x,n.z-p.z);
+      if(d<gap){best=n;gap=d;}
+    }
+    return best;
   }
   function access(dt){
-    const n=nearbyVehicle();
-    if(!n||!enabled('KeyH')){cancelEntry();return;}
-    if(entry?.n!==n){
-      cancelEntry();entry={n,time:0};n.entering=true;addHeat(n.police?3:1);
+    const n=nearbyVehicle(),taxi=enabled('KeyJ')&&!n?.police;
+    if(!n||(!enabled('KeyH')&&!taxi)){cancelEntry();return;}
+    if(entry?.n!==n||entry.taxi!==taxi){
+      cancelEntry();
+      const base=garageCars.find(c=>c.id===n.carId);
+      if(!base)return;
+      const tune={paint:['pearl','silver','marine','vermilion','midnight','saffron','forest'][n.paintIndex],
+        tint:n.tint<-.25?'dark':n.tint>.45?'clear':'smoke',rims:n.id%2?'graphite':'silver',
+        tyres:n.id%5?'street':'sport',gearbox:n.id%4?'standard':'sprint'};
+      const spec=tuneCar(base,tune);
+      const job=entry={n,taxi,time:0,spec};n.entering=true;
+      loadVehicleVisual(spec,{cockpit:true}).then(v=>{
+        if(entry!==job||disposed){retireCab(v);return;}
+        job.preview=v;n.detailed=true;scene.add(v.root);
+        v.root.position.set(n.x,n.y+.04,n.z);v.root.rotation.y=n.yaw;
+        job.side=taxi?-1:1;
+        job.door=v.doors?.find(d=>d.front&&d.side===job.side);
+      }).catch(()=>{if(entry===job){cancelEntry();message('Car unavailable');}});
     }
-    entry.time+=dt;
-    const duration=n.police?6.8:2.35;
-    message((n.police?'Police cruiser':'Vehicle')+' · Hold H · '+Math.floor(entry.time/duration*100)+'%',.3);
-    if(entry.time<duration||!traffic.take(n))return;
-    cancelEntry();backToCar(true);
-    borrowed=n;startMotor=ignition(car,true);
-    Object.assign(state,{x:n.x,z:n.z,yaw:n.yaw,road:course.locate(n.x,n.z,n.y,n.yaw),v:0,lateral:0,rotation:0,gear:1,parked:false,throttle:0,brake:0});
-    cameraMode=0;cameraFresh=true;message('Forced ignition · starting',1.8);
+    if(!entry.preview){message('Loading cabin…',.3);return;}
+    const duration=taxi?1.45:n.police?6.8:2.35;
+    const t=Math.min(1,(entry.time+=dt)/duration);
+    const ramp=THREE.MathUtils.smoothstep;
+    if(!entry.opened&&t>.17){
+      entry.opened=true;audio.doorSound(!taxi);
+      if(!taxi){
+        const pane=entry.door?.hinge.children.find(o=>o.name==='Front door Glass');
+        if(pane){fx.windowBreak(pane,n.y);audio.glass();}
+        addHeat(n.police?3:1);
+      }
+    }
+    if(entry.door)entry.door.hinge.rotation.y=(entry.door.swing??entry.side)*ramp(t,.16,.38)*(1-ramp(t,.82,1))*1.05;
+    if(!taxi)n.exitProgress=ramp(t,.37,.68);
+    const board=ramp(t,.63,.96);
+    const actor=walker.actor;
+    if(actor){
+      const side=entry.side*(n.bodyWidth*.5+.58);
+      actor.root.position.lerp(new THREE.Vector3(n.x+Math.cos(n.yaw)*side,n.y,n.z-Math.sin(n.yaw)*side),ramp(t,0,.28));
+      actor.root.position.lerp(new THREE.Vector3(n.x+Math.cos(n.yaw)*entry.side*.38,n.y,n.z-Math.sin(n.yaw)*entry.side*.38),board);
+      actor.root.rotation.y=n.yaw-entry.side*1.38*(1-board);
+      actor.animate(dt,0,false,{board,reach:ramp(t,.14,.33)*(1-board)});
+    }
+    message((taxi?'Passenger · Hold J':'Enter · Hold H')+' · '+Math.floor(t*100)+'%',.3);
+    if(t<1)return;
+    if(!traffic.take(n)){cancelEntry();return;}
+    if(!taxi)seats.displace(n);
+    const {spec,preview:v}=entry;entry=null;
+    n.entering=false;n.detailed=false;
+    audio.doorSound(false);backToCar(true);
+    const next=createVehicle({...spec,collisionWidth:v.size.width,collisionLength:v.size.length},course,traffic);
+    switchCab({car:spec,visual:v,vehicle:next,driver:driverAssistance(options,spec)});
+    borrowed=n;passenger=taxi?n:null;routeRequested=null;startMotor=ignition(car,!taxi);
+    Object.assign(state,{x:n.x,z:n.z,yaw:n.yaw,road:course.locate(n.x,n.z,n.y,n.yaw),passenger:taxi});
+    cameraMode=0;cameraFresh=true;message(taxi?'Passenger · M destination · Cruise speed in Settings':'Forced ignition · starting',3);
   }
   function rearClear(){
     for(let d=1;d<6;d++){
@@ -552,8 +634,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(now-lastPulse<g.gap)return;
     if(reloadUntil)return;
     if(!ammo[gearIndex]){reload();return;}
-    lastPulse=now;addHeat(gameTime-lastOffense>2?1:.12);audio.rangePulse(g.pitch);ammo[gearIndex]--;
-    kickBack=Math.min(.085,kickBack+[0,.033,.026,.071,.029,.014][gearIndex]);
+    lastPulse=now;addHeat(gameTime-lastOffense>2?1:.12);audio.rangePulse(g.pitch,gearIndex,walker.inside);ammo[gearIndex]--;
+    kickBack=Math.min(.085,kickBack+[0,.033,.026,.071,.029,.014][gearIndex]*(.89+.22*Math.random()));
     fx.fire(gearModel,gearIndex,walker.position.y,walker.inside,!ammo[gearIndex]);
     if(!ammo[gearIndex])reload();
     camera.updateMatrixWorld();shotRay.layers.set(0);shotRay.layers.enable(6);shotRay.setFromCamera(center,camera);
@@ -614,7 +696,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(walker?.active){
       const {x,z,yaw,v}=walker.pose;
       Object.assign(race,{onFoot:true,x,z,yaw,speed:v,camera:0,canFly:false,district:course.district(x,z),
-        notice:noticeTime?notice:ride?ride.note:world.railroad?.near?.(walker.pose)>=0?'7 Line · J to board':nearbyVehicle()?'Hold H · Enter stopped vehicle':(!walker.inside&&!gearUnlocked&&nearbyRangeShop()?'Range shop · Press E to equip':walker.notice),
+        notice:noticeTime?notice:ride?ride.note:world.railroad?.near?.(walker.pose)>=0?'7 Line · J to board':nearbyVehicle()?'Hold H · Drive   /   Hold J · Passenger':(!walker.inside&&!gearUnlocked&&nearbyRangeShop()?'Range shop · Press E to equip':walker.notice),
         engineRPM:0,rpm:0,parked:false,driverAssist:null});
     }
     drawHud({...race,renderHeight:canvas.height,wanted:Math.ceil(wantedHeat),wantedLimit:heatLimit()});
@@ -657,15 +739,20 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     camera.updateProjectionMatrix();
   }
   function message(text,time=2) {notice=text;noticeTime=time;}
+  function prepareWalker(){
+    return walker??=createWalker({scene,course,vehicle,traffic,rooms:interiors,message,disposeScene,
+      doors:visual.doors,finishEntry:()=>backToCar(true)});
+  }
   async function stepOut(){
     if(!open||flight||boat||boarding||walker?.loading)return;
     if(Math.hypot(state.v,state.lateral)>.6||state.waterDepth>0){
       message('Stop on dry ground to step out');return;
     }
-    walker??=createWalker({scene,course,vehicle,traffic,rooms:interiors,message,disposeScene,
-      doors:visual.doors,finishEntry:()=>backToCar(true)});
+    prepareWalker();
     clearInput();driver.clear();radar=null;
-    lockLook();await walker.enter();
+    if(seatActor){cockpitArms(seatActor,false);seatActor.root.visible=false;}
+    seatActor=null;state.passenger=false;passenger=null;
+    lockLook();await walker.enter();if(walker.active)audio.doorSound(false);
     if(!walker.active||disposed)releaseLook();
     if(!disposed&&walker.active){
       recenter();accumulator=0;hudTime=-Infinity;effects.reset();tyreParticles.clear();
@@ -676,7 +763,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(ride&&!force)return;
     if(!walker?.active&&!walker?.loading)return;
     cancelEntry();ride=null;
+    const avatar=walker.actor;
     if(walker.leave(force)){
+      seatActor=avatar;audio.doorSound(false);
       setGear(0);releaseLook();
       camera.layers.set(0);recenter();clearInput();accumulator=0;hudTime=-Infinity;
       renderer.shadowMap.needsUpdate=true;
@@ -737,10 +826,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(walker.inLift||document.pointerLockElement!==canvas)return;
       if(dial.open){dial.move(e.movementX,e.movementY);return;}
       const speed=gearAim?(gearIndex===3?.00085:.0021):.0035;
-      if(!gearAim&&!rangeHud.hidden){
-        pointAt(clamp(center.x+e.movementX*1.4/canvas.clientWidth,-.083,.083),
-          clamp(center.y-e.movementY*1.4/canvas.clientHeight,-.09,.09));
-      }
+      pointAt();
       lookYaw-=clamp(e.movementX,-180,180)*speed;
       lookPitch=clamp(lookPitch+clamp(e.movementY,-180,180)*speed,-.58,1.02);return;
     }
@@ -764,7 +850,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     recenter();disarmMouse();winter.breakTrail();
     if(flight){flight.reset();keys.clear();effects.reset();message('Aircraft reset on '+flight.runway.name.split('/')[0]);return;}
     const s=open?undefined:state.road.s;
-    borrowed=null;startMotor=open?ignition(car):null;vehicle.reset(s);
+    restoreGarage();startMotor=open?ignition(car):null;vehicle.reset(s);
     driver.clear();radar=null;nextScan=0;
     keys.clear();padNeutralRequired=true;
     lastS=state.road.s;cameraFresh=true;
@@ -806,7 +892,6 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     message(state.parked?'Parking brake set':'Parking brake released',1.9);
   }
   function changeCamera() {
-    if(borrowed){cameraMode=cameraMode===0?2:0;recenter();return;}
     if(boat){boatCabin=!boatCabin;recenter();return;}
     if(flight)flightCamera=(flightCamera+1)%4;
     else cameraMode=(cameraMode+1)%3;
@@ -850,7 +935,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         e.preventDefault();if(!e.repeat){const result=walker.floorKey(e.code);if(!walker.inLift)lockLook();if(typeof result==='string')message(result);}return;
       }
       if(e.code==='Tab'){
-        e.preventDefault();if(!e.repeat&&!walker.busy){trigger=gearAim=false;dial.show(gearIndex,limit());audio.rangeSelect();}return;
+        e.preventDefault();if(!e.repeat&&!walker.busy){trigger=gearAim=false;lockLook();pointAt();dial.show(gearIndex,limit());audio.rangeSelect();}return;
       }
     }
     if(!HANDLED.has(e.code)||isDialogOpen()||e.target?.closest?.('select,input')||e.ctrlKey||e.metaKey||e.altKey) return;
@@ -953,7 +1038,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(manual&&e.code==='KeyE') vehicle.changeGear(1);
   }
   const keyup=e=>{
-    if(e.code==='Tab'&&dial.open){const i=dial.close();if(i>=0)setGear(i);else message('Find a range shop on the map');audio.rangeSelect();}
+    if(e.code==='Tab'&&dial.open){const i=dial.close();pointAt();lockLook();if(i>=0)setGear(i);else message('Find a range shop on the map');audio.rangeSelect();}
     keys.delete(e.code);
     if(e.code!=='KeyN'||cruisePressed===null)return;
     const held=performance.now()-cruisePressed;
@@ -1031,7 +1116,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function restart() {
     backToCar();
     if(flight){resetCar();return;}
-    borrowed=null;startMotor=open?ignition(car):null;vehicle.reset();
+    restoreGarage();startMotor=open?ignition(car):null;vehicle.reset();
     driver.clear();radar=null;nextScan=0;
     gameTime=0;flightTime=0;time=0;lap=1;lapDistance=0;checkpoint=0;invalid=false;travel=0;
     lastS=25;countdown=trial?3:0;notice='';noticeTime=0;cameraFresh=true;
@@ -1180,11 +1265,18 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     const wipers=wiperMode===0?(weather.rain>.64?2:weather.rain>.15?1:0):wiperMode-1;
     visual.update(state,walker?.active?0:cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),canOpenMap:open,trial,lap,groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
     updateGear();
-    if(borrowed){
-      visual.root.visible=false;
-      Object.assign(borrowed,{x:state.x,y:position.y,z:state.z,yaw:state.yaw,oldX:state.x,oldY:position.y,oldZ:state.z,oldYaw:state.yaw,
-        roll:borrowed.roll+state.v*dt/.33,wheelAngle:state.steer,braking:state.brake>.1,lightPhase:Math.floor(gameTime*7)%2,patrol:false});
-      borrowed.oldRoll=borrowed.roll;
+    const visibleSeat=!walker?.active&&!flight&&!boat;
+    if(open&&!walker&&visibleSeat&&dt>0){
+      prepareWalker().warmSeat().then(actor=>{
+        if(!disposed&&actor&&!walker.active&&!walker.loading&&!seatActor)seatActor=actor;
+      });
+    }
+    if(seatActor){
+      if(visibleSeat){
+        seatActor.root.visible=true;
+        drivePose(seatActor,visual,dt,gameTime,borrowed?.id??0,passenger?-1:1);
+        cockpitArms(seatActor,cameraMode===1);
+      }else if(!walker?.active)seatActor.root.visible=false;
     }
     if(walker?.active){
       if(walker.inLift)releaseLook();
@@ -1192,7 +1284,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(ride){
         ride.view(camera,orbitYaw,orbitPitch);
         world.update(camera,walker.position,gameTime,weather.rain,weather.fog,walker.pose,flightTime,fps);
-        ride.view(camera,orbitYaw,orbitPitch);traffic?.render(walker.pose,world.night,camera,borrowed);return;
+        ride.view(camera,orbitYaw,orbitPitch);traffic?.render(walker.pose,world.night,camera);return;
       }
       walker.cameraView(camera,orbitPitch-kickBack,cameraFloor,cameraWall,gearAim,armed(),gearAim&&gearIndex===3);
       aimBlend=THREE.MathUtils.damp(aimBlend,gearAim?1:0,19,dt);
@@ -1205,7 +1297,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
       world.update(camera,walker.position,gameTime,weather.rain,weather.fog,walker.pose,flightTime,fps);
       rain(camera.position,dt,weather.rain,walker.pose.v);
-      traffic?.render(walker.pose,world.night,camera,borrowed);
+      traffic?.render(walker.pose,world.night,camera);
       return;
     }
     const speed=Math.abs(state.v);
@@ -1220,6 +1312,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     } else {
       eye.copy(cameraMode===1?visual.driver:visual.hood);
       if(cameraMode===1){
+        if(passenger)eye.x=-eye.x;
         const step=Math.min(dt,.05);
         if(cameraFresh){lastGrade=slope;headBump=headVelocity=0;}
         headVelocity+=clamp((slope-lastGrade)*speed,-.6,.6)*.32-(15*headVelocity+93*headBump)*step;
@@ -1254,7 +1347,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     rain(camera.position,dt,weather.rain,speed);
     tyreParticles.update(position,state,dt,world.wetness??weather.rain);
     effects.update(position,state,dt,{wet:world.wetness??weather.rain,electric:car.profile==='electric'});
-    traffic?.render(state,world.night,camera,borrowed);
+    traffic?.render(state,world.night,camera);
   }
   function scheduleFrame(start=performance.now()) {
     if(uncapped()&&!document.hidden){frames.port2.postMessage(0);return;}
@@ -1299,7 +1392,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         ride.age+=dt;walker.actor.root.visible=false;
         walker.position.copy(ride.car.position);Object.assign(walker.pose,{x:walker.position.x,z:walker.position.z,y:walker.position.y,v:0,yaw:ride.car.rotation.y});
       }else{
-        walker.step(dt,enabled,pad,orbitYaw,armed());
+        walker.step(dt,enabled,pad,orbitYaw,armed()||document.pointerLockElement===canvas);
         if(dt>0)access(dt);
       }
     }
@@ -1355,6 +1448,16 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(dt>0&&!walker?.active){
       if(cruisePressed!==null&&keys.has('KeyN')&&performance.now()-cruisePressed>=3000){
         cruisePressed=null;toggleRoute();
+      }
+      if(passenger&&!flight&&!boat){
+        const nav=readNavigation();
+        if(!nav?.drivePath?.length)routeRequested=null;
+        if(nav?.drivePath?.length&&nav.meters>5&&routeRequested!==nav.label&&!startMotor){
+          driver.clear();state.parked=false;
+          message(driver.setRoute(state,nav),2);
+          if(driver.routing)routeRequested=nav.label;
+        }
+        input={...input,steer:0,throttle:0,brake:driver.routing?input.brake:1,assistedBrake:true,hand:false};
       }
       const trip=driver.routing?readNavigation():null;
       if(!flight&&!boat&&gameTime>=nextScan){
@@ -1441,6 +1544,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       }
       resize();
       setVisual(dt,weather);
+      seats.update(traffic,visual,walker?.active?walker.pose:state,!flight&&!boat&&!ride,passenger,dt,gameTime);
       winter.update(camera.position,dt,weather,flight||boat?null:state);
       const jet=world.airports?.sound(position)??0;
       if(flight){
@@ -1524,6 +1628,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     document.removeEventListener('visibilitychange',syncVisibility);
     host.removeEventListener('pointerdown',audio.wake);
     canvas.removeEventListener('webglcontextlost',contextLost);
+    cancelEntry();seats.dispose();
+    if(visual!==home.visual)home.visual.mirrors?.dispose();
     visual.mirrors?.dispose();
     otherVehicles?.dispose();
     disposeScene(scene);
@@ -1553,7 +1659,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const pointerOptions={signal:pointerEvents.signal};
   canvas.addEventListener('pointerdown',pointerDown,pointerOptions);
   canvas.addEventListener('mousedown',e=>{
-    if(!armed()||dial.open)return;
+    if(!armed()||dial.open||document.pointerLockElement!==canvas)return;
     if(e.button===2){gearAim=true;pointAt();}
     if(e.button===0){trigger=true;shoot();}
   },pointerOptions);
@@ -1561,7 +1667,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   document.addEventListener('pointerlockchange',()=>{
     const locked=document.pointerLockElement===canvas;
     canvas.style.cursor=locked?'none':'';
-    if(!locked){trigger=gearAim=false;pointAt();}
+    if(!locked){trigger=gearAim=false;pointAt();if(dial.open)dial.close();}
   },pointerOptions);
   canvas.addEventListener('wheel',cycleGear,{...pointerOptions,passive:false});
   canvas.addEventListener('pointermove',pointerMove,pointerOptions);

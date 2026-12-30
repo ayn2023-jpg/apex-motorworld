@@ -662,7 +662,7 @@
   border:1px solid #f3fbff52;backdrop-filter:blur(10px);
 }
 #lift-panel {top:24%;padding:16px 22px;border-radius:12px;font:600 18px/1.35 system-ui;letter-spacing:.05em}
-.gt-dial {width:min(65vh,70vw,550px);aspect-ratio:1;border-radius:50%;
+.gt-dial {top:50%;width:min(65vh,70vw,550px);aspect-ratio:1;border-radius:50%;
   background:repeating-conic-gradient(from -30deg,#b9d9f454 0 .4deg,#081525cf .5deg 60deg)}
 .gt-slot,.gt-choice {position:absolute;transform:translate(-50%,-50%);text-align:center;line-height:1.25}
 .gt-slot {width:25%;font-size:clamp(11px,1.9vh,16px);transition:color .09s,scale .09s}

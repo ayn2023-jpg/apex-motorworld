@@ -56,7 +56,7 @@ export function driverAssistance(settings,car={}){
       lostLane=ready||close?0:lostLane+dt;
       const headingError=ready?Math.abs(wrapAngle(lane.yaw-state.yaw)):0;
       const alignment=headingError>.23?clamp(10-headingError*6.6,4.1,8.6):Infinity;
-      target=ready?Math.min(routeLimit(lane),alignment):0;
+      target=ready?Math.min(routeLimit(lane),alignment,state.passenger?clamp(Number(settings.cruiseMph)||45,20,120)*mph:Infinity):0;
       if(close&&speed<.65){
         clear();status.event='Arrived at '+trip.label;status.cruise='Arrived';
         return {...input,throttle:0,brake:1};
