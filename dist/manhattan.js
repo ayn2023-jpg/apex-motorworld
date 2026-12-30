@@ -1,4 +1,6 @@
-import {frontage,opening,interiorBounds} from './city-front.js';
+import {registerShell} from './frontage-plan.js';
+import {streamStock,resetStock} from './hudson-props.js';
+import {fenestration,frontage,opening,interiorBounds} from './city-front.js';
 import {treeStand,streetDetails} from './city-models.js';
 import {surveyBuildings,extrudeParcels} from './survey-buildings.js';
 import {carveDoorways,releaseDoorways} from './rooms-nyc.js';
@@ -534,7 +536,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
     shader.uniforms.roofSnow=environment.snow;
     shader.uniforms.bricks={value:textures.masonry};
     shader.uniforms.curtainWall={value:textures.curtainWall};
-    shader.uniforms.portalFrame=frontage;shader.uniforms.portalSize=opening;shader.uniforms.interiorBounds=interiorBounds;
+    shader.uniforms.fenestration=fenestration;shader.uniforms.portalFrame=frontage;shader.uniforms.portalSize=opening;shader.uniforms.interiorBounds=interiorBounds;
     shader.uniforms.surveyRoof={value:aerial??textures.curtainWall};
     shader.uniforms.roofFrame={value:new THREE.Vector4(bounds.minX,bounds.minZ,bounds.width,bounds.depth)};
     if(!japan)Object.assign(shader.uniforms,{brickNormal:{value:textures.masonryNormal},
@@ -567,7 +569,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       uniform sampler2D bricks;
       uniform sampler2D curtainWall;
       uniform sampler2D surveyRoof;
-      uniform vec4 portalFrame,portalSize,interiorBounds;
+      uniform vec4 fenestration,portalFrame,portalSize,interiorBounds;
       ${japan?'':'uniform sampler2D brickNormal,brickRoughness,facadeRoughness;'}
       uniform vec4 roofFrame;
       float facadeRandom(vec2 v) {
@@ -583,10 +585,12 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
         float heightHere=p.y-portalSize.x;
         float u=abs(dot(off,vec2(portalFrame.w,-portalFrame.z)));
         float inward=-dot(off,portalFrame.zw);
-        if(u<interiorBounds.x&&inward>.04&&inward<interiorBounds.y&&heightHere>-interiorBounds.w&&heightHere<interiorBounds.z)discard;
-        bool door=portalSize.w>.5&&u<portalSize.z;
-        bool bay=u>portalSize.z&&u<portalSize.y&&heightHere>.36&&heightHere<2.48;
-        if(abs(dot(off,portalFrame.zw))<.24&&heightHere>-.08&&heightHere<2.62&&(door||bay))discard;
+        if(u<interiorBounds.x&&inward>.035&&inward<interiorBounds.y&&heightHere>-interiorBounds.w&&heightHere<interiorBounds.z)discard;
+        float slab=fenestration.x;
+        float dy=mod(heightHere,slab);
+        bool door=portalSize.w>.5&&u<portalSize.z&&heightHere<2.62;
+        bool bay=(heightHere>=slab||u>=portalSize.z)&&u<portalSize.y&&dy>fenestration.z&&dy<fenestration.w;
+        if(abs(inward)<.18&&heightHere>-.025&&heightHere<slab*fenestration.y&&(door||bay))discard;
       }
       float vertical=1.-smoothstep(.16,.65,abs(fn.y));
       vec3 tangent=normalize(vec3(-fn.z+.00001,0.,fn.x));
@@ -608,6 +612,12 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       height=mix(height,max(0.,p.y-14.),empire);
       float along=dot(p,tangent);
       vec2 cell=vec2(along/bay,mix(max(0.,height-3.6)/floorHeight+.15,(height-.22)/2.86,residential));
+      if(portalSize.y>0.){
+        vec2 q=p.xz-portalFrame.xy;
+        if(abs(dot(q,portalFrame.zw))<.18&&abs(dot(q,vec2(portalFrame.w,-portalFrame.z)))<portalSize.y){
+          cell.y=(p.y-portalSize.x)/fenestration.x;
+        }
+      }
       vec2 f=fract(cell);
       vec2 cellPixel=fwidth(cell);
       vec2 aa=clamp(cellPixel,vec2(.004),vec2(.18));
@@ -977,6 +987,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
   if(!data.leftHandTraffic)carveDoorways(geometry,tile,data);
   geometry.computeVertexNormals();
   const mesh=new THREE.Mesh(geometry,mat);
+  registerShell(mesh);
   mesh.castShadow=true;mesh.receiveShadow=true;
   return {mesh,surveyed,footprint};
 }
@@ -1646,7 +1657,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   const night=options.daylight==='night';
   const day=options.daylight==='day';
   const mood=night?{sky:[0x101e39,0x456580,0xb4d3f5],sun:[.34,.40,-.75]}:day?
-    {sky:[0x457fae,0xb0c8d7,0xffebcb],sun:[-.55,.68,.48]}:{sky:[0x515f99,0xf39994,0xffbd8c],sun:[-.64,.37,.62]};
+    {sky:[0x2577c5,0xb1e5ef,0xfffaf1],sun:[-.37,.91,.29]}:{sky:[0x515f99,0xf39994,0xffbd8c],sun:[-.64,.37,.62]};
   const cycling=options.daylight==='cycle';
   const environment={wet:{value:0},snow:{value:0},night:{value:night?1:0},clock:{value:0},cycling};
   const aerial=data.aerial?await loadAerialTexture(data.aerial,renderer).catch(error=>{
@@ -1662,19 +1673,20 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   scene.background=baseFog.clone();
   scene.fog=new THREE.Fog(baseFog,40,2450);
   const {sky,uni}=makeSky(mood,quality,night,14300);
-  const dayHorizon=new THREE.Color(0xb0c8d7),duskHorizon=new THREE.Color(0xf18d97),nightHorizon=new THREE.Color(0x29394f);
-  const daySky=new THREE.Color(0x457fae),nightSky=new THREE.Color(0x0b142c);
-  const noonSun=new THREE.Color(0xffebcb),eveningSun=new THREE.Color(0xffa269);
+  const dayHorizon=new THREE.Color(0xb1e5ef),duskHorizon=new THREE.Color(0xf18d97),nightHorizon=new THREE.Color(0x29394f);
+  const daySky=new THREE.Color(0x2577c5),nightSky=new THREE.Color(0x0b142c);
+  const noonSun=new THREE.Color(1,.96,.88),eveningSun=new THREE.Color(0xffa269);
   const river=makeRiver(mood,environment,data);
   river.visible=!data.readBuildings||data.edgeCoast;
   const debris=makeDebris(scene,data.getHeight);
   const updateSkyline=makeSkyline(scene,data,quality,environment);
   const sun=new THREE.DirectionalLight(mood.sky[2],day?3.55:2.7);
+  if(day){sun.color.copy(noonSun);uni.lightColor.value.copy(noonSun);}
   const sunlight=new THREE.Vector3(...mood.sun).normalize().multiplyScalar(490);
   sun.castShadow=true;
   sun.shadow.mapSize.set(quality.shadow,quality.shadow);
   Object.assign(sun.shadow.camera,{left:-91,right:91,top:91,bottom:-91,near:8,far:995});
-  sun.shadow.normalBias=.21;sun.shadow.bias=-.00017;
+  sun.shadow.normalBias=.085;sun.shadow.radius=1.15;sun.shadow.bias=-.00017;
   const fill=new THREE.HemisphereLight(night?0x9bb3ea:0xc7e3ff,night?0x302a37:0x8b7666,night?.76:1.65);
   const coverage=!data.leftHandTraffic&&aerial?{
     columns:Math.ceil(meta.width/meta.tileSize),rows:Math.ceil(meta.depth/meta.tileSize),
@@ -1891,7 +1903,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     uni.zenith.value.lerp(wetFog,rain*.45).lerp(denseFog,airFog*.46);
     scene.background.copy(surveyView?wetFog:uni.horizon.value);
     const haze=clamp(rain*.55+airFog*.94,0,1);
-    scene.fog.near=mix(flying?mix(4500,680,haze):mix(210,12,haze),8,airFog);
+    scene.fog.near=mix(flying?mix(4500,680,haze):mix(120,12,haze),8,airFog);
     const horizonRange=quality.ratio>=2?7900:quality.ratio>=1.4?6500:4900;
     const distanceScale=viewDistances[options.viewDistance]??1;
     scene.fog.far=(flying?mix(night?47500:62000,29000,haze):mix(night?horizonRange*.93:horizonRange,1500,haze)*(.70+.30*detailScale))*distanceScale;
@@ -1899,10 +1911,12 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     if(surveyView){scene.fog.near=camera.position.y*.96;scene.fog.far=camera.far*1.46;}
     scene.fog.color.copy(uni.horizon.value);
     const darkness=environment.night.value;
-    sun.intensity=mix(day||cycling?3.96:3.48,.52,darkness)*(1-rain*.69-fog*.23);
+    const noon=day?1:cycling?THREE.MathUtils.smoothstep(uni.sunDir.value.y,.22,.85):0;
+    sun.intensity=mix(mix(3.48,10,noon),.52,darkness)*(1-rain*.69-fog*.23);
     fill.intensity=mix(1.81,.72,darkness)*(1-rain*.29);
     const gold=4*darkness*(1-darkness)*(1-haze);
-    fill.groundColor.setRGB(.63-.54*darkness+.22*gold,.42-.36*darkness+.056*gold,.295-.22*darkness);
+    fill.color.setRGB(.28-.15*darkness,.34-.17*darkness,.44-.12*darkness);
+    fill.groundColor.setRGB(.55-.46*darkness+.22*gold,.44-.38*darkness+.056*gold,.30-.23*darkness);
     structures.light.emissiveIntensity=.05+4*dusk(darkness);
     structures.lamps.update(carPosition,clock,darkness);
     river.userData.materials[0].uniforms.waterSun.value.copy(sunlight).normalize();
@@ -1911,6 +1925,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     river.update(camera.position,carPosition,clock,uni.horizon.value,vehicle,scene.fog.far);
     airports.update(carPosition,flightTime,environment.wet.value,vehicle?.aircraft?vehicle:null);
     railroad.update(carPosition,flightTime);
+    streamStock(scene,camera.position);
     if(!flying||altitude<45)streetSigns(carPosition);
     marinaMotion?.(clock,environment.wet.value);
     const elapsed=clamp(clock-lastTime,0,.13);
@@ -1989,7 +2004,8 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     }
   }
   function dispose() {
-    isDisposed=true;
+    isDisposed=true;resetStock(scene);
+    for(const item of resident)item.details?.removeFromParent();
     controller.abort();
     coverage?.texture.dispose();
     if(!data.leftHandTraffic)for(const item of resident)releaseDoorways(item.tile,data);

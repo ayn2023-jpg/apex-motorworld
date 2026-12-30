@@ -33,8 +33,8 @@ void main(){
   vec3 c=finiteRGB(sample4.rgb);
   float l=dot(c,Y);
   if(first){
-    float knee=smoothstep(.70,1.32,l);
-    c*=knee*max(l-.68,0.)/max(l,.001);
+    float knee=smoothstep(1.85,2.25,l);
+    c*=knee*max(l-2.,0.)/max(l,.001);
   }
   gl_FragColor=vec4(c,first?min(l,2.):sample4.a);
 }`;
@@ -105,8 +105,8 @@ void main(){
   vec4 indirectLight=gather?texture2D(indirectMap,st):vec4(0.,0.,0.,1.);
   float l=dot(c,Y);
   float dark=(1.-smoothstep(.02,.38,blur.a))*(1.-smoothstep(.08,.5,l));
-  c=(c*indirectLight.a+indirectLight.rgb)*(1.+.28*dark)+.053*finiteRGB(blur.rgb);
-  c=aces(finiteRGB(groundMist(c))*1.68);
+  c=(c*indirectLight.a+indirectLight.rgb)*(1.+.28*dark)+.043*finiteRGB(blur.rgb);
+  c=aces(finiteRGB(groundMist(c))*1.18);
   l=clamp(dot(c,Y),0.,1.);
   vec3 tone=mix(vec3(.946,1.006,1.08),vec3(1.055,1.005,.938),smoothstep(.12,.73,l));
   c*=mix(tone,vec3(1.),smoothstep(.72,.98,l));
@@ -116,8 +116,8 @@ void main(){
   vec3 v=c-l;
   float s=min(1.,min((1.-l)/max(.0001,max(v.r,max(v.g,v.b))),l/max(.0001,-min(v.r,min(v.g,v.b)))));
   c=vec3(l)+v*s;
-  gl_FragColor=vec4(clamp(c,0.,1.),1.);
-  #include <colorspace_fragment>
+  // This is the sole display transfer, all earlier passes stay linear.
+  gl_FragColor=vec4(pow(clamp(c,0.,1.),vec3(1./2.2)),1.);
 }`;
 
 export function hudsonLight(renderer,quality={}){
@@ -126,7 +126,7 @@ export function hudsonLight(renderer,quality={}){
   if(!renderer.extensions.has('EXT_color_buffer_float'))return {
     draw:(scene,camera)=>renderer.render(scene,camera),dispose(){}
   };
-  const target=(depth=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:depth,
+  const target=(depth=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGBAFormat,internalFormat:'RGBA16F',depthBuffer:depth,
     ...(depth?{depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)}:{})});
   const basePerformance=quality.performance;
   const hdr=target(true),snapshot=target(true),gi=target();

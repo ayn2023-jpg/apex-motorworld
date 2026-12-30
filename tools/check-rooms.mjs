@@ -1,6 +1,7 @@
 import {goods} from '../dist/market-stock.js';
 import {retailPlan} from '../dist/market.js';
 import {cutAt} from '../dist/city-front.js';
+import {registerShell,assertNoShellInteriorOverlap,frontagePlan} from '../dist/frontage-plan.js';
 import {stock} from '../dist/handheld-stock.js';
 import {cityWalker} from '../dist/city-walker.js';
 import assert from 'node:assert/strict';
@@ -161,11 +162,28 @@ const data={meta:{tileSize:240},getHeight:()=>0,getCell:(x,z)=>z>0?3:5};
 const tile={x:0,z:0},scene=new THREE.Scene(),geo=new THREE.BufferGeometry();
 geo.setAttribute('position',new THREE.Float32BufferAttribute([-4,-.2,0,4,-.2,0,4,26,0,-4,-.2,0,4,26,0,-4,26,0],3));
 for(const [name,value] of [['facadeStyle',.543],['localRise',26]])geo.setAttribute(name,new THREE.Float32BufferAttribute(Array(6).fill(value),1));
+geo.computeVertexNormals();
+const facade=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+registerShell(facade);
 carveDoorways(geo,tile,data);
 const rooms=createRooms({scene,course:{data}}),p=new THREE.Vector3(0,0,2);
 const move=()=>rooms.move(p.clone(),p,.2);
 move();await new Promise(resolve=>setImmediate(resolve));
 assert.match(move().notice,/Walk in/);
+assert.notEqual(facade.geometry,geo);
+for(const x of [-.72,0,.72])for(const h of [.15,1.45,2.36]){
+  const ray=new THREE.Raycaster(new THREE.Vector3(x,h,1),new THREE.Vector3(0,0,-1),0,2);
+  assert.equal(ray.intersectObject(facade).length,0,'survey triangle blocking door');
+}
+assert.ok(new THREE.Raycaster(new THREE.Vector3(0,10,1),new THREE.Vector3(0,0,-1)).intersectObject(facade).length);
+const bad=new THREE.Mesh(new THREE.BoxGeometry());
+assert.throws(()=>assertNoShellInteriorOverlap([bad],.94),/clearance/);
+for(const width of [2.08,3.5,6,14,42,100])for(const offset of [0,.28])for(const n of [1,2,51]){
+  if(offset&&width<=10)continue;
+  const g=frontagePlan({width,offset,levels:51},{step:3.22,half:width/2,large:true,kind:'mall'},n);
+  assert.ok(g.front>0&&g.deck===(n===51?1:2));
+  assert.ok(g.windows.every(p=>p.floor>1||Math.abs(p.x)-p.w/2>=g.door-.001));
+}
 const windowRay=new THREE.Raycaster(new THREE.Vector3(1.30,1.4,2),new THREE.Vector3(0,0,-1),0,3);
 windowRay.layers.enable(6);
 assert.ok(rooms.shatter(windowRay),'street-facing glass must be breakable before entry');
@@ -231,6 +249,13 @@ await new Promise(resolve=>setImmediate(resolve));
 tower.drive({x:0,z:17,road:{y:0}},.3);
 const lobby=tower.lobby;
 assert.ok(lobby&&!tower.space);
+assert.ok(lobby.shops.length>=6);
+for(const shop of lobby.shops){
+  const ray=new THREE.Raycaster(new THREE.Vector3(shop.x-shop.s*1.25,1.45,shop.z),new THREE.Vector3(shop.s,0,0),0,3.28);
+  ray.layers.set(6);lobby.root.updateMatrixWorld(true);
+  assert.equal(ray.intersectObjects(lobby.panes).length,0,'shop opening obstructed by glass');
+  assert.equal(tower.wallHit(ray),undefined,'retail doorway is open');
+}
 assert.ok(!cutAt(new THREE.Vector3(0,1.5,-4)));
 go(0,2);
 assert.ok(go(0,1.42).inside);

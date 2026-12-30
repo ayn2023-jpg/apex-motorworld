@@ -39,14 +39,8 @@ export function fixtures(room,roof,office=false){
   }
   for(const s of [-1,1]){
     for(let i=4;i<d-2;i+=7)prop('modern_ceiling_lamp_01',1.67,s*(w-6.9),roof-.18,-i,0,true);
-    const x=s*(w-3.83);
-    room.counters.push({x,z:-4.4,d:.96,w:4});
-    prop('lightbulb_01',.36,x,3.04,-4.4,0,true);
-    prop('computer_screen',.74,x,.97,-4.6,-s*Math.PI/2);
-    prop('computer_keyboard',.51,x-s*.25,.97,-4.56,-s*Math.PI/2);
-    prop('computer_mouse',.12,x-s*.25,.97,-4.17,-s*Math.PI/2);
-    prop('classic_laptop',.68,x,.97,-3.12,-s*Math.PI/2);
-    prop('prop_computer',.69,x,.97,-5.76,-s*Math.PI/2);
+    const x=s*(w-2.57);
+    prop('lightbulb_01',.36,x,room.step-.08,-2.42,0,true);
   }
 }
 

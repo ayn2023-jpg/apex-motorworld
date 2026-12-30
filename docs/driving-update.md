@@ -1,6 +1,13 @@
-## GT 1:1 Hudson · 1.10.15
+## GT 1:1 Hudson · 1.10.16
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.15/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in Hudson.
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.16/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in Hudson.
+
+### Hudson storefronts and daylight
+
+- Walk through wider mall entrances between breakable panes. Find checkout counters beside the openings and browse stocked shelves.
+- Nearby buildings use a shared layout for exterior cutouts, interior walls and window heights. Roof equipment needs a level roof surface.
+- The new [prop catalog](https://github.com/ayn2023-jpg/apex-motorworld/blob/windows-installer/dist/assets/hudson/PROP_MANIFEST.json) includes 1,250 CC0 models. Nearby selections stream in as needed, with instance sharing and distance limits. [Source packs and credits](https://github.com/Papyszoo/CC0-Public-Domain-Models).
+- Choose **Day** for a higher sun, cooler shadows, warm bounce lighting and a higher bloom threshold. Actual frame rate depends on hardware and scene density.
 
 ### Driving assistance and traffic
 

@@ -1,3 +1,4 @@
+import {validatePassages} from './frontage-plan.js';
 import {windowDebris} from './window-debris.js';
 import {expose,cutAt,frontWall,mountDoors,animateDoors,cabin} from './city-front.js';
 import {district,furnishFloor,mallProps} from './city-floors.js';
@@ -66,6 +67,7 @@ export function entrances(geometry,data){
     }
   }
   const doors=Array.from(selected.values()),matches=new Map();
+  for(const d of doors)d.geometry=geometry;
   for(const d of doors)if(geometry.userData.shop)d.shop=geometry.userData.shop;
   for(const d of doors){
     d.span=Math.max(d.width,d.right-d.left);
@@ -132,7 +134,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       const lit=color==='#FFE3A7';
       palette.set(color,new THREE.MeshStandardMaterial({color,roughness:.61,emissive:lit?color:0,emissiveIntensity:lit?1.1:0}));
     }
-    const m=new THREE.Mesh(unit,palette.get(color));
+    const m=new THREE.Mesh(unit,palette.get(color));m.receiveShadow=true;
     m.scale.set(w,h,d);m.position.set(x,y,z);group.add(m);return m;
   }
   const fill=furniture(box,paint,library,state);
@@ -219,13 +221,13 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
         const dist=Math.hypot(p.x-a.x,p.z-a.z);
         if(dist>38||Math.abs(p.y-a.y)>6)continue;
         found.add(a);
-        if(!doorways.has(a))doorways.set(a,door(a));
         const score=dist-(a===preview&&dist>5?Math.min(driving?6:1.5,dist*.28):0);
         if(score<best&&local(a,p)[1]>-.35){nearest=a;best=score;}
       }
     }
-    for(const [a,d] of doorways)if(!found.has(a)){removeDoor(d);doorways.delete(a);}
-    if(preview&&preview!==nearest)destroyRoom();
+    for(const [a,d] of doorways)if(!found.has(a)||a!==nearest){removeDoor(d);doorways.delete(a);}
+    if(preview&&(preview!==nearest||best>=30))destroyRoom();
+    if(!preview)for(const [a,d] of doorways){removeDoor(d);doorways.delete(a);}
     if(ready&&best<29&&!room&&nearest){
       const site=nearest;
       const mount=()=>{
@@ -233,6 +235,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
         queued=null;
         site.levels=floorsFor(site);
         build(1,site);preview=site;
+        if(!doorways.has(site))doorways.set(site,door(site));
       };
       if(driving&&globalThis.requestIdleCallback){
         if(queued!==site){
@@ -257,7 +260,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     const {half,depth,step}=mallSize(a);
     const root=groupAt(a,a.y+step*(n-1));
     const light=new THREE.PointLight(0xffe4b0,9,8);light.position.set(0,2.43,-3);
-    root.add(light,new THREE.HemisphereLight(0xfff8ed,0x9b8b78,1.15));
+    root.add(light,new THREE.HemisphereLight(0xfff8ed,0x9b8b78,.68));
     const content=new THREE.Group();root.add(content);
     const room={root,light,ramps:[],content,index,half,depth,step,rayGlass,large:half>3};
     Object.assign(room,{site:a,floor:n,broken,unit,plaster,key:a.id+'/'+n,levels:a.levels,resources:[],panes:[],kind:district(a,n,plan,plans[choose(a,1)])});
@@ -271,16 +274,16 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     else{
     const home=plan.category==='home'||plan.category==='penthouse';
     for(const [y,color,cut] of [[-.08,home?'#906848':'#7B7E80',n>1?-1:0],[2.92,'#E2E1DC',n<a.levels?1:0]]){
-      if(!cut)box(root,5.25,.15,8.46,0,y,-4.16,color);
+      if(!cut)box(root,5.12,.15,8.36,0,y,-4.18,color);
       else{
-        box(root,5.25,.15,5.21,0,y,-2.535,color);
+        box(root,5.12,.15,5.14,0,y,-2.57,color);
         box(root,3.7,.15,3.25,-cut*.775,y,-6.765,color);
         box(root,.31,.15,3.25,cut*2.47,y,-6.765,color);
         box(root,1.3,.17,3.25,cut*1.7,y+cut*3.2,-6.765,color);
       }
     }
     for(const s of [-1,1]){
-      const side=box(root,.13,3,8.5,s*2.55,1.43,-4.14,wall);
+      const side=box(root,.13,3,8.34,s*2.55,1.43,-4.17,wall);
       side.material=plaster;
       box(root,.08,.13,8.45,s*2.46,.07,-4.18,'#312F30');
       if(s===-1&&a.levels===1)box(root,5.17,3,.14,0,1.43,s===1?.12:-8.34,wall);
@@ -305,6 +308,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       cabin(room,lift);
     }
     frontWall(room,a,n,box,wall,glass,broken);
+    validatePassages(room);
     room.panes.forEach((p,i)=>{
       p.userData.key??=room.key+'/pane/'+i;
       p.visible=!broken.has(p.userData.key);
@@ -479,7 +483,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     let stair=0;
     if(chair){x=chair.x;z=chair.z;}
     else{
-      x=clamp(x,-half+(large?1.85:.33),half-(large?1.85:.33));
+      x=clamp(x,-half+(room.kind==='mall'?.39:large?1.85:.33),half-(room.kind==='mall'?.39:large?1.85:.33));
       if(level===1&&z>-.39&&!passage(x)&&local(a,from)[1]>-.39)x=local(a,from)[0];
       z=clamp(z,-depth+(lift?.open&&Math.abs(x)<.86?-1.85:.54),passage(x)?1.65:-.39);
       if(room.void){
@@ -488,6 +492,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       }
       for(const r of room.ramps)if(Math.abs(x-r.x)<.96&&z<r.start-.36&&z>r.start-r.run-.21)[x,z]=local(a,from);
       for(const o of room.objects){
+        if(o.pane&&!o.pane.visible)continue;
         if(large){
           if(Math.abs(x-o.x)<o.d*.5+.21&&Math.abs(z-o.z)<o.w*.5+.2)[x,z]=local(a,from);
           continue;
@@ -507,7 +512,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       }
     }
     const height=chair?(chair.height>1.2?.31:0):0;
-    const sill=Math.abs(z)<.54&&passage(x)===2?.37*(1-THREE.MathUtils.smoothstep(Math.abs(z),.09,.54)):0;
+    const sill=Math.abs(z)<.54&&passage(x)===2?(room.grid.sill+.01)*(1-THREE.MathUtils.smoothstep(Math.abs(z),.09,.54)):0;
     place(a,to,x,z,room.root.position.y+height+stair+sill);
     const hit=near(x,z);
     const prop=carried?' · G put back':!chair&&nearbyProp(x,z)?' · G pick up '+nearbyProp(x,z).type.split('_').join(' '):'';

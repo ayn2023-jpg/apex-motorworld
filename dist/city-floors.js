@@ -1,3 +1,4 @@
+import {slot} from './hudson-props.js';
 import * as T from './vendor/three.module.js';
 import {placeModel,tabletop} from './city-models.js';
 import {merchandise} from './market.js';
@@ -71,7 +72,7 @@ export function furnishFloor(r,a,n,box,fill){
           desk++;
         }
       }
-      prop('filing-cabinet',s*6,-d+1,.85);
+      slot(root,'office',s*6,0,-d+1,1.15,h-.38);
       prop('printer',s*7.6,-d+1,.86);
       prop('whiteboard',s*7,-d+.24,2,1.32);
       prop('water-cooler',s*2,-d+2,.58);
@@ -107,12 +108,12 @@ export function furnishFloor(r,a,n,box,fill){
           prop('environment_plate',u,z+dir*.29,.29,.79);
           prop('cutlery-set',u+.22,z+dir*.27,.17,.8);
         }
-        prop('menu',u-.35,z+.26,.18,.8);
+        slot(root,'dining',u-.35,.8,z+.26,.26,.31);
         prop('condiment-bottles',u-.31,z,.2,.8);
         prop('napkin-dispenser',u+.31,z,.21,.8);
         prop('cafe-pendant-lamp',u,z,.62,h-1.18);
       }
-      prop('decoration_plant1',s*2,-d+2,.84);
+      slot(root,'greens',s*2,0,-d+2,.84,1.36);
     }
   }else{
     const suites=[];
@@ -140,61 +141,42 @@ export function furnishFloor(r,a,n,box,fill){
     }
     r.tick=dt=>suites.forEach(s=>s.tick(dt));
   }
-  for(const side of [-1,1])for(let z=-2;z>-d+3;z-=6)prop('potted_plant',side*(w-1.06),z,.78);
+  for(const side of [-1,1])for(let z=-2;z>-d+3;z-=6)slot(root,'greens',side*(w-1.06),0,z,.78,1.26);
 }
 
 export function mallProps(r){
   const {root,half:w,depth:d,layout}=r;
   r.jobs=[];
-  for(const s of [-1,1]){
-    const x=s*(w-4);
-    for(let z=-5,j=0;z>-d+4;z-=6.4,j++){
-      const name=['cash_register','clothes-rack','stylized-mannequin','vending-machine','atm'][j?1+(j+layout.theme)%4:0];
-      if(!j){
-        placeModel(root,name,x,-3.65,.45,.98,-s*Math.PI/2);
-        const prop=merchandise(r,layout.theme%2?'food':'ceramics',x+.19*s,-4.24,.98,.22);
-        r.jobs.push({x:x+s*.98,z:-4.22,yaw:-s*Math.PI/2,role:'cashier',prop});
-
-      }else if(j<4){
-        merchandise(r,j===1?layout.goods:s<0?'seating':'market',x,z,0,1.1,-s*Math.PI/2);
-        r.objects.push({x,z,w:1.12,d:1.12});
-      }else placeModel(root,name,x,z,1.04,0,-s*Math.PI/2);
-    }
-    const display=s*(w-3.55-layout.shift),line=-1.84;
-    placeModel(root,'office-desk',display,line,1.64);
-    r.objects.push({x:display,z:line,d:1.64,w:.82});
-    const cleaner=s<0&&(layout.theme===2||layout.theme===4||r.floor>1);
-    if(cleaner){
-      const prop=merchandise(r,'tools',display,line,.76,.28,0,false,'','all_purpose_cleaner');
-      r.jobs.push({x:display,z:line-.98,yaw:0,role:'cleaner',prop});
-    }
-    for(const offset of (cleaner?[-.54,.54]:[-.54,0,.54]))merchandise(r,['tools','decor','ceramics','food','decor'][layout.theme],display+offset,line,.76,.32,0,true);
-    placeModel(root,'trashcan',s*(w-1.6),-1.6,.51);
-    if(d>30){
-      const u=s*(w-3.2);
-      placeModel(root,'cafe-table',u,-d+5.5,1.03);
-      for(const end of [-1,1])placeModel(root,'bar-stool',u+end*.89,-d+5.5,.48);
-      r.objects.push({x:u,z:-d+5.5,d:2.36,w:1.1});
-    }
-    placeModel(root,'wet-floor-sign',s*2.7,-2.2,.41);
-    placeModel(root,'street-planter',s*(w-4),-d+2,1.07);
+  for(const {x,z,s,u,line,k} of r.shops){
+    if(z>-19){
+      placeModel(root,'cash_register',u+s*.33,line,.42,.94,-s*Math.PI/2);
+      const prop=merchandise(r,k===2?'food':'ceramics',u-s*.39,line,.94,.24,0,true);
+      r.jobs.push({x:u,z:line+.8,yaw:Math.PI,role:'cashier',prop});
+    }else slot(root,'retail',u,.94,line,.42,.56);
   }
-  if(r.floor===1&&layout.theme!==2){
-    const z=-d*.54;
-    const arcade=layout.theme===1,stalls=layout.theme===3;
-    for(const s of [-1,1]){
-      const x=s*(arcade?1.84:stalls?1.5:.95);
-      const at=z+(arcade?s*1.8:stalls?-1.9:0);
-      const kind=['furniture','games','decor','market','seating'][layout.theme];
-      merchandise(r,kind,x,at,0,1.38,s*Math.PI*.5);
-      r.objects.push({x,z:at,d:1.42,w:1.42});
-      if((arcade||stalls)&&d>29){
-        merchandise(r,kind,x,at+3.8,0,1.38,s*Math.PI*.5);
-        r.objects.push({x,z:at+3.8,d:1.42,w:1.42});
+  for(const s of [-1,1]){
+    if(d>31&&w>=15){
+      const u=s*(w-6.78);
+      placeModel(root,'cafe-table',u,-d+3,1.03);
+      for(const end of [-1,1])placeModel(root,'bar-stool',u+end*.89,-d+3,.48);
+      r.objects.push({x:u,z:-d+3,d:2.36,w:1.1});
+    }
+    slot(root,'greens',s*(w-5.1),0,-1.33,.87,1.35);
+  }
+  if(r.floor===1&&d>27){
+    const at=-d*.56;
+    if(layout.theme===2){
+      placeModel(root,'fountain',0,at,3.35);
+      r.objects.push({x:0,z:at,d:3.35,w:3.35});
+    }else for(const side of [-1,1]){
+      const x=side*2.12;
+      if(layout.theme===1){
+        slot(root,'shelf',x,0,at,1.26,1.9,side*Math.PI*.5);
+        r.objects.push({x,z:at,d:1.3,w:1.3});
+      }else{
+        slot(root,'bench',x,0,at,1.92,1.08,side*Math.PI/2);
+        r.objects.push({x,z:at,d:.82,w:1.92});
       }
     }
-  }else if(r.floor===1&&d>27){
-    placeModel(root,'fountain',0,-d*.55,3.35);
-    r.objects.push({x:0,z:-d*.55,d:3.35,w:3.35});
   }
 }

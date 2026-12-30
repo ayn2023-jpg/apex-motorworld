@@ -37,8 +37,8 @@ export function streamSky(scene,edition,options) {
     }
     void main(){
       vec3 ray=normalize(direction);float h=max(0.,ray.y), facing=max(0.,dot(ray,sunDir));
-      vec3 horizon=mix(mix(vec3(.52,.67,.78),vec3(.53,.78,.98),skyBlue),mix(vec3(.88,.24,.39),vec3(1.09,.45,.2),pow(facing,4.)),sunset*(.57+.43*facing));
-      vec3 zenith=mix(mix(vec3(.068,.31,.72),vec3(.067,.34,.80),skyBlue),vec3(.195,.151,.372),sunset);
+      vec3 horizon=mix(mix(vec3(.53,.79,.9),vec3(.54,.83,.98),skyBlue),mix(vec3(.88,.24,.39),vec3(1.09,.45,.2),pow(facing,4.)),sunset*(.57+.43*facing));
+      vec3 zenith=mix(mix(vec3(.026,.17,.56),vec3(.034,.21,.68),skyBlue),vec3(.195,.151,.372),sunset);
       vec3 sky=mix(horizon,zenith,sqrt(h));sky=mix(sky,vec3(.012,.024,.052)+.024*(1.-h),night);
       sky+=vec3(1.,.74,.48)*(pow(facing,9000.)*3.+pow(facing,33.)*.16)*(1.-night)*(1.-rain);
       ${edition?`if(night>.01&&h>.01){

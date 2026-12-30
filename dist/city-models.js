@@ -1,8 +1,10 @@
+import {slot} from './hudson-props.js';
 import {stock as handheld} from './handheld-stock.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 
 const loader=new GLTFLoader(),stock=new Map();
+const streetSites=new Set();
 export function model(name){
   if(!stock.has(name)){
     const url=new URL('./assets/'+(name.startsWith('handheld/')?name:'city/'+name)+'.glb',import.meta.url);
@@ -45,12 +47,20 @@ export function streetDetails(tile,data,parent){
     'hot-dog-cart','detail_dumpster_closed','newspaper-stand','bus-stop-shelter','sign_no_parking','street-name-sign',
     'subway-station-entrance','scaffolding','street-light','taxi'];
   const widths=[1.8,.62,.7,1.7,1.1,.43,.31,2.35,2,2.6,4,.64,1.25,6.5,5.2,2.15,4.45];
-  let placed=0;
+  const existing=[];let placed=0;
+  streetSites.add(existing);
+  parent.addEventListener('removed',()=>streetSites.delete(existing));
+  function nearby(x,z,k){
+    for(const block of streetSites)for(const e of block)
+      if((x-e.x)**2+(z-e.z)**2<(e.k===k?144:10.24))return true;
+    return false;
+  }
   for(let i=0;i<96&&placed<8;i++){
     const x=tile.x*size+6+(seed+i*37)%(size-12);
     const z=tile.z*size+6+(seed*3+i*61)%(size-12);
     if(data.getCell(x,z)!==3)continue;
     const k=(seed+i)%stock.length;
+    if(nearby(x,z,k))continue;
     for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
       if(data.getCell(x+dx*2.1,z+dz*2.1)!==2)continue;
       const along=k===13||k===16;
@@ -60,10 +70,15 @@ export function streetDetails(tile,data,parent){
         return data.getCell(x+dz*u+dx*v,z-dx*u+dz*v)===3;
       }));
       if(!clear)continue;
-      placeModel(parent,stock[k],x,z,widths[k],data.getHeight(x,z),Math.atan2(dx,dz)+(along?Math.PI/2:0));
-      if(!placed){
+      const y=data.getHeight(x,z),yaw=Math.atan2(dx,dz)+(along?Math.PI/2:0);
+      existing.push({x,z,k});
+      if(placed%2&&reach>.46){
+        const role=['street','vendor','alley','tree','tools','transit','street'][(seed+i)%7];
+        slot(parent,role,x,y,z,Math.min(1.54,2*reach),role==='tree'?4.5:1.65,yaw);
+      }else placeModel(parent,stock[k],x,z,widths[k],y,yaw);
+      if(!placed&&!nearby(x+dx*3.5,z+dz*3.5,-1)){
         const mx=x+dx*3.5,mz=z+dz*3.5;
-        if(data.getCell(mx,mz)===2)placeModel(parent,'prop_manhole_cover',mx,mz,.68,data.getHeight(mx,mz)+.035);
+        if(data.getCell(mx,mz)===2){existing.push({x:mx,z:mz,k:-1});placeModel(parent,'prop_manhole_cover',mx,mz,.68,data.getHeight(mx,mz)+.035);}
       }
       placed++;break;
     }
