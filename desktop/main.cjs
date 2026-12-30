@@ -160,9 +160,10 @@ async function openGame() {
   });
   await window.loadURL(origin + '/');
   if (smoke) {
+    // The previous install seeds 87 mph on the 319 km/h Vesper, which rounds to 44%.
     if(process.argv.includes('--seed-profile')){
       await window.webContents.executeJavaScript(`
-        for(const [id,value] of [['units','mph'],['volume','39'],['profile-cruiseMph','87']]){
+        for(const [id,value] of [['units','mph'],['volume','39'],['profile-cruisePercent','44']]){
           const field=document.getElementById(id);
           field.value=value;
           field.dispatchEvent(new Event('input',{bubbles:true}));
@@ -175,7 +176,7 @@ async function openGame() {
       const restored=await window.webContents.executeJavaScript(`
         document.getElementById('units').value==='mph' &&
         document.getElementById('volume').value==='39' &&
-        document.getElementById('profile-cruiseMph').value==='87'
+        document.getElementById('profile-cruisePercent').value==='44'
       `);
       if(!restored)throw new Error('Driver profile lost during installation.');
     }

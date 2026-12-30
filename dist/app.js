@@ -56,13 +56,15 @@ if (/\bXbox\b/i.test(navigator.userAgent)) {
 }
 choices.landingAirport=['KJFK','KLGA'];
 for(const key of ['pedestrians','buildingInteriors','shuffle','aeb','laneAssist','blindSpot','damageModel','ducking'])choices[key]=['on','off'];
-const preferences={...defaults,...old,...read(settingsKey)};
+const savedProfile=read(settingsKey)??{};
+const preferences={...defaults,...old,...savedProfile};
 if(preferences.track==='sapporo')preferences.track='japan';
 const savedCar=preferences.car;
 for (const [key,values] of Object.entries(choices)) if (!values.includes(preferences[key])) preferences[key]=defaults[key];
 if (!Number.isFinite(Number(preferences.volume))) preferences.volume=defaults.volume;
 for(const key of ['musicMix','engineMix','effectsMix'])preferences[key]=String(clamp(Number(preferences[key])||0,0,100));
-const oldSpeed=Number(preferences.cruiseMph);
+const oldSpeed=savedProfile.cruisePercent==null?Number(preferences.cruiseMph):NaN;
+if(!Number.isFinite(Number(preferences.cruisePercent)))preferences.cruisePercent=defaults.cruisePercent;
 const legacyTarget=oldSpeed*160.9344/(cars.find(c=>c.id===preferences.car)?.top||260);
 preferences.cruisePercent=String(clamp(Math.round(Number.isFinite(oldSpeed)?legacyTarget:Number(preferences.cruisePercent)),0,100));
 delete preferences.cruiseMph;
