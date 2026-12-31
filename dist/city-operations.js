@@ -39,10 +39,25 @@ export function escapeAssist(){
  };
 }
 
-export function patrolUnit(scene,cast,course,message){
- let unit,officer,loading=false,disposed=false,returning=false,elapsed=0;
+export function canSpot(course,n,p){
+ if(!n||!p||p.airborne||p.inside)return false;
+ const map=course.data?.usingSurvey?course.data.survey:course.data;
+ const dx=p.x-n.x,dz=p.z-n.z,d=Math.hypot(dx,dz),y=n.y??0,dy=(p.road?.y??p.y??0)-y;
+ if(!Number.isFinite(d)||d>85||Math.abs(dy)>3+d*.24||
+   (d>2.4&&dx*Math.sin(n.yaw)+dz*Math.cos(n.yaw)<.42*d))return false;
+ for(let s=.55;s<d;s+=.55){
+   const t=s/d,x=n.x+dx*t,z=n.z+dz*t;
+   if(map?.getCell?.(x,z)===5||map?.getHeight?.(x,z)>y+1.52+dy*t)return false;
+ }
+ return true;
+}
+export function decayWanted(heat,hiddenSeconds,visible,dt){
+ return hiddenSeconds>24&&!visible?Math.max(0,heat-.16*dt):heat;
+}
+export function patrolUnit(scene,cast,course,message,arrest){
+ let contact=0,stalled=0,unit,officer,loading=false,disposed=false,returning=false,elapsed=0;
  function board(){
-   if(unit)unit.officerOut=false;
+   contact=stalled=0;if(unit)unit.officerOut=false;
    unit=null;returning=false;elapsed=0;
    if(officer)officer.root.visible=false;
  }
@@ -50,7 +65,7 @@ export function patrolUnit(scene,cast,course,message){
    const distance=n=>Math.hypot(n.x-p.x,n.z-p.z);
    if(unit&&!cars.includes(unit))board();
    if(!unit&&wanted&&!p.airborne&&Math.abs(p.v)<5){
-     const car=cars.find(n=>n.police&&!n.entering&&n.speed<3&&distance(n)<24&&Math.abs(n.y-p.road.y)<2);
+     const car=cars.find(n=>n.police&&!n.entering&&n.speed<3&&distance(n)<24&&canSpot(course,n,p)&&Math.abs(n.y-p.road.y)<2);
      if(!car)return;
      if(!officer){
        if(!loading){
@@ -65,13 +80,19 @@ export function patrolUnit(scene,cast,course,message){
        }
        return;
      }
+     const offset=(car.bodyWidth??1.92)/2+.9;
+     const exit=[1,-1].map(side=>({x:car.x+Math.cos(car.yaw)*offset*side,z:car.z-Math.sin(car.yaw)*offset*side})).find(q=>
+       [1,2,3,4,6,7].includes(course.data.getCell(q.x,q.z))&&Math.abs(course.data.getHeight(q.x,q.z)-car.y)<.48&&
+       !course.blocked?.(q.x,q.z,car.yaw,{collisionWidth:.52,collisionLength:.52,roadY:car.y})&&
+       !cars.some(c=>c!==car&&Math.hypot(c.x-q.x,c.z-q.z)<1.55));
+     if(!exit)return;
      unit=car;unit.officerOut=true;officer.root.visible=true;
-     officer.root.position.set(car.x+Math.cos(car.yaw)*1.5,car.y,car.z-Math.sin(car.yaw)*1.5);
+     officer.root.position.set(exit.x,car.y,exit.z);officer.root.rotation.y=car.yaw;
      message('Police · Officer approaching',2);
    }
    if(!unit)return;
    elapsed+=dt;
-   if(!wanted||distance(unit)>34||p.airborne||Math.abs(p.v)>7||elapsed>24)returning=true;
+   if(!wanted||!inSight(p)&&elapsed>1.75||distance(unit)>34||p.airborne||Math.abs(p.v)>7||elapsed>24)returning=true;
    const q=officer.root.position,target=returning?unit:p,dx=target.x-q.x,dz=target.z-q.z,d=Math.hypot(dx,dz);
    if(returning&&(d<1.7||elapsed>36)){board();return;}
    const speed=d>1.6?Math.min(4.5,d*1.4):0,yaw=Math.atan2(dx,dz);
@@ -83,9 +104,14 @@ export function patrolUnit(scene,cast,course,message){
      if(Math.abs(y-q.y)>.72||![1,2,3,4,6,7].includes(course.data.getCell(x,z)))continue;
      q.set(x,y,z);moved=true;break;
    }
+   stalled=speed&&!moved?stalled+dt:0;
+   if(stalled>1.8){if(returning){board();return;}returning=true;stalled=0;}
+   contact=!returning&&p.onFoot&&d<1.68&&inSight(p)?contact+dt:0;
+   if(contact>1.35&&arrest){arrest();returning=true;contact=0;}
    officer.animate(dt,moved?speed:0,false,{reach:!returning&&d<2?.8:0});
  }
- return {update,dispose(){disposed=true;board();if(officer)cast.remove(officer);}};
+ function inSight(p){return !!unit&&canSpot(course,{...officer.root.position,yaw:officer.root.rotation.y},p);}
+ return {update,inSight,dispose(){disposed=true;board();if(officer)cast.remove(officer);}};
 }
 
 // Segment versus an expanded vehicle footprint, including the distance between frames.

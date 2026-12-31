@@ -10,16 +10,16 @@ import {buildRangeModel,rangeGear} from './range-gear.js';
 
 import {sidewalks,crossing,work,clockOut} from './street-life.js';
 
-export function streetCast({crowds=true,scene,renderer,camera,course,audio,disposeScene,message,fx,struck}){
+export function streetCast({crowds=true,scene,renderer,camera,course,audio,disposeScene,message,fx,struck,report}){
   let anchors=[],block='',cursor=0,survey=null,rescan=0,lobby=null;
   const actors=[],loader=new GLTFLoader(),point=new T.Vector3(),box=new T.Box3();
   let density=1,wait=0,next=0,loading=false,disposed=false,voice=0;
-  let space=null,previousLine=-1,hiding=false;
+  let reportAt=0,space=null,previousLine=-1,hiding=false;
   const local=new T.Vector3(),body={collisionLength:.42,collisionWidth:.45,roadY:0};
   const data=()=>course.data?.usingSurvey?course.data.survey:course.data;
   const litter=[];
   function loose(a,drop=false){
-    a.itemKey=null;
+    a.stopSpeech?.();a.itemKey=null;
     const obj=a.item;if(!obj)return;
     a.item=null;
     if(!drop||!obj.visible){obj.removeFromParent();return;}
@@ -210,6 +210,9 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
         a.root.position.copy(point);
       }
       a.routeTime=0;a.pause=0;
+      if(report&&a!==hit&&!a.armed&&!a.brave&&a.index%3===0&&performance.now()>reportAt){
+        reportAt=performance.now()+12000;report();message('Witness calling police',1.8);
+      }
       a.mode=a.armed?'return':a.brave&&a!==hit?'fight':'flee';a.time=4+Math.random()*5;a.urgency=.84+Math.random()*.32;a.evade=(Math.random()-.5)*1.25;
       if(a===hit){
         a.hit=.58;a.life--;fx.spatter(a.root.position,a.root.position.y);
@@ -225,7 +228,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       const pool=speaker.mode==='fight'||speaker.mode==='return'?[0,1,5]:speaker===hit?[0,3,6]:[2,3,4,5,6,7];
       const choices=pool.filter(k=>k!==previousLine);
       previousLine=choices[Math.floor(Math.random()*choices.length)];
-      audio.shout(speaker.female,previousLine);
+      audio.shout(speaker.female,previousLine,speaker);
     }
     return !!hit;
   }
@@ -432,7 +435,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       a.down=0;a.life=0;
       if(v===player){offense(Math.abs(speed)>9?2:1);v.v*=.94;}
       else v.speed*=.54;
-      if(voice<=0){audio.shout(a.female,3);voice=2;}
+      if(voice<=0){audio.shout(a.female,3,a);voice=2;}
     }
   }
   return {impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};

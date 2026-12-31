@@ -18,7 +18,7 @@ import { makeVehicleEffects } from './vehicle-effects.js?v=28';
 import { keepChaseClear, lookAround, mouseFlightAxis, orbitCamera } from './camera-rig.js';
 
 import { driverAssistance } from './driver-assist.js?v=31';
-import {ignition,escapeAssist,patrolUnit} from './city-operations.js';
+import {ignition,escapeAssist,patrolUnit,decayWanted} from './city-operations.js';
 import {nearestStreet} from './road-navigation.js?v=30';
 import {watchRenderer} from './render-watch.js';
 import { frameBudget } from './frame-budget.js';
@@ -487,11 +487,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     fx.hit(walker.pose);health-=amount;kickBack=.048;
     if(health<=0){backToCar();health=100;message('Recovered at your vehicle',3);}
   }
-  const dial=weaponDial(rangeHud),cast=open?streetCast({crowds:options.pedestrians!=='off',scene,renderer,camera,course,audio,disposeScene,message,fx,struck}):null;
+  const dial=weaponDial(rangeHud),cast=open?streetCast({crowds:options.pedestrians!=='off',scene,renderer,camera,course,audio,disposeScene,message,fx,struck,report:()=>addHeat(.25)}):null;
   const shotRay=new THREE.Raycaster(),center=new THREE.Vector2();
   let trigger=false,lookYaw=0,lookPitch=0,aimBlend=0,hitTime=-Infinity;
   const limit=()=>rangeGear.length-(gearUnlocked?0:1);
-  const patrol=open?patrolUnit(scene,cast,course,message):null;
+  const patrol=open?patrolUnit(scene,cast,course,message,()=>{wantedHeat=0;backToCar();message('Detained · Returned to vehicle',3);}):null;
   let startMotor=open?ignition(car):null,borrowed=null,entry=null,ride=null,recovery=escapeAssist(),resumeUntil=0;
   const home={car,visual,vehicle,driver};
   const seats=streetSeats(scene,disposeScene,course);
@@ -1425,8 +1425,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         trafficGraph=course.data.traffic;trafficRegion=course.data.usingSurvey;trafficCenter={x:pose.x,z:pose.z};
       }
       if(!walker?.active&&traffic.crossedRed(state,gameTime,!!flight||!!boat))addHeat(1);
-      const subject=walker?.active?{...walker.pose,road:{y:walker.pose.y},bodyWidth:.6,bodyLength:.6,airborne:!!ride||walker.inside}:state;
-      if(gameTime-lastOffense>24&&!traffic.inSight(subject))wantedHeat=Math.max(0,wantedHeat-dt*.16);
+      const subject=walker?.active?{...walker.pose,onFoot:true,road:{y:walker.pose.y},bodyWidth:.6,bodyLength:.6,airborne:!!ride||walker.inside}:state;
+      if(wantedHeat&&gameTime-lastOffense>24)wantedHeat=decayWanted(wantedHeat,gameTime-lastOffense,traffic.inSight(subject)||patrol?.inSight(subject),dt);
       traffic.update(dt,flight?{...flight.state,airborne:true}:boat?{...boat.state,airborne:true}:subject,gameTime,Math.ceil(wantedHeat),Math.max(world.wetness??weather.rain,winter.amount.value*.70),options.pursuit!=='off');
       if(!flight&&!boat){
         const cars=traffic.cars??[];

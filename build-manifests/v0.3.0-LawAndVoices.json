@@ -1,0 +1,197 @@
+{
+  "id": "v0.3.0-LawAndVoices",
+  "base": "Hudson 1.10.16",
+  "scope": "Tracked dist and desktop payload, excluding installer runtime",
+  "files": 15785,
+  "bytes": 1669449427,
+  "groups": {
+    "runtime": {
+      "files": 345,
+      "bytes": 20623872
+    },
+    "BARLOW-LICENSE.txt": {
+      "files": 1,
+      "bytes": 4470
+    },
+    "aircraft": {
+      "files": 8,
+      "bytes": 2472490
+    },
+    "ajigasawa": {
+      "files": 46,
+      "bytes": 371879
+    },
+    "alpine.jpg": {
+      "files": 1,
+      "bytes": 106741
+    },
+    "asphalt-color.webp": {
+      "files": 1,
+      "bytes": 287848
+    },
+    "asphalt-normal.webp": {
+      "files": 1,
+      "bytes": 452634
+    },
+    "asphalt-rough.webp": {
+      "files": 1,
+      "bytes": 113262
+    },
+    "barlow-400.ttf": {
+      "files": 1,
+      "bytes": 104068
+    },
+    "barlow-600.ttf": {
+      "files": 1,
+      "bytes": 108348
+    },
+    "barlow-condensed-700i.ttf": {
+      "files": 1,
+      "bytes": 112196
+    },
+    "barlow-condensed-800.ttf": {
+      "files": 1,
+      "bytes": 110296
+    },
+    "canyon.jpg": {
+      "files": 1,
+      "bytes": 131397
+    },
+    "cars": {
+      "files": 71,
+      "bytes": 734527558
+    },
+    "city-concrete.webp": {
+      "files": 1,
+      "bytes": 189258
+    },
+    "city": {
+      "files": 112,
+      "bytes": 117387919
+    },
+    "coast.jpg": {
+      "files": 1,
+      "bytes": 63519
+    },
+    "credits.txt": {
+      "files": 1,
+      "bytes": 10170
+    },
+    "facade-glass.webp": {
+      "files": 1,
+      "bytes": 20252
+    },
+    "fonts": {
+      "files": 4,
+      "bytes": 611636
+    },
+    "garage-mod-example.json": {
+      "files": 1,
+      "bytes": 251
+    },
+    "gear": {
+      "files": 9,
+      "bytes": 4331764
+    },
+    "grass-color.webp": {
+      "files": 1,
+      "bytes": 339738
+    },
+    "gt-materials": {
+      "files": 9,
+      "bytes": 9660512
+    },
+    "gt11.ico": {
+      "files": 1,
+      "bytes": 16351
+    },
+    "handheld": {
+      "files": 316,
+      "bytes": 12620929
+    },
+    "hero.jpg": {
+      "files": 1,
+      "bytes": 278676
+    },
+    "hudson": {
+      "files": 1251,
+      "bytes": 50294948
+    },
+    "imported": {
+      "files": 10,
+      "bytes": 5685421
+    },
+    "interiors": {
+      "files": 10,
+      "bytes": 13403532
+    },
+    "manhattan": {
+      "files": 12352,
+      "bytes": 182795360
+    },
+    "mark.png": {
+      "files": 1,
+      "bytes": 952
+    },
+    "market": {
+      "files": 245,
+      "bytes": 268995459
+    },
+    "masonry.webp": {
+      "files": 1,
+      "bytes": 78948
+    },
+    "miyako": {
+      "files": 148,
+      "bytes": 2397317
+    },
+    "morioka": {
+      "files": 195,
+      "bytes": 2893172
+    },
+    "muroran": {
+      "files": 143,
+      "bytes": 1034652
+    },
+    "mutsu": {
+      "files": 178,
+      "bytes": 1877270
+    },
+    "nyc-launcher.jpg": {
+      "files": 1,
+      "bytes": 198404
+    },
+    "nyc-pbr": {
+      "files": 9,
+      "bytes": 640152
+    },
+    "people": {
+      "files": 25,
+      "bytes": 226763113
+    },
+    "rock-color.webp": {
+      "files": 1,
+      "bytes": 177044
+    },
+    "rock-height.webp": {
+      "files": 1,
+      "bytes": 28522
+    },
+    "sand-color.webp": {
+      "files": 1,
+      "bytes": 189812
+    },
+    "sapporo": {
+      "files": 202,
+      "bytes": 4036794
+    },
+    "sarabetsu": {
+      "files": 72,
+      "bytes": 515253
+    },
+    "vegetation": {
+      "files": 1,
+      "bytes": 2385268
+    }
+  }
+}

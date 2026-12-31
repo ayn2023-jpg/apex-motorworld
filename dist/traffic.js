@@ -1,3 +1,4 @@
+import {canSpot} from './city-operations.js';
 import {crossSection,gapAvailable} from './road-rules.js';
 import * as THREE from './vendor/three.module.js';
 import { cars as garage, clamp, mix, random, wrapAngle } from './data.js';
@@ -387,7 +388,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   const renderPool=assets.length?drawPool(scene,max+responseSize[6]+1,night,assets):()=>{};
   let countLimit=assets.length?max:0;
   const signalBuckets=new Map(),signalAt=new Set(),arms=new Map();
-  let clock=0,serial=0,pursuitLevel=0,dispatchTime=-Infinity,roadWetness=0;
+  let lastSeen=null,clock=0,serial=0,pursuitLevel=0,dispatchTime=-Infinity,roadWetness=0;
   let pursuitCosts=new Map();
   let previousPosition=null,lastRed=-Infinity;
   const airside=(x,z,level)=>{
@@ -594,7 +595,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       const forwardExit=available.some(r=>r.end!==npc.route.start&&pursuitCosts.has(r.end));
       for(const option of available){
         const heading=Math.abs(wrapAngle(option.yaw-npc.route.yaw));
-        const base=pursuitCosts.get(option.end)??(125+Math.hypot(graph.points[option.end][0]-player.x,graph.points[option.end][1]-player.z)*.17);
+        const base=pursuitCosts.get(option.end)??(125+Math.hypot(graph.points[option.end][0]-(lastSeen??player).x,graph.points[option.end][1]-(lastSeen??player).z)*.17);
         const cost=base+option.length/Math.max(8,option.limit)+heading*.7+(option.end===npc.route.start?(forwardExit?75:6):0);
         if(cost<score){score=cost;best=option;}
       }
@@ -803,7 +804,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     const closing=playerVX*fx+playerVZ*fz-npc.speed;
     const oncoming=playerNear&&playerAlong>0&&playerAlong<34&&Math.abs(playerAcross)<2.6&&closing<-8;
     const catching=playerNear&&playerAlong>-Math.min(100,17+closing*3.3)&&playerAlong<1.8&&Math.abs(playerAcross)<3.14&&closing>5.1;
-    const emergency=npc.police&&pursuitLevel>0&&playerNear;
+    const emergency=npc.police&&pursuitLevel>0&&playerNear&&canSpot(course,npc,player);
     if(emergency||npc.direct){
       const result=directPursuit(npc,dt,player,time,emergency,nearby);
       if(result!==null)return result;
@@ -1065,16 +1066,19 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   }
 
   function inSight(player){
-    return npcs.some(n=>n.police&&Math.hypot(n.x-player.x,n.z-player.z)<85);
+    return npcs.some(n=>n.police&&!n.officerOut&&canSpot(course,n,player));
   }
 
   function update(dt,player,time,wanted=0,wet=0,patrol=false) {
     clock=time;
     roadWetness=clamp(wet,0,1);
     pursuitLevel=wanted;
-    if(wanted&&!player.airborne&&time-dispatchTime>.58){dispatch(player);dispatchTime=time;}
+    if(wanted&&!player.airborne&&time-dispatchTime>.58){
+      if(!lastSeen||inSight(player))lastSeen={...player};
+      dispatch(lastSeen);dispatchTime=time;
+    }
     if(!wanted){
-      pursuitCosts.clear();dispatchTime=-Infinity;
+      lastSeen=null;pursuitCosts.clear();dispatchTime=-Infinity;
       for(const n of npcs)if(n.police&&n.retired===undefined&&!patrol)n.retired=time;
     }else for(const n of npcs)if(n.police)n.retired=undefined;
     if(!ready){ready=true;for(let i=0;i<countLimit;i++)pickSpawn(player,true);}

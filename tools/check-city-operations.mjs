@@ -38,3 +38,11 @@ rail.update(new Vector3(),35);assert.ok(!rider.exit());
 let previous=schedule(7000,0).center;
 for(let i=1;i<15000;i++){const run=schedule(7000,i/10);assert.ok(Math.abs(run.center-previous)<1.71);previous=run.center;}
 console.log('Boroughs, ignition, reverse interlock, swept collision, officer pursuit and rail tests passed');
+import {canSpot,decayWanted} from '../dist/city-operations.js';
+assert.ok(canSpot(course,unit,p));
+assert.ok(!canSpot(course,unit,{...p,z:-7}));
+assert.ok(!canSpot(course,unit,{...p,airborne:true}));
+assert.ok(!canSpot({data:{getCell:(x,z)=>z>3&&z<4?5:3}},unit,p));
+assert.equal(decayWanted(5,44,true,1),5);
+let stars=5;for(let t=0;t<60;t+=.05)stars=decayWanted(stars,t,false,.05);
+assert.equal(stars,0);

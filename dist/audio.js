@@ -252,17 +252,55 @@ export function makeAudio(volume,initialMix={}) {
     tone(940,610,gain,.63,pan,'triangle',.53);
   }
   const streetVoices=new Map();
-  async function shout(female,index){
-    wake();if(!context||!active)return false;
+  const speaking=new Set();
+  let serial=0;
+  async function shout(female,index,actor){
+    wake();if(!context||!active||speaking.size>=4||actor?.stopSpeech)return false;
     const key=index>=4?'react-'+Number(female):female?'street-b':'street-a';
+    const jaws=[];
+    let source,filter,gain,frame,ended=false;
+    function finish(){
+      if(ended)return;
+      ended=true;speaking.delete(finish);
+      if(actor?.stopSpeech===finish)actor.stopSpeech=null;
+      if(frame)cancelAnimationFrame(frame);
+      for(const [array,i] of jaws)array[i]=0;
+      if(source){source.onended=null;try{source.stop();}catch{}source.disconnect();}
+      filter?.disconnect();gain?.disconnect();
+    }
+    speaking.add(finish);
+    if(actor)actor.stopSpeech=finish;
     try{
-      if(!streetVoices.has(key))streetVoices.set(key,fetch(new URL('./assets/people/'+key+'.wav',import.meta.url))
-        .then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b)));
+      if(!streetVoices.has(key))streetVoices.set(key,fetch(new URL('./assets/people/'+key+'.ogg',import.meta.url))
+        .then(r=>{if(!r.ok)throw Error('Voice '+r.status);return r.arrayBuffer();}).then(b=>context.decodeAudioData(b)));
       const clip=await streetVoices.get(key);
-      if(!active||context.state==='closed')return false;
-      const source=context.createBufferSource();source.buffer=clip;source.connect(fxBus);
-      source.start(0,2.5*(index%4),2.44);return true;
-    }catch(e){streetVoices.delete(key);console.warn('Street audio',e);return false;}
+      if(ended||!active||context.state==='closed'){finish();return false;}
+      const profile=actor?(actor.voiceId??=serial++%1000):serial++%1000;
+      const pitch=.95+(profile*317%1000)/9990;
+      source=context.createBufferSource();source.buffer=clip;source.playbackRate.value=pitch;
+      filter=context.createBiquadFilter();filter.type='peaking';filter.Q.value=.84;
+      filter.frequency.value=1020+(profile*673%1000)*1.15;filter.gain.value=-1.4+(profile*107%1000)*.0028;
+      gain=context.createGain();
+      const t=context.currentTime,offset=2.5*(index%4),length=2.44/pitch;
+      gain.gain.setValueAtTime(0,t).linearRampToValueAtTime(.19,t+.012).setValueAtTime(.19,t+length-.055).linearRampToValueAtTime(0,t+length);
+      source.connect(filter).connect(gain).connect(fxBus);
+      source.onended=finish;source.start(t,offset,2.44);
+      actor?.root?.traverse(o=>{
+        const i=o.morphTargetDictionary?.jawOpen??o.morphTargetDictionary?.JawOpen??o.morphTargetDictionary?.mouthOpen;
+        if(i!=null&&o.morphTargetInfluences)jaws.push([o.morphTargetInfluences,i]);
+      });
+      if(jaws.length){
+        const samples=clip.getChannelData(0);
+        const animate=()=>{
+          if(ended)return;
+          const k=Math.floor((offset+(context.currentTime-t)*pitch)*clip.sampleRate);let power=0;
+          for(let j=0;j<512;j+=4)power+=(samples[k+j]??0)**2;
+          for(const [array,i] of jaws)array[i]=Math.min(.7,Math.sqrt(power/128)*4);
+          frame=requestAnimationFrame(animate);
+        };animate();
+      }
+      return true;
+    }catch(e){finish();streetVoices.delete(key);console.warn('Street audio',e);return false;}
   }
   return {wake,tick,horn,siren,shout,
     glass(){if(context){burst('highpass',3450,.32,.44);tone(2210,1740,.052,.21);tone(3710,3560,.038,.23,0,'sine',.09);}},
@@ -315,8 +353,8 @@ export function makeAudio(volume,initialMix={}) {
       if(!paused)mediaError="";
       playback();
     },
-    setActive(value){active=value;if(master)target(master.gain,value?volume*.78:0,.063);playback();},
-    dispose(){loaded++;if(coverUrl)URL.revokeObjectURL(coverUrl);if(media){media.pause();media.removeAttribute('src');media.load();}if(url)URL.revokeObjectURL(url);
+    setActive(value){active=value;if(!value)speaking.forEach(end=>end());if(master)target(master.gain,value?volume*.78:0,.063);playback();},
+    dispose(){active=false;speaking.forEach(end=>end());loaded++;if(coverUrl)URL.revokeObjectURL(coverUrl);if(media){media.pause();media.removeAttribute('src');media.load();}if(url)URL.revokeObjectURL(url);
       if(context&&context.state!=='closed')context.close().catch(()=>{});}};
 }
 
