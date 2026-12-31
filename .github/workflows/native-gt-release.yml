@@ -79,10 +79,12 @@ jobs:
       - name: Build the Windows installer
         shell: pwsh
         run: ./tools/build-browser-windows.ps1 -ElectronZip $env:BROWSER_ELECTRON_ZIP -ReleaseVersion $env:BUILD_VERSION -TestInstaller
-      - name: Verify installation and uninstall
+      - name: Verify clean installation and installed size
+        timeout-minutes: 6
         shell: pwsh
         run: |
           $testDir = Join-Path $env:RUNNER_TEMP 'GT11-Install-Verification'
+          "GT_TEST_DIR=$testDir" >> $env:GITHUB_ENV
           New-Item "$testDir/_internal" -ItemType Directory -Force | Out-Null
           Set-Content "$testDir/_internal/obsolete-native-test.txt" 'obsolete'
           $setup = Start-Process -FilePath (Resolve-Path 'build/browser-setup/Grand.Touring.Setup.Test.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $testDir)) -Wait -PassThru -WindowStyle Hidden
@@ -96,13 +98,36 @@ jobs:
           "Installed payload = $bytes bytes" >> $env:GITHUB_STEP_SUMMARY
           if ((Get-Content "$testDir/_internal/VERSION" -Raw).Trim() -ne $env:BUILD_VERSION) { throw 'Installed version is incorrect.' }
           if (!(Test-Path "$testDir/resources/game/survey.pak") -or (Get-ChildItem "$testDir/resources/game" -Recurse -Filter '*.bin.gz')) { throw 'Loose or missing survey assets.' }
+      - name: Launch the installed game and seed the driver profile
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $testDir = $env:GT_TEST_DIR
           $env:GT_PROFILE_RUN = [guid]::NewGuid().ToString('N')
-          $seed = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test','--seed-profile' -Wait -PassThru -WindowStyle Hidden
+          "GT_PROFILE_RUN=$env:GT_PROFILE_RUN" >> $env:GITHUB_ENV
+          $seed = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test','--seed-profile' -PassThru -WindowStyle Hidden
+          if (-not $seed.WaitForExit(210000)) { throw "Game check timed out." }
           if ($seed.ExitCode -ne 0) { throw 'Creating the test driver profile failed.' }
+      - name: Reinstall over the test copy
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $testDir = $env:GT_TEST_DIR
           $upgrade = Start-Process -FilePath (Resolve-Path 'build/browser-setup/Grand.Touring.Setup.Test.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $testDir)) -Wait -PassThru -WindowStyle Hidden
           if ($upgrade.ExitCode -ne 0) { throw 'Reinstalling over the existing test installation failed.' }
-          $game = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test','--check-profile' -Wait -PassThru -WindowStyle Hidden
+      - name: Verify the saved profile, fleet and map
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $testDir = $env:GT_TEST_DIR
+          $game = Start-Process -FilePath "$testDir/Grand.Touring.exe" -ArgumentList '--smoke-test','--check-profile' -PassThru -WindowStyle Hidden
+          if (-not $game.WaitForExit(210000)) { throw "Game check timed out." }
           if ($game.ExitCode -ne 0) { throw "Browser launcher and fleet check returned $($game.ExitCode)." }
+      - name: Verify uninstallation
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $testDir = $env:GT_TEST_DIR
           $uninstaller = Get-ChildItem -LiteralPath $testDir -Filter 'unins*.exe' | Select-Object -First 1
           $removed = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru -WindowStyle Hidden
           if ($removed.ExitCode -ne 0 -or (Test-Path -LiteralPath "$testDir/Grand.Touring.exe")) { throw 'Uninstall failed.' }
