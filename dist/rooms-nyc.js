@@ -319,7 +319,8 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       p.userData.key??=room.key+'/pane/'+i;
       p.visible=!broken.has(p.userData.key);
     });
-    root.traverse(o=>o.layers.set(layer));
+    // Keep changing indoor light counts out of the outdoor shader cache.
+    root.traverse(o=>o.layers.set(o.isLight?7:layer));
     return {room,lift};
   }
   function near(x,z){

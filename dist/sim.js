@@ -22,13 +22,13 @@ import {ignition,escapeAssist,patrolUnit,decayWanted} from './city-operations.js
 import {nearestStreet} from './road-navigation.js?v=30';
 import {watchRenderer} from './render-watch.js';
 import { frameBudget } from './frame-budget.js';
-import { rangeGear, rangeShops, weaponDial, buildRangeModel } from './range-gear.js';
+import { rangeGear, rangeShops, allowShops, weaponDial, buildRangeModel } from './range-gear.js';
 import { readController } from './controller.js';
 import {setModelXDoors} from './vehicle-trim.js';
 import {createWalker} from './on-foot.js';
 import {actionFX} from './action-fx.js';
 import {streetCast} from './street-cast.js';
-import {poseGear} from './aim-rig.js';
+import {holdDoor,poseGear} from './aim-rig.js';
 import {hudsonLight} from './hudson-light.js';
 import {createRooms} from './rooms-nyc.js';
 
@@ -475,7 +475,21 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const rangeHud=document.getElementById('range-gear');
   const rangeName=rangeHud.querySelector('strong');
   scene.add(camera);
-  const fx=actionFX(scene,rangeHud,options.blood==='on');
+  let firearms=options.firearms!=='off',lastPunch=-Infinity;
+  allowShops(firearms);
+  const fx=actionFX(scene,rangeHud,(x,z,y)=>course.locate(x,z,y,0)?.y,()=>interiors?.space?.key??null);
+  const tip=rangeHud.querySelector('.range-card small');
+  function helpGear(){tip.textContent=firearms?'Tab wheel · RMB aim · LMB fire / punch':'LMB punch · Firearms off';}
+  helpGear();
+  function setFirearms(value){
+    firearms=value!=='off';allowShops(firearms);cast?.setFirearms(firearms);
+    if(!firearms){
+      if(dial.open)dial.close();
+      setGear(0);aimBlend=kickBack=0;lastPulse=hitTime=-Infinity;fx.clearWeapons();
+      updateGear();
+    }
+    helpGear();
+  }
   const capacity=[0,17,30,5,20,120],ammo=capacity.slice();
   let reloadUntil=0,kickBack=0,health=100;
   const count=document.createElement('span');rangeName.after(count);
@@ -487,10 +501,10 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     fx.hit(walker.pose);health-=amount;kickBack=.048;
     if(health<=0){backToCar();health=100;message('Recovered at your vehicle',3);}
   }
-  const dial=weaponDial(rangeHud),cast=open?streetCast({crowds:options.pedestrians!=='off',scene,renderer,camera,course,audio,disposeScene,message,fx,struck,report:()=>addHeat(.25)}):null;
+  const dial=weaponDial(rangeHud),cast=open?streetCast({crowds:options.pedestrians!=='off',scene,renderer,camera,course,audio,disposeScene,message,fx,struck,firearms,report:()=>addHeat(.25)}):null;
   const shotRay=new THREE.Raycaster(),center=new THREE.Vector2();
   let trigger=false,lookYaw=0,lookPitch=0,aimBlend=0,hitTime=-Infinity;
-  const limit=()=>rangeGear.length-(gearUnlocked?0:1);
+  const limit=()=>!firearms?1:rangeGear.length-(gearUnlocked?0:1);
   const patrol=open?patrolUnit(scene,cast,course,message,()=>{wantedHeat=0;backToCar();message('Detained · Returned to vehicle',3);}):null;
   let startMotor=open?ignition(car):null,borrowed=null,entry=null,ride=null,recovery=escapeAssist(),resumeUntil=0;
   const home={car,visual,vehicle,driver};
@@ -580,6 +594,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       actor.root.position.lerp(new THREE.Vector3(x0+Math.cos(n.yaw)*entry.side*.38,n.y+Math.max(0,entry.preview.driver.y-1),z0-Math.sin(n.yaw)*entry.side*.38),board);
       actor.root.rotation.y=n.yaw-entry.side*1.38*(1-board);
       actor.animate(dt,0,false,{board,reach:ramp(t,.14,.33)*(1-board)});
+      holdDoor(actor,entry.door,ramp(t,.05,.18)*(1-ramp(t,.39,.64)));
     }
     message((taxi?'Passenger · Hold J':'Enter · Hold H')+' · '+Math.floor(t*100)+'%',.3);
     if(t<1)return;
@@ -603,7 +618,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     }
     return true;
   }
-  const armed=()=>!!(walker?.active&&!ride&&!entry&&!walker.busy&&gearIndex&&!controlsLocked&&!isDialogOpen());
+  const armed=()=>firearms&&!!(walker?.active&&!ride&&!entry&&!walker.busy&&gearIndex&&!controlsLocked&&!isDialogOpen());
   function pointAt(x=0,y=0){
     if(center.x===x&&center.y===y)return;
     center.set(x,y);
@@ -635,6 +650,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     else if(wall)fx.mark(wall,walker.inside);
   }
   function setGear(index){
+    if(!firearms)index=0;
     reloadUntil=0;
     gearAim=trigger=false;
     if(gearModel){
@@ -670,6 +686,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     return rangeShops(course.data).find(p=>Math.hypot(p.x-walker.position.x,p.z-walker.position.z)<18);
   }
   function cycleGear(event){
+    if(!firearms)return;
     if(!walker?.active||walker.busy||controlsLocked||isDialogOpen()||!event.deltaY)return;
     event.preventDefault();
     const now=performance.now();
@@ -684,7 +701,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(walker?.active){
       const {x,z,yaw,v}=walker.pose;
       Object.assign(race,{onFoot:true,x,z,yaw,speed:v,camera:0,canFly:false,district:course.district(x,z),
-        notice:noticeTime?notice:ride?ride.note:world.railroad?.near?.(walker.pose)>=0?'7 Line · J to board':nearbyVehicle()?'Hold H · Drive   /   Hold J · Passenger':(!walker.inside&&!gearUnlocked&&nearbyRangeShop()?'Range shop · Press E to equip':walker.notice),
+        notice:noticeTime?notice:ride?ride.note:world.railroad?.near?.(walker.pose)>=0?'7 Line · J to board':nearbyVehicle()?'Hold H · Drive   /   Hold J · Passenger':cast?.pickup(walker.position)?'E · Pick up sidearm':(!walker.inside&&!gearUnlocked&&nearbyRangeShop()?'Range shop · Press E to equip':walker.notice),
         engineRPM:0,rpm:0,parked:false,driverAssist:null});
     }
     drawHud({...race,renderHeight:canvas.height,wanted:Math.ceil(wantedHeat),wantedLimit:heatLimit()});
@@ -729,7 +746,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function message(text,time=2) {notice=text;noticeTime=time;}
   function prepareWalker(){
     return walker??=createWalker({scene,course,vehicle,traffic,rooms:interiors,message,disposeScene,
-      doors:visual.doors,finishEntry:()=>backToCar(true)});
+      doors:visual.doors,canEquip:()=>firearms,finishEntry:()=>backToCar(true)});
   }
   async function stepOut(){
     if(!open||flight||boat||boarding||walker?.loading)return;
@@ -924,7 +941,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         e.preventDefault();if(!e.repeat){const result=walker.floorKey(e.code);if(!walker.inLift)lockLook();if(typeof result==='string')message(result);}return;
       }
       if(e.code==='Tab'){
-        e.preventDefault();if(!e.repeat&&!walker.busy){trigger=gearAim=false;lockLook();pointAt();dial.show(gearIndex,limit());audio.rangeSelect();}return;
+        e.preventDefault();if(!firearms)return;if(!e.repeat&&!walker.busy){trigger=gearAim=false;lockLook();pointAt();dial.show(gearIndex,limit());audio.rangeSelect();}return;
       }
     }
     if(!HANDLED.has(e.code)||isDialogOpen()||e.target?.closest?.('select,input')||e.ctrlKey||e.metaKey||e.altKey) return;
@@ -947,6 +964,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         return;
       }
       if(e.code==='KeyE'){
+        if(!walker.busy&&cast?.pickup(walker.position,true)){setGear(1);ammo[1]=capacity[1];audio.rangeSelect();return;}
         const shop=nearbyRangeShop();
         if(shop&&!gearUnlocked&&!walker.inside){
           gearUnlocked=true;
@@ -1254,8 +1272,10 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     const wipers=wiperMode===0?(weather.rain>.64?2:weather.rain>.15?1:0):wiperMode-1;
     visual.update(state,walker?.active?0:cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),canOpenMap:open,trial,lap,groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
     updateGear();
-    const visibleSeat=!walker?.active&&!flight&&!boat;
-    if(open&&!walker&&visibleSeat&&dt>0){
+    // The Vesper's solid rear deck completely masks the seated driver in chase view.
+    const rearDeck=car.id==='vesper'&&cameraMode===0&&Math.abs(orbitYaw)<.38&&Math.abs(orbitPitch)<.27;
+    const visibleSeat=!walker?.active&&!flight&&!boat&&!rearDeck;
+    if(open&&!walker&&!flight&&!boat&&dt>0){
       prepareWalker().warmSeat().then(actor=>{
         if(!disposed&&actor&&!walker.active&&!walker.loading&&!seatActor)seatActor=actor;
       });
@@ -1547,7 +1567,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(!controlsLocked&&budget.observe(measured,monitor.cost)){
         viewportWidth=0;
         tuneAutomatic(budget.scale);
-        if(automatic){lighting.setBudget?.(budget.scale);cast?.density(budget.scale);traffic?.density?.(budget.scale);}
+        if(automatic||quality.performance){lighting.setBudget?.(budget.scale);cast?.density(budget.scale);traffic?.density?.(budget.scale);}
         if(automatic){
           renderer.shadowMap.enabled=!safeDraw&&options.shadowDetail!=='off';
           renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled;
@@ -1670,7 +1690,18 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const pointerOptions={signal:pointerEvents.signal};
   canvas.addEventListener('pointerdown',pointerDown,pointerOptions);
   canvas.addEventListener('mousedown',e=>{
-    if(!armed()||dial.open||document.pointerLockElement!==canvas)return;
+    if(dial.open||document.pointerLockElement!==canvas)return;
+    if(e.button===0&&!gearIndex&&walker?.active&&!walker.busy&&!controlsLocked&&!entry&&!ride&&!isDialogOpen()){
+      const now=performance.now();if(now-lastPunch<560)return;
+      lastPunch=now;walker.punch();
+      const {x,y,z,yaw}=walker.pose;
+      shotRay.ray.origin.set(x,y+1.18,z);shotRay.ray.direction.set(Math.sin(yaw),0,Math.cos(yaw));
+      shotRay.layers.set(0);shotRay.layers.enable(6);shotRay.far=1.45;
+      const limit=Math.min(1.45,walker.wallHit(shotRay)?.distance??Infinity,walker.paneHit(shotRay)?.distance??Infinity);
+      if(cast?.shot(shotRay.ray,walker.pose,limit,true)){audio.rangePulse(54);addHeat(1);hitTime=now;}
+      return;
+    }
+    if(!armed())return;
     if(e.button===2){gearAim=true;pointAt();}
     if(e.button===0){trigger=true;shoot();}
   },pointerOptions);
@@ -1785,6 +1816,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       budget=graphicsBudget();viewportWidth=0;resize();
     },
     selectLandingAirport(code){options.landingAirport=code;},
+    setFirearms,
     setPursuit(value){options.pursuit=value;wantedHeat=value==='off'?0:Math.min(wantedHeat,heatLimit());},
     selectAircraft(id){selectedPlane=fleet.find(plane=>plane.id===id)??fleet[0];},
     stations:[...(world.services?.stations??[]),...(world.services?.garages??[])]};

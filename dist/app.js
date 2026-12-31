@@ -46,11 +46,11 @@ function save(key,value) {
 const old=read('apex-weather-settings');
 Object.assign(defaults,{resolution:'720',viewDistance:'standard',abs:'on',pursuit:'on',sapporoSpawn:'5',japanRegion:'sapporo',consolePage:'media',shuffle:'off',aeb:'on',laneAssist:'off',blindSpot:'on',damageModel:'on',ducking:'on',musicMix:'82',engineMix:'78',effectsMix:'80',cruisePercent:'40',pedestrians:'on',buildingInteriors:'on',landingAirport:'KJFK'});
 Object.assign(choices,{resolution:['720','1080','1440','2160'],viewDistance:Object.keys(viewDistances),abs:['on','off'],pursuit:['on','six','off'],sapporoSpawn:['5','12','19','25'],japanRegion:japanRegions.map(r=>r.id),consolePage:['media','navigation','vehicle','audio']});
-Object.assign(defaults,{frameLimit:'60',adaptiveResolution:'on',lightingStyle:'blue',blood:'off',rayGlass:'on',shadowDetail:'on',foliageDensity:'normal',chaseDistance:'standard',steeringFeel:'standard'});
-const graphicsOptions=['resolution','viewDistance','frameLimit','adaptiveResolution','lightingStyle','blood','rayGlass','shadowDetail','foliageDensity','chaseDistance'];
+Object.assign(defaults,{frameLimit:'60',adaptiveResolution:'on',lightingStyle:'blue',firearms:'on',rayGlass:'on',shadowDetail:'on',foliageDensity:'normal',chaseDistance:'standard',steeringFeel:'standard'});
+const graphicsOptions=['resolution','viewDistance','frameLimit','adaptiveResolution','lightingStyle','rayGlass','shadowDetail','foliageDensity','chaseDistance'];
 choices.quality.unshift('auto');
 Object.assign(choices,{frameLimit:['30','60','120','display','1000'],adaptiveResolution:['on','off'],
-  lightingStyle:['blue','natural','warm'],blood:['on','off'],rayGlass:['on','off'],shadowDetail:['on','off'],foliageDensity:['low','normal','dense'],chaseDistance:['close','standard','wide'],steeringFeel:['smooth','standard','direct']});
+  lightingStyle:['blue','natural','warm'],firearms:['on','off'],rayGlass:['on','off'],shadowDetail:['on','off'],foliageDensity:['low','normal','dense'],chaseDistance:['close','standard','wide'],steeringFeel:['smooth','standard','direct']});
 if (/\bXbox\b/i.test(navigator.userAgent)) {
   Object.assign(defaults,{quality:'balanced',resolution:'720',viewDistance:'compact',frameLimit:'30'});
 }
@@ -343,7 +343,7 @@ for(const [i,label] of cityDistricts.entries()){
   }
   spawnGroups.get(borough).append(new Option(label,String(id)));
 }
-for (const name of [...graphicsOptions,'quality','abs','camera','units','weather','daylight','traffic','pursuit','pedestrians','buildingInteriors','transmission','assist','steeringFeel','repair','volume','spawn','sapporoSpawn']) {
+for (const name of [...graphicsOptions,'firearms','quality','abs','camera','units','weather','daylight','traffic','pursuit','pedestrians','buildingInteriors','transmission','assist','steeringFeel','repair','volume','spawn','sapporoSpawn']) {
   const el=$(name);
   el.value=preferences[name];
   const update=()=>{
@@ -354,6 +354,7 @@ for (const name of [...graphicsOptions,'quality','abs','camera','units','weather
       const settings={...preferences,refreshHint};
       session?.setGraphics(gt.settings()?.(settings)??settings);
     }
+    if(name==='firearms')session?.setFirearms(preferences.firearms);
     if(name==='pursuit')session?.setPursuit(preferences.pursuit);
     if(name==='steeringFeel')session?.setDrivingOptions(preferences);
   };

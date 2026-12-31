@@ -24,6 +24,17 @@ for(let i=0;i<24;i++){
  assert.equal(new T.Raycaster(p.clone().setY(1.45),n.clone().negate(),0,4).intersectObject(m).length,0);
  assert.ok(m.geometry.attributes.uv.array.every(Number.isFinite));
  assert.ok(step(1.35).inside);
+ const chair=rooms.space.sockets.find(s=>s.kind==='seat_socket'&&s.z< -1.1&&s.z> -rooms.space.depth+2.8);
+ if(chair){
+   p.set(chair.x,0,chair.z+.08).applyAxisAngle(new T.Vector3(0,1,0),angle);
+   const start=p.clone();assert.match(rooms.interact(p),/Stand/);
+   assert.ok(step().seated);assert.ok(chair.occupied);
+   assert.match(rooms.interact(p),/Standing/);step();
+   assert.ok(!chair.occupied&&p.distanceTo(start)<.001);
+ }
+ const eye=new T.Vector3(500,500,500).applyAxisAngle(new T.Vector3(0,1,0),angle);
+ rooms.clampCamera(eye,p);assert.ok(eye.y<10&&eye.length()<130);
+
  if(i<2){
    const top=i?60:3;assert.equal(rooms.space.levels,top);
    for(const target of [top,1]){

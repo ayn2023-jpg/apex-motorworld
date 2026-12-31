@@ -23,7 +23,7 @@ export function panelDoors(body,source,id){
   const doors=[1,-1].map(side=>{
     const hinge=new T.Group();
     hinge.position.set(side*(inner+.14),0,front);
-    return {side,front:true,hinge,swing:-side,seatY:id==='semi'?2.58:id==='city-bus'?2.18:id==='delivery-truck'?2.06:id==='nissan-titan'?1.55:1,entryZ:(rear+front)/2};
+    return {side,front:true,hinge,handle:new T.Vector3(side*.045,Math.min(1.58,belt-.09),-(front-rear)*.81),swing:-side,seatY:id==='semi'?2.58:id==='city-bus'?2.18:id==='delivery-truck'?2.06:id==='nissan-titan'?1.55:1,entryZ:(rear+front)/2};
   });
   source.updateWorldMatrix(true,true);
   const inv=body.matrixWorld.clone().invert();

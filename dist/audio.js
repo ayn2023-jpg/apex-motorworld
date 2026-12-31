@@ -258,10 +258,10 @@ export function makeAudio(volume,initialMix={}) {
     wake();if(!context||!active||speaking.size>=4||actor?.stopSpeech)return false;
     const key=index>=4?'react-'+Number(female):female?'street-b':'street-a';
     const jaws=[];
-    let source,filter,gain,frame,ended=false;
+    let source,filter,gain,frame,watchdog,ended=false;
     function finish(){
       if(ended)return;
-      ended=true;speaking.delete(finish);
+      ended=true;clearTimeout(watchdog);speaking.delete(finish);
       if(actor?.stopSpeech===finish)actor.stopSpeech=null;
       if(frame)cancelAnimationFrame(frame);
       for(const [array,i] of jaws)array[i]=0;
@@ -285,6 +285,8 @@ export function makeAudio(volume,initialMix={}) {
       gain.gain.setValueAtTime(0,t).linearRampToValueAtTime(.19,t+.012).setValueAtTime(.19,t+length-.055).linearRampToValueAtTime(0,t+length);
       source.connect(filter).connect(gain).connect(fxBus);
       source.onended=finish;source.start(t,offset,2.44);
+      // Audio time may stall when the output device is changed or suspended.
+      watchdog=setTimeout(finish,Math.ceil(length*1000)+350);
       actor?.root?.traverse(o=>{
         const i=o.morphTargetDictionary?.jawOpen??o.morphTargetDictionary?.JawOpen??o.morphTargetDictionary?.mouthOpen;
         if(i!=null&&o.morphTargetInfluences)jaws.push([o.morphTargetInfluences,i]);

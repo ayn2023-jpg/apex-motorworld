@@ -1858,7 +1858,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     const flying=vehicle?.aircraft===true;
     const detailNow=performance.now();
     if(!flying&&frameRate>0&&detailNow-lastDetailChange>620){
-      const next=frameRate<22?Math.max(.43,detailScale-.23):frameRate>29?Math.min(1,detailScale+.04):detailScale;
+      const next=frameRate<22?Math.max(frameRate<16?.31:.43,detailScale-.23):frameRate>29?Math.min(1,detailScale+.04):detailScale;
       if(next!==detailScale){detailScale=next;lastDetailChange=detailNow;}
     }
     if(flying&&meta.regionBounds&&!regionRequested){
@@ -1926,7 +1926,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     river.update(camera.position,carPosition,clock,uni.horizon.value,vehicle,scene.fog.far);
     airports.update(carPosition,flightTime,environment.wet.value,vehicle?.aircraft?vehicle:null);
     railroad.update(carPosition,flightTime);
-    streamStock(scene,camera.position);
+    streamStock(scene,camera.position,camera);
     if(!flying||altitude<45)streetSigns(carPosition);
     marinaMotion?.(clock,environment.wet.value);
     const elapsed=clamp(clock-lastTime,0,.13);

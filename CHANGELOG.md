@@ -1,0 +1,29 @@
+# Hudson changelog
+
+## 1.10.17 · NYC interactions
+
+The four tags below mark cumulative source revisions of the same game. The Windows update uses 1.10.17 to preserve version ordering. See [release notes](docs/driving-update.md) and [payload manifests](build-manifests).
+
+| Source tag | Changes |
+| --- | --- |
+| v0.1.0-NYCWorld | Terrain-relative foundations, provider backoff, stale tile fallback, lift staging, seated return position, fixture emission, camera and curb smoothing |
+| v0.2.0-LivingCity | Door clearance and passenger-side paths, traffic yielding, sidewalk spacing, hand props and vehicle knockdown recovery |
+| v0.3.0-LawAndVoices | Sightlines, last reported position, foot patrol and arrest, witness calls, 32 kbps Opus, four simultaneous voices and 1,000 DSP profiles |
+| v0.4.0-CombatAndPickups | Firearms switch, unarmed strikes, dropped sidearms, 512 persistent casing/magazine slots, non-graphic impacts, door reach, stalled audio cleanup and outdoor rendering changes |
+
+### Test coverage
+
+Run Node 24 from the repository root. Run each script separately with Node.
+
+- tools/check-city-audit.mjs exercises 24 angled/straight entrances, mesh restoration, scene removal, seats, camera bounds and 3/60-floor return trips with repeated exit requests.
+- tools/check-rooms.mjs tests 150 layout definitions, lamp and fixture state, rig animation, paired hinges, blocked doors, glazing and vertical travel.
+- tools/check-city-operations.mjs, tools/check-driving.mjs and tools/check-handling.mjs cover pursuit, occlusion, wanted decay, ignition, rail, navigation and vehicle dynamics.
+- tools/check-street.mjs and tools/check-debris.mjs exercise pedestrian reactions, disabling return fire, debris rollover, floor isolation, cleanup and HTTP 403 backoff.
+- tools/check-survey-voice.mjs and tools/check-world.mjs use Playwright and Chromium. Set GT_PLAYWRIGHT to the Playwright module URL and GT_CHROME to the Chrome executable if needed. Five sampled survey tiles had finite elevations. The bridge suite entered and exited 11 crossings across three cities.
+- The Windows workflow verifies installed size below 4,000,000,000 bytes, updater checksums, profile retention and relaunch from 1.10.16 before publication.
+
+### Outstanding limitations
+
+A 40-frame Midtown sample in headless Chrome on Intel Graphics (ANGLE D3D11, performance preset) measured 12.6 animation callbacks per second. The 60 FPS target remains open. No sustained hardware benchmark or exhaustive RAM/VRAM leak test was completed. Scene cleanup checks do not measure driver allocations.
+
+Hudson uses Three.js, survey archives, IndexedDB, custom collision and Web Audio. Voice variants share four recording banks. Jaw movement needs compatible morph targets. Police visibility uses building cells and interior state. Props use bounded gravity and contact approximations. The tests sample interactions and locations, with no guarantee of universal clearance, perfect grip or traffic flow.

@@ -1,6 +1,13 @@
-## GT 1:1 Hudson · 1.10.16
+## GT 1:1 Hudson · 1.10.17
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.16/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in Hudson.
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.17/Grand.Touring.Setup.exe) or open **Settings → Windows updates** in Hudson.
+
+### City interactions
+
+- Turn **Weapons & Firearms** off in Settings for unarmed play. Left click punches on foot. With firearms enabled, E collects a dropped sidearm. Impacts are non-graphic in both modes.
+- Try a passenger-side exit when the driver side is blocked. Wait for elevator doors to open before stepping out. E gets you back up from a seat.
+- Police use sightlines and last reports. Voices use a four-speaker limit. Buildings and map requests have new ground and network safeguards.
+- Performance varies by hardware. The 60 FPS target has not been verified.
 
 ### Hudson storefronts and daylight
 

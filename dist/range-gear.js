@@ -30,7 +30,14 @@ export const rangeGear=[
   {name:'AR-17',zoom:39,gap:146,pitch:141,path:'M3 17h17l4-4h19v3h14v4h16v4H42l4 14h-8l-6-13h-4l-5 12h-6l2-12L3 33Z'},
   {name:'Minigun',zoom:47,gap:74,pitch:99,auto:true,path:'M4 13h12V8h16v6h8v3h30v-3h5v17h-5v-3H40v4h-9v7H15v-8H6Z'}
 ];
+let enabled=true;
+export function allowShops(value){
+  if(value===enabled)return;
+  enabled=value;
+  globalThis.dispatchEvent?.(new Event('gt-shops'));
+}
 export function rangeShops(data){
+  if(!enabled)return [];
   if(!data||data.tileSource)return [];
   const survey=data.live?data.survey:data;
   if(!survey)return [];

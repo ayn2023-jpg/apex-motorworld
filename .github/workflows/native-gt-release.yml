@@ -42,6 +42,14 @@ jobs:
         run: node tools/check-rooms.mjs
       - name: Verify pedestrian reactions, return fire and ground contact
         run: node tools/check-street.mjs
+      - name: Test elevators, doors, pursuit, streaming and combat cleanup
+        shell: pwsh
+        run: |
+          foreach ($check in 'city-audit','city-operations','debris','handling') {
+            node "tools/check-$check.mjs"
+            if ($LASTEXITCODE) { throw "Failed $check" }
+          }
+          node tools/audit-size.mjs
       - name: Check interrupted downloads and checksum enforcement
         run: node tools/check-download.cjs
       - name: Verify the update handoff and recovery
@@ -82,6 +90,10 @@ jobs:
           if (!(Test-Path -LiteralPath "$testDir/resources/app/restart-update.ps1") -or (Test-Path -LiteralPath "$testDir/_internal/obsolete-native-test.txt")) {
               throw 'The browser updater is missing or obsolete native files survived.'
           }
+          $bytes = (Get-ChildItem -LiteralPath $testDir -Force -Recurse -File | Measure-Object Length -Sum).Sum
+          Write-Output "Installed size in bytes = $bytes"
+          if (!$bytes -or $bytes -ge 4000000000) { throw 'Installation exceeds the 4 GB budget.' }
+          "Installed payload = $bytes bytes" >> $env:GITHUB_STEP_SUMMARY
           if ((Get-Content "$testDir/_internal/VERSION" -Raw).Trim() -ne $env:BUILD_VERSION) { throw 'Installed version is incorrect.' }
           if (!(Test-Path "$testDir/resources/game/survey.pak") -or (Get-ChildItem "$testDir/resources/game" -Recurse -Filter '*.bin.gz')) { throw 'Loose or missing survey assets.' }
           $env:GT_PROFILE_RUN = [guid]::NewGuid().ToString('N')

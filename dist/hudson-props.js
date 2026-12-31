@@ -86,7 +86,9 @@ export function resetStock(scene){
   batches.clear();slots.clear();previous=-Infinity;
 }
 const origin=new T.Vector3(),matrix=new T.Matrix4(),part=new T.Matrix4();
-export function streamStock(scene,eye){
+const ahead=new T.Vector3(),towards=new T.Vector3();
+export function streamStock(scene,eye,camera){
+  if(camera)camera.getWorldDirection(ahead);
   const now=performance.now();
   if(!catalog||now-previous<180)return;
   previous=now;serial++;
@@ -101,6 +103,7 @@ export function streamStock(scene,eye){
     }
     s.world.copy(s.pos).applyMatrix4(s.root.matrixWorld);
     s.dist=s.world.distanceToSquared(eye);
+    if(camera&&s.dist>16&&towards.subVectors(s.world,eye).dot(ahead)<-Math.max(2,s.width*1.5))continue;
     if(s.dist<(s.width<.65?60:88)**2)list.push(s);
   }
   list.sort((a,b)=>a.dist-b.dist);

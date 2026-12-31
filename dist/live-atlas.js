@@ -11,8 +11,14 @@ export function openAtlas(data,player,actions){
   const local=data.tileSource,places=local?local.starts.map(([lat,lon,name])=>[name,lat,lon]):destinations;
   layer.hidden=!!local;
   const picker=get('places');picker.replaceChildren(new Option('Choose a location',''),...places.map((p,i)=>new Option(p[0],i)),...data.marinas.map((p,i)=>new Option(p.name+' · Boat garage','dock'+i)));
-  const shops=rangeShops(data).map(shop=>({...data.uv(shop.x,shop.z),shop}));
-  shops.forEach(({shop},i)=>picker.append(new Option(shop.name,'range'+i)));
+  let shops=[];
+  function refreshShops(){
+    picker.querySelectorAll('option[value^="range"]').forEach(o=>o.remove());
+    shops=rangeShops(data).map(shop=>({...data.uv(shop.x,shop.z),shop}));
+    shops.forEach(({shop},i)=>picker.append(new Option(shop.name,'range'+i)));
+    invalidate();
+  }
+  refreshShops();listen(window,'gt-shops',refreshShops);
   function invalidate(){if(!frame&&!signal.aborted)frame=requestAnimationFrame(draw);}
   function draw(){
     frame=0;const w=canvas.width=canvas.clientWidth,h=canvas.height=canvas.clientHeight;if(!w||!h)return;

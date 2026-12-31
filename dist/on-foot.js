@@ -1,3 +1,4 @@
+import {holdDoor} from './aim-rig.js';
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { keepChaseClear, orbitCamera } from './camera-rig.js';
@@ -109,7 +110,7 @@ export function prepareDriver(index, {scene:rig, animations}){
   return {root,animate,name:driver.name,hand:rig.getObjectByName('WristR'),dispose(){mixer.stopAllAction();mixer.uncacheRoot(rig);}};
 }
 
-export function createWalker({scene,course,vehicle,traffic,rooms,message,disposeScene,doors=[],finishEntry}){
+export function createWalker({scene,course,vehicle,traffic,rooms,message,disposeScene,doors=[],finishEntry,canEquip=()=>true}){
   let car=vehicle.state;
   const pos=new THREE.Vector3(), next=new THREE.Vector3(), target=new THREE.Vector3();
   const cache=new Map(), body={collisionWidth:.48,collisionLength:.46};
@@ -238,7 +239,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     visualY=pinned||!Number.isFinite(visualY)||Math.abs(pos.y-visualY)>.46?pos.y:THREE.MathUtils.damp(visualY,pos.y,22,dt);
     current.root.position.y=visualY;
       try{localStorage.setItem('gt11.driver',current.name);}catch{}
-      message(current.name+' · WASD walk · Shift run · Tab weapons · I switch',4);
+      message(current.name+' · WASD walk · Shift run · '+(canEquip()?'Tab weapons':'LMB punch')+' · I switch',4);
     }catch(error){
       if(!disposed){console.warn('Driver unavailable',error);message('Driver unavailable · try again');}
     }finally{if(epoch===token)loading=false;}
@@ -292,6 +293,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       }
       current.root.rotation.y=car.yaw-p.side*open*(1-board)*1.32;
       current.animate(dt,0,false,{board,reach:open*(1-board)});
+      holdDoor(current,p.door,smooth(progress,.01,.14)*(1-smooth(progress,.35,.61)));
       Object.assign(pose,{x:pos.x,y:pos.y,z:pos.z,yaw:bearing,v:0});
       if(t<1)return;
       clearDoor();
@@ -372,6 +374,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
   function cameraView(camera,pitch,floor,wall,aiming=false,armed=false,scope=false){
     camera.layers.set(0);
     if(rooms.nearby)camera.layers.enable(6);
+    if(inside)camera.layers.enable(7);
     if(rooms.liftView?.(camera)){current.root.visible=false;return;}
     if(armed){
       camera.position.copy(pos);
@@ -409,6 +412,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       (!passage||(passage.entering?passage.time<.74:passage.time>.23));
   }
   return {
+    punch(){reachTime=.56;},
     get active(){return !!current;},get loading(){return loading;},pose,position:pos,step,cameraView,leave,
     get notice(){return hint||current.name+' · E interact · I switch · Enter drive · R return';},
     get inside(){return inside;},

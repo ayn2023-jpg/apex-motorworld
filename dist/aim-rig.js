@@ -12,6 +12,14 @@ function direct(joint,child,towards){
 }
 // Two-bone solve in world space. Preserve the source limb lengths, including
 // the centimetre skeleton. Fold the elbow below and outside the forearm.
+export function holdDoor(actor,door,amount){
+  if(!door?.handle||!door.hinge.parent||!actor?.arms||amount<.001)return;
+  const hand=door.side>0?0:1,arm=actor.arms[hand];
+  door.hinge.localToWorld(goal.copy(door.handle));
+  arm[2].getWorldPosition(target);
+  target.lerp(goal,Math.min(1,amount));
+  reach(arm,target,hand?1:-1,actor.root.rotation.y);
+}
 function reach([arm,elbow,wrist],point,side,yaw){
   arm.getWorldPosition(base);elbow.getWorldPosition(pivot);wrist.getWorldPosition(end);
   const a=pivot.distanceTo(base),b=pivot.distanceTo(end);

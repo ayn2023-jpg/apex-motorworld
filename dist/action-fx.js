@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.js';
 import {fittings} from './range-gear.js';
 
-export function actionFX(scene,hud,blood){
+export function actionFX(scene,hud,heightAt=()=>null,roomKey=()=>null){
   const group=new T.Group(),objects=[],assets=new Set();
   scene.add(group);
   const own=v=>(assets.add(v),v);
@@ -10,7 +10,7 @@ export function actionFX(scene,hud,blood){
   const puff=own(new T.SphereGeometry(1,7,5));
   const metal=own(new T.MeshStandardMaterial({color:0xf6b249,roughness:.26,metalness:.61}));
   const black=own(new T.MeshStandardMaterial({color:0x1a2025}));
-  const stain=own(new T.MeshBasicMaterial({color:0x740f17})),hole=own(new T.MeshBasicMaterial({color:0x171318,side:T.DoubleSide}));
+  const hole=own(new T.MeshBasicMaterial({color:0x171318,side:T.DoubleSide}));
   let heat=0,damage=0;
   const overlay=document.createElement('div');overlay.className='gt-damage';hud.append(overlay);
   function drop(i){
@@ -43,8 +43,8 @@ export function actionFX(scene,hud,blood){
     const flash=add(puff,new T.MeshBasicMaterial({color:0xffdc8c,transparent:true,depthWrite:false}),muzzle,layer,.074,
       (m,t)=>{m.material.opacity=1-t;m.scale.setScalar(.071*(1-.65*t));});
     flash.scale.setScalar(.06);
-    bounce(brass,metal,gun(.04,.055,-.09),layer,floor,new T.Vector3(1.25+Math.random(),1.3,.24).applyQuaternion(model.quaternion));
-    if(empty)bounce(clip,black,gun(0,-.09,index===1?0:-.135),layer,floor,new T.Vector3(.23,-.43,.15));
+    eject(brass,metal,gun(.13,.055,-.09),layer,floor,new T.Vector3(1.25+Math.random(),1.3,.24).applyQuaternion(model.quaternion));
+    if(empty)eject(clip,black,gun(0,-.26,index===1?0:-.135),layer,floor,new T.Vector3(.23,-.43,.15));
     heat=Math.min(1,heat+.32);
     if(heat>.45)for(let i=0;i<3;i++){
       const u=Math.random()*.28-.14;
@@ -53,26 +53,70 @@ export function actionFX(scene,hud,blood){
       m.scale.setScalar(.028);
     }
   }
-  function spatter(pos,ground,down=false){
-    if(!blood)return;
-    const p=new T.Vector3(pos.x,ground+.012,pos.z);
-    if(down){
-      const pool=add(spot,stain,p,0,19,(m,t)=>{const r=Math.min(1,t*8);m.scale.set(.48*r,.29*r,1);});
-      pool.rotation.x=-Math.PI/2;pool.scale.setScalar(.03);
+  const debris=new Array(512),batches=new Map(),hidden=new T.Matrix4().makeScale(0,0,0);
+  let cursor=0,stored=0,lastRoom;
+  function put(d,i,key){
+    const o=d.obj;
+    if(d.key===key){o.updateMatrix();d.batch.setMatrixAt(i,o.matrix);}
+    else d.batch.setMatrixAt(i,hidden);
+    d.batch.instanceMatrix.needsUpdate=true;
+  }
+  function eject(geo,mat,p,layer,floor,v){
+    const id=layer+(geo===clip?1:0);
+    if(!batches.has(id)){
+      const batch=own(new T.InstancedMesh(geo,mat,512));
+      batch.layers.set(layer);batch.frustumCulled=false;batch.count=0;
+      batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      for(let j=0;j<512;j++)batch.setMatrixAt(j,hidden);
+      batches.set(id,batch);group.add(batch);
     }
-    for(let j=0;j<8;j++){
-      const v=new T.Vector3(Math.random()*1.7-.85,Math.random()*1.8,Math.random()*1.7-.85);
-      const m=add(spot,stain,new T.Vector3(p.x,p.y+1.19,p.z),0,10,(m,t,dt)=>{
-        if(m.position.y<=p.y)return;
-        v.y-=dt*9.81;m.position.addScaledVector(v,dt);
-        if(m.position.y<=p.y){m.position.y=p.y;m.rotation.x=-Math.PI/2;m.scale.x*=1.61;}
+    const batch=batches.get(id),i=cursor++%512,old=debris[i];
+    if(old){old.batch.setMatrixAt(i,hidden);old.batch.instanceMatrix.needsUpdate=true;}
+    const obj=old?.obj??new T.Object3D();
+    obj.position.copy(p);obj.rotation.set(0,Math.random()*6,0);
+    const d=debris[i]={obj,batch,v,floor,layer,key:layer?roomKey():null,h:geo===clip?.019:.007};
+    stored=Math.min(512,stored+1);batch.count=Math.max(i+1,batch.count);put(d,i,d.key);
+  }
+  function advance(dt){
+    const room=roomKey();
+    for(let i=0;i<stored;i++){
+      const d=debris[i],p=d.obj.position;
+      if(d.rest){if(d.layer&&room!==lastRoom)put(d,i,room);continue;}
+      const v=d.v,t=Math.min(.07,dt);
+      p.addScaledVector(v,t);v.y-=9.81*t;d.obj.rotation.z+=t*14;
+      if(!d.layer&&p.y<=d.floor+.55){
+        const y=heightAt(p.x,p.z,d.floor);
+        if(Number.isFinite(y)&&Math.abs(y-d.floor)<.7)d.floor=y;
+      }
+      if(p.y<=d.floor+d.h){
+        p.y=d.floor+d.h;v.y=Math.abs(v.y)*.24;v.multiplyScalar(.68);
+        if(v.y<.35){d.rest=true;d.obj.rotation.z=Math.PI*.5;}
+      }
+      put(d,i,d.layer?room:null);
+    }
+    lastRoom=room;
+  }
+  function clearWeapons(){
+    for(const b of batches.values()){
+      for(let i=0;i<b.count;i++)b.setMatrixAt(i,hidden);
+      b.count=0;b.instanceMatrix.needsUpdate=true;
+    }
+    debris.fill(undefined);stored=cursor=heat=0;
+    while(objects.length)drop(0);
+  }
+  const lint=own(new T.MeshBasicMaterial({color:0xb4aba0}));
+  function impact(pos,ground,down=false,inside=false){
+    for(let j=0;j<7;j++){
+      const v=new T.Vector3(Math.random()-.5,Math.random(),Math.random()-.5);
+      const m=add(puff,lint,pos,inside?6:0,.32,(o,t,dt)=>{
+        o.position.addScaledVector(v,dt);v.y-=dt*6;o.scale.setScalar((1-t)*.015);
       });
-      m.rotation.y=Math.random()*Math.PI;m.scale.setScalar(.014+Math.random()*.026);
+      m.position.y+=down?.15:1.14;m.scale.setScalar(.012);
     }
   }
   const chip=own(new T.TetrahedronGeometry(.025));
   const crystal=own(new T.MeshStandardMaterial({color:0xb8d8df,transparent:true,opacity:.68,roughness:.18}));
-  return {fire,spatter,
+  return {fire,impact,clearWeapons,get stored(){return stored;},
     windowBreak(pane,floor){
       pane.updateWorldMatrix(true,false);
       const origin=new T.Box3().setFromObject(pane,true).getCenter(new T.Vector3());
@@ -83,7 +127,7 @@ export function actionFX(scene,hud,blood){
         m.scale.set(.35+Math.random(),.18,.45+Math.random()*1.4);
       }
     },
-    hit(p){damage=1;spatter(p,p.y);},
+    hit(p){damage=1;impact(p,p.y);},
     mark(hit,inside){
       const normal=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
       const mark=add(spot,hole,hit.point,inside?6:0,24);
@@ -92,7 +136,7 @@ export function actionFX(scene,hud,blood){
     },
     tick(dt,inside){
       heat=Math.max(0,heat-dt*.84);damage=Math.max(0,damage-dt*1.47);
-      overlay.style.opacity=damage;overlay.classList.toggle('blood',blood);
+      overlay.style.opacity=damage;advance(dt);
       for(let i=objects.length-1;i>=0;i--){
         const a=objects[i];a.age+=dt;
         if(a.age>=a.life||a.layer===6&&!inside){drop(i);continue;}

@@ -7,8 +7,8 @@ globalThis.ProgressEvent??=class extends Event{constructor(t,i){super(t);Object.
 // Node only. Verify reaction routing independently of the GPU and audio device.
 globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});
 const request=globalThis.fetch;globalThis.fetch=async input=>input.url?.startsWith('file:')?new Response(await fs.readFile(new URL(input.url))):request(input);
-const scene=new T.Scene(),events={shout:0,hurt:0,fire:0,blood:0,fall:0};
-const crowd=streetCast({scene,course:{data:{getCell:()=>3,getHeight:()=>0}},audio:{shout(){events.shout++},rangePulse(){}},fx:{fire(){events.fire++},spatter(v,h,down){events.blood++;if(down)events.fall++;}},disposeScene(){},message(){},struck(){events.hurt++;}});
+const scene=new T.Scene(),events={shout:0,hurt:0,fire:0,impact:0,fall:0};
+const crowd=streetCast({scene,course:{data:{getCell:()=>3,getHeight:()=>0}},audio:{shout(){events.shout++},rangePulse(){}},fx:{fire(){events.fire++},impact(v,h,down){events.impact++;if(down)events.fall++;}},disposeScene(){},message(){},struck(){events.hurt++;}});
 const p={x:0,y:0,z:0,v:0,yaw:0,onFoot:true};
 Math.random=()=>.2;
 for(let j=0;j<2;j++){
@@ -22,7 +22,13 @@ assert.ok(a.position.distanceTo(old)>2);
 ray.direction.set(a.position.x,0,a.position.z).normalize();
 assert.ok(crowd.shot(ray,p));assert.ok(crowd.shot(ray,p));
 for(let j=0;j<90;j++)crowd.update(1/60,p);
-console.log(events);assert.ok(Object.values(events).every(Boolean));crowd.dispose();
+console.log(events);assert.ok(Object.values(events).every(Boolean));
+const shots=events.fire;
+crowd.setFirearms(false);crowd.shot(ray,p,1.45,true);
+for(let j=0;j<140;j++)crowd.update(1/60,p);
+assert.equal(events.fire,shots);
+assert.equal(crowd.pickup(a.position,true),false);
+crowd.dispose();
 
 // Follow a narrow, uninterrupted sidewalk. Avoid replanning or reversing
 // on each frame, then recycle the same rig after changing floors.

@@ -27,6 +27,7 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.ttf': 'font/ttf',
   '.txt': 'text/plain; charset=utf-8',
+  '.ogg': 'audio/ogg',
   '.glb': 'model/gltf-binary',
   '.gz': 'application/gzip',
   '.bin': 'application/octet-stream',

@@ -676,4 +676,3 @@
 
 .range-card span {font-size:13px;white-space:pre;color:#9de4d9}
 .gt-damage {position:absolute;inset:0;background:radial-gradient(ellipse,transparent 54%,#ea834d90);opacity:0}
-.gt-damage.blood {background:radial-gradient(ellipse,transparent 46%,#870214c2),radial-gradient(circle at 12% 78%,#760111bd 0 1%,transparent 1.2%),radial-gradient(circle at 11% 82%,#690011ab 0 2%,transparent 2.5%),radial-gradient(circle at 87% 14%,#760111bf 0 1.5%,transparent 1.8%)}

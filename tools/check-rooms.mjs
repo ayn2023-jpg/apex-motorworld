@@ -119,9 +119,10 @@ console.log('Both players and all sixteen pedestrian rigs passed idle, walk, run
 const previous=globalThis.fetch;
 // Drive the real exit and re-entry state machine with a paired set of hinges.
 {
+  let blockedSide=false;
   const doors=[1,-1].map(side=>({side,front:true,hinge:new THREE.Group()}));
   const vehicle={state:{x:0,z:0,yaw:0,road:{y:0},bodyWidth:2,bodyLength:4,parked:true}};
-  const walker=createWalker({doors,vehicle,scene:new THREE.Scene(),course:{locate:()=>({y:0}),blocked:()=>false},
+  const walker=createWalker({doors,vehicle,scene:new THREE.Scene(),course:{locate:()=>({y:0}),blocked:(x,z)=>blockedSide&&x>1&&x<1.59&&Math.abs(z)<.65},
     rooms:{move:()=>({}),dispose(){}},message(){},disposeScene(){},finishEntry:()=>walker.leave(true)});
   globalThis.fetch=async input=>input.url?.startsWith('file:')?new Response(await fs.readFile(new URL(input.url))):previous(input);
   try{await walker.enter();}finally{globalThis.fetch=previous;}
@@ -132,6 +133,18 @@ const previous=globalThis.fetch;
   assert.equal(walker.leave(false),false);
   advance(32);assert.ok(doors[0].hinge.rotation.y>.9);
   advance(36);assert.ok(!walker.active);assert.equal(doors[0].hinge.rotation.y,0);
+  blockedSide=true;
+  await walker.enter();advance(25);
+  assert.ok(doors[1].hinge.rotation.y<-.9&&walker.position.x<0);
+  advance(35);
+  walker.position.set(1.75,0,0);
+  walker.leave(false);
+  let swapped=false;
+  for(let i=0;i<550&&walker.active;i++){
+    advance(1);swapped||=doors[1].hinge.rotation.y<-.9;
+    assert.ok(!walker.active||Math.abs(walker.position.x)>1||Math.abs(walker.position.z)>2);
+  }
+  assert.ok(swapped&&!walker.active);
   walker.dispose();
 }
 globalThis.fetch=async url=>new Response(await fs.readFile(url));
@@ -155,7 +168,15 @@ for(let index=0;index<plans.length;index++){
   room.content.traverse(o=>assert.ok(o.matrixWorld.elements.every(Number.isFinite),plans[index].name));
   assert.ok(room.sockets.some(s=>s.label==='lights'));
   assert.ok(room.sockets.some(s=>s.kind==='seat_socket'),plans[index].name);
+  const lamp=room.sockets.find(s=>s.kind==='light_socket');
+  let fixture;room.content.traverse(o=>{fixture??=o.userData.fixture;});
+  assert.ok(fixture);
+  const initial=room.light.intensity;
   for(const s of room.sockets)s.use?.();
+  assert.notEqual(room.light.intensity,initial);
+  assert.equal(fixture.emissiveIntensity>0,room.light.intensity>0);
+  lamp.use();assert.equal(room.light.intensity,initial);
+  fixture.dispose();
   room.tick(.2);
 }
 const data={meta:{tileSize:240},getHeight:()=>0,getCell:(x,z)=>z>0?3:5};

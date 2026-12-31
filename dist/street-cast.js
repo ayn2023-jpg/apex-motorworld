@@ -10,7 +10,7 @@ import {buildRangeModel,rangeGear} from './range-gear.js';
 
 import {sidewalks,crossing,work,clockOut} from './street-life.js';
 
-export function streetCast({crowds=true,scene,renderer,camera,course,audio,disposeScene,message,fx,struck,report}){
+export function streetCast({crowds=true,scene,renderer,camera,course,audio,disposeScene,message,fx,struck,report,firearms=true}){
   let anchors=[],block='',cursor=0,survey=null,rescan=0,lobby=null;
   const actors=[],loader=new GLTFLoader(),point=new T.Vector3(),box=new T.Box3();
   let density=1,wait=0,next=0,loading=false,disposed=false,voice=0;
@@ -45,6 +45,32 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(valid(x,z,s.floor)){p.x=x;p.z=z;s.floor=data().getHeight(x,z);}
       p.y+=dt*(s.v-=9.81*dt);o.rotation.z=Math.min(Math.PI*.5,o.rotation.z+dt*4);
       if(p.y<=s.floor+.05){p.y=s.floor+.05;s.v*=-.18;s.x*=.45;s.z*=.45;s.rest=s.v<.21;}
+    }
+  }
+  const pickups=[];
+  function discard(g){g.userData.retired=true;g.removeFromParent();disposeScene(g);}
+  function dropGear(a){
+    if(!a.gun)return;
+    if(pickups.length>=24)discard(pickups.shift());
+    const g=a.gun;a.gun=null;a.armed=false;
+    g.position.copy(a.root.position);g.position.y+=.052;
+    g.rotation.set(0,a.yaw,Math.PI*.5);g.visible=true;pickups.push(g);
+  }
+  function pickup(p,take=false){
+    if(!firearms||space)return false;
+    const i=pickups.findIndex(g=>g.position.distanceToSquared(p)<2.1);
+    if(i<0)return false;
+    if(take)discard(pickups.splice(i,1)[0]);return true;
+  }
+  function setFirearms(value){
+    firearms=value;
+    if(!value){
+      pickups.splice(0).forEach(discard);
+      for(const a of actors){
+        a.armed=false;
+        if(a.mode==='return')a.mode=a.brave?'fight':'flee';
+        if(a.gun){discard(a.gun);a.gun=null;}
+      }
     }
   }
   function remove(a){loose(a);clockOut(a);if(a.seat)a.seat.occupied=false;if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();disposeScene(a.root);}
@@ -179,11 +205,11 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       a.routeTime=0;a.blocked=0;a.history=[];a.trace=0;a.pause=0;a.elapsed=0;
       a.root.position.set(x,y,z);a.root.rotation.y=job||sitting?floor.root.rotation.y+(job||sitting).yaw:anchor?.yaw??((floor?.root.rotation.y??p.yaw)+(i%2?0:Math.PI));
       if(sitting){if(sitting.occupied){remove(a);return;}sitting.occupied=true;a.animate(1,0,true);}
-      Object.assign(a,{seat:sitting,armed:!floor&&(i%6===1||i%13===5),cool:.67,life:2,yaw:a.root.rotation.y,mode:'walk',time:0,brave:i===7||i===5||Math.random()<.2,hit:0,pace:1.05+Math.random()*.54});
+      Object.assign(a,{seat:sitting,armed:firearms&&!floor&&(i%6===1||i%13===5),cool:.67,life:2,yaw:a.root.rotation.y,mode:'walk',time:0,brave:i===7||i===5||Math.random()<.2,hit:0,pace:1.05+Math.random()*.54});
       actors.push(a);scene.add(a.root);if(camera&&!floor&&!a.armed&&i%3===0)carry(a);
     }catch(err){console.warn('Pedestrian',err);}finally{loading=false;}
   }
-  function shot(ray,p,maxDist=125){
+  function shot(ray,p,maxDist=125,melee=false){
     let hit=null,nearest=maxDist,speaker=null,dist=32;
     for(const a of actors){
       if(a.floor!==space||!a.root.visible||a.fall||a.fade.value<.32)continue;
@@ -202,7 +228,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     for(const a of actors){
       if(hiding||a.fall||a.floor!==space)continue;
       const d=Math.hypot(a.root.position.x-p.x,a.root.position.z-p.z);
-      if(d>30&&a!==hit)continue;
+      if(d>(melee?5:30)&&a!==hit)continue;
       loose(a,true);clockOut(a);a.cross=a.visiting=null;
       if(a.seat){
         const seat=a.seat;seat.occupied=false;a.seat=null;
@@ -215,10 +241,10 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       }
       a.mode=a.armed?'return':a.brave&&a!==hit?'fight':'flee';a.time=4+Math.random()*5;a.urgency=.84+Math.random()*.32;a.evade=(Math.random()-.5)*1.25;
       if(a===hit){
-        a.hit=.58;a.life--;fx.spatter(a.root.position,a.root.position.y);
+        a.hit=.58;a.life--;fx.impact(a.root.position,a.root.position.y,false,!!space);
         if(a.life<=0){
           a.fall=fallBody(a,ray.direction,(x,z)=>space?space.root.position.y:T.MathUtils.clamp(data().getHeight(x,z),a.root.position.y-.22,a.root.position.y+.22));
-          a.down=0;if(a.gun)a.gun.visible=false;
+          a.down=0;dropGear(a);
         }
       }
       if(d<dist||a===hit){speaker=a;dist=a===hit?0:d;}
@@ -299,7 +325,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
           continue;
         }
         a.fall(dt);
-        if(a.down>.74&&!a.pooled){a.pooled=true;fx.spatter(a.arms[0][0].getWorldPosition(point),pos.y,true);}
+        if(a.down>.74&&!a.landed){a.landed=true;fx.impact(pos,pos.y,true,!!a.floor);}
         if(a.down>19){remove(a);actors.splice(i,1);}continue;
       }
       for(const arm of a.arms)arm[2].userData.grip?.forEach(finger=>finger.quaternion.identity());
@@ -427,7 +453,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       const v=player&&sweptHit(player,p,dt)?player:cars.find(n=>sweptHit(n,p,dt));
       if(!v)continue;
       const speed=v.v??v.speed,impulse=T.MathUtils.clamp(speed*.17,-3.6,3.6),y=p.y;
-      loose(a,true);clockOut(a);a.cross=a.visiting=null;
+      dropGear(a);loose(a,true);clockOut(a);a.cross=a.visiting=null;
       a.recovery=[];
       a.root.traverse(b=>{if(b.isBone)a.recovery.push({b,p:b.position.clone(),q:b.quaternion.clone()});});
       a.fall=fallBody(a,new T.Vector3(Math.sin(v.yaw)*impulse,.25,Math.cos(v.yaw)*impulse),
@@ -438,5 +464,5 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(voice<=0){audio.shout(a.female,3,a);voice=2;}
     }
   }
-  return {impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
+  return {setFirearms,pickup,impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;setFirearms(false);litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
 }
