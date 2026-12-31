@@ -2,10 +2,6 @@ import * as THREE from './vendor/three.module.js';
 import {buildConsole} from './cabin.js?v=31';
 import {clamp} from './data.js';
 
-export function smoothSteeringWheel(previous,target,dt){
-  return previous+(target-previous)*-Math.expm1(-Math.max(0,dt)*(Math.abs(target)<.012?9.5:18));
-}
-
 export function steeringWheel(parent,origin,style,sport){
   const wheel=new THREE.Group();
   const leather=new THREE.MeshPhysicalMaterial({color:style.premium?style.leather:style.base,roughness:style.premium?.57:.78,sheen:.65,sheenRoughness:.76,sheenColor:new THREE.Color(style.premium?0x666362:0x343940)});

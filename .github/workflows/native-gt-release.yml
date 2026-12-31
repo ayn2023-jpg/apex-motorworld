@@ -45,7 +45,7 @@ jobs:
       - name: Test elevators, doors, pursuit, streaming and combat cleanup
         shell: pwsh
         run: |
-          foreach ($check in 'city-audit','city-operations','debris','handling') {
+          foreach ($check in 'city-audit','city-operations','debris','handling','steering') {
             node "tools/check-$check.mjs"
             if ($LASTEXITCODE) { throw "Failed $check" }
           }

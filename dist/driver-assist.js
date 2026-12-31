@@ -79,7 +79,7 @@ export function driverAssistance(settings,car={}){
       target=ready?Math.min(routeLimit(lane),alignment,requested()):0;
       if(close&&speed<.65){
         clear();status.event='Arrived at '+trip.label;status.cruise='Arrived';
-        return {...input,throttle:0,brake:1};
+        return {...input,throttle:0,brake:1,assistedBrake:true};
       }
       if(lostLane>2.1&&speed<1){
         status.reason='Reacquiring lane';status.cruise='Waiting';status.target=0;
@@ -150,7 +150,7 @@ export function driverAssistance(settings,car={}){
       }
     }
     if(status.lane==='Off'||status.lane==='Standby')command=steer;
-    return {steer,throttle,brake,hand,assistedBrake:brake>input.brake};
+    return {steer,throttle,brake,hand,assistedBrake:!!input.assistedBrake||brake>input.brake};
   }
   return {status,update,setCruise,setRoute,clear,get routing(){return routeActive;},
     setTarget(value){percent=value;if(cruiseSpeed)cruiseSpeed=requested();}};

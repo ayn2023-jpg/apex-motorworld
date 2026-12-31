@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.js';
 
+import {gripAt} from './rim-grip.js';
 import {fittings} from './range-gear.js';
 const v=()=>new T.Vector3(),q=()=>new T.Quaternion();
 const base=v(),pivot=v(),end=v(),along=v(),bend=v(),goal=v(),upper=v(),fore=v(),target=v(),world=q(),parent=q(),rotation=q();
@@ -92,7 +93,8 @@ function knuckles(actor,wrist,side){
 }
 // Calibrate the palm axis once from vertices painted to the wrist, even on
 // imports that have no finger bones. Keep the grip centred as the elbow bends.
-function palm(actor,side,direction,index,kick){
+const grip={},handDirection=v();
+function palm(actor,side,direction,index,kick,contact=1,axis=null,angle=0){
   const wrist=actor.arms[side][2];
   if(!wrist.userData.palm){
     const axis=v(),sample=v();
@@ -121,15 +123,17 @@ function palm(actor,side,direction,index,kick){
     wrist.quaternion.multiply(delta.setFromAxisAngle(wrist.userData.palm,side?twist:-twist));
   }
   wrist.getWorldQuaternion(world);
-  bend.set(side?-1:1,.05,-.46).applyQuaternion(orient).applyQuaternion(world.invert());
+  bend.set(side?-1:1,.05,-.46);
+  if(axis)bend.applyAxisAngle(axis,angle);
+  bend.applyQuaternion(orient).applyQuaternion(world.invert());
   bend.crossVectors(wrist.userData.palm,bend).normalize();
   // The outer hand wraps around a roughly 35 mm rim. Keep the trigger
   // finger independent and limit the distal joint on the thicker glove.
   const steering=index===0;
-  const curl=steering?[1.25,1.48,1.56,1.62]:side?[1.39,1.62,1.80,1.94]:[.82,1.58,1.73,1.89];
+  const curl=steering?[1.55,1.72,1.8,1.85]:side?[1.39,1.62,1.80,1.94]:[.82,1.58,1.73,1.89];
   const amount=(actor.name==='Mason'?.89:.96)*(side?[1,.89,.86,.79,.86,.89]:[1,.94,.89,.86,.91,.84])[index];
   wrist.userData.grip.forEach((finger,digit)=>{
-    const angle=curl[digit]*amount+(side===0&&digit===0?.24*kick:0);
+    const angle=curl[digit]*amount*contact+(side===0&&digit===0?.24*kick:0);
     finger.quaternion.setFromAxisAngle(bend,angle*.76);
     finger.children[0].quaternion.setFromAxisAngle(bend,angle*(steering?.37:.46));
   });
@@ -138,8 +142,8 @@ function palm(actor,side,direction,index,kick){
 // through the hands on larger turns, preserving both arm lengths.
 // Reuse the original skin and animation. The driver's head would otherwise
 // obscure the lens. Keep just the arm triangles in the first-person pass.
-export function cockpitArms(actor,enabled){
-  if(enabled&&!actor.cockpitParts){
+export function cockpitArms(actor,enabled,seated=false){
+  if((enabled||seated)&&!actor.cockpitParts){
     actor.cockpitParts=[];
     actor.root.traverse(mesh=>{
       if(!mesh.isSkinnedMesh)return;
@@ -147,31 +151,48 @@ export function cockpitArms(actor,enabled){
       const armBones=new Set();
       for(const arm of actor.arms||[])arm[0].traverse(b=>armBones.add(b));
       const mask=mesh.skeleton.bones.map(b=>armBones.has(b));
-      const use=new Uint8Array(ix.count);
+      // Footwells are opaque. Exclude leg triangles below the lap in
+      // exterior views only, without changing the walking rig or its skin.
+      const legs=mesh.skeleton.bones.map(b=>/leg|foot|toe|shin|thigh/i.test(b.name));
+      const use=new Uint8Array(ix.count),hidden=new Uint8Array(ix.count);
+      const hip=mesh.skeleton.bones.findIndex(b=>b.name==='Hips');
+      if(hip>=0){
+        const inv=mesh.skeleton.boneInverses[hip].clone().multiply(mesh.bindMatrix);
+        const sample=v();
+        for(let j=0;j<ix.count;j++){
+          sample.fromBufferAttribute(full.attributes.position,j).applyMatrix4(inv);
+          if(sample.y<-.065)hidden[j]=1;
+        }
+      }
       for(let j=0;j<use.length;j++)for(let k=0;k<4;k++){
+        if(legs[ix.getComponent(j,k)]&&w.getComponent(j,k)>.22)hidden[j]=1;
         if(mask[ix.getComponent(j,k)]&&w.getComponent(j,k)>.36){use[j]=1;break;}
       }
-      const indices=[],idx=full.index?.array;
+      const indices=[],upper=[],idx=full.index?.array;
       for(let i=0;i<(idx?.length??ix.count);i+=3){
         const a=idx?.[i]??i,b=idx?.[i+1]??i+1,c=idx?.[i+2]??i+2;
         if(use[a]&&use[b]&&use[c])indices.push(a,b,c);
+        if(!hidden[a]&&!hidden[b]&&!hidden[c])upper.push(a,b,c);
       }
       const arms=new T.BufferGeometry();
       for(const [key,attr] of Object.entries(full.attributes))arms.setAttribute(key,attr);
-      arms.setIndex(indices);actor.cockpitParts.push({mesh,arms,full});
+      const torso=new T.BufferGeometry();
+      for(const [key,attr] of Object.entries(full.attributes))torso.setAttribute(key,attr);
+      arms.setIndex(indices);torso.setIndex(upper);actor.cockpitParts.push({mesh,arms,torso,full});
     });
   }
-  for(const part of actor.cockpitParts||[])part.mesh.geometry=enabled?part.arms:part.full;
+  for(const part of actor.cockpitParts||[])part.mesh.geometry=enabled?part.arms:seated?part.torso:part.full;
 }
 export function drivePose(actor,visual,dt,time,style,seat=1){
   const {body,driver,wheelCenter}=visual;
   const root=actor.root;
+  cockpitArms(actor,false,true);
   actor.animate(dt,0,true,{driving:true});
   const head=actor.head??=root.getObjectByName('Head');
   root.position.set(0,0,0);root.quaternion.identity();
   target.set(0,.98,0);
   head?.getWorldPosition(target);
-  root.position.set(driver.x*seat,driver.y+(visual.car?.id==='range'?.085:visual.car?.id==='bentley-mulliner'?-.148:-.069)-target.y,driver.z+.054-target.z);
+  root.position.set(driver.x*seat,Math.min((visual.size?.height??10)-.224,driver.y+(visual.car?.id==='range'?.085:visual.car?.id==='bentley-mulliner'?-.148:-.069))-target.y,driver.z+.054+Math.max(0,Math.min(.075,(wheelCenter?.z??0)-driver.z-.58))-target.z);
   body.localToWorld(root.position);body.getWorldQuaternion(root.quaternion);
   const angle=visual.steeringAngle||0;
   head?.rotateY(-.19*Math.tanh(angle)+.065*Math.sin(time*.84+style));
@@ -180,14 +201,20 @@ export function drivePose(actor,visual,dt,time,style,seat=1){
   orient.copy(root.quaternion);
   for(let i=0;i<2;i++){
     const side=i?1:-1;
-    const relax=style%3===2&&!i?T.MathUtils.smoothstep(Math.sin(.7*time+style),.28,.88)*Math.exp(-angle*angle*3):0;
-    const a=.82*Math.tanh(angle*1.17)+side*([.16,-.28,.56][style%3]+.034*Math.sin(time+style+i));
-    goal.set(side*((visual.wheelRadius||.15)+(actor.name==='Mason'?.018:.043)),0,0).applyAxisAngle(visual.steeringAxis,a).add(wheelCenter);
-    goal.y+=.038-.24*relax;
-    goal.z-=(actor.name==='Mason'?.102:.124)+.13*relax;
+    const {rest:relax,a,lift,curl}=gripAt(grip,angle,i,style,time,visual.handsFree,
+      visual.car?.id==='c44'||visual.car?.id==='lotus-77');
+    // Place the first knuckles outside the leather, then solve back to
+    // the wrist along the palm. Both offsets rotate with the tilted column.
+    const axis=visual.steeringAxis;
+    const radial=goal.set(side,0,0).applyAxisAngle(axis,a);
+    const hand=handDirection.copy(axis).addScaledVector(radial,.26).normalize();
+    goal.multiplyScalar((visual.wheelRadius||.15)+.022).add(wheelCenter)
+      .addScaledVector(hand,actor.name==='Mason'?-.082:-.092)
+      .addScaledVector(axis,-.052*lift-.13*relax);
+    goal.y-=.235*relax;
     body.localToWorld(goal);
     reach(actor.arms[i],goal,side,yaw);
-    palm(actor,i,target.set(side*(actor.name==='Mason'?.12:.36),.24,.91),0,0);
+    palm(actor,i,hand,0,0,curl,axis,a);
   }
 }
 export function poseGear(actor,model,index,aim,pitch,kick){

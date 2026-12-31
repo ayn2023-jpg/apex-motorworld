@@ -1,5 +1,12 @@
 # Hudson changelog
 
+## 1.10.18 · Steering and traffic
+
+- Tuned steering travel and return for each of the 26 vehicles, with faster centering at road speed.
+- Drivers follow the steering column and alternate grips through longer turns. Traffic uses six seated character variants.
+- Close traffic can use the same garage model and tuning through boarding. Passenger stops and assisted braking no longer request reverse.
+- To reverse manually, release the brake after stopping and hold it again.
+
 ## 1.10.17 · NYC interactions
 
 The four tags below mark cumulative source revisions of the same game. The Windows update uses 1.10.17 to preserve version ordering. See [release notes](docs/driving-update.md) and [payload manifests](build-manifests).

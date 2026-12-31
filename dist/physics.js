@@ -1,3 +1,4 @@
+import {rackFor,steerRack} from './steering.js';
 import {contactPatches,axles} from './tyre-forces.js';
 import { clamp, mix, wrapAngle } from './data.js';
 import { resolveImpact, sweepPose } from './collisions.js?v=38';
@@ -7,6 +8,7 @@ const gravity=9.81;
 const approach=(old,target,rate,dt)=>mix(old,target,1-Math.exp(-rate*dt));
 
 export function createVehicle(car,course,traffic=null) {
+  const rack=rackFor(car);
   const open=course.openWorld===true;
   const economy=vehicleEconomy(car);
   let safePose=null, dryTime=0;
@@ -80,7 +82,7 @@ export function createVehicle(car,course,traffic=null) {
         s.parked=false;
         return;
       }
-      s.steer=approach(s.steer,input.steer*.49,input.steer?9:4.9,dt);
+      s.steer=steerRack(rack,s.steer,input.steer,rack.lock,0,dt,1,0,input.feel);
       s.sideG=s.wheelSpin=s.slip=0;
       for(const w of s.patches){w.heat*=Math.exp(-.043*dt);w.spin=w.lock=w.slip=0;w.abs=false;}
       s.rpm=approach(s.rpm,s.fuel>0?car.idle+s.throttle*car.redline*.54:0,8,dt);
@@ -89,10 +91,12 @@ export function createVehicle(car,course,traffic=null) {
       s.pitch=approach(s.pitch,0,8,dt);s.roll=approach(s.roll,0,8,dt);
       return;
     }
-    const brakePressed=!input.assistedBrake&&input.brake>.24;
+    // System braking must never supply reverse torque, including passenger holds.
+    if(input.assistedBrake&&!input.escapeReverse&&s.gear<0){s.gear=1;s.reverseHold=0;}
+    const brakePressed=!s.passenger&&!input.assistedBrake&&input.brake>.24;
     if(brakePressed&&!s.brakeDown)s.reverseReady=Math.abs(s.v)<.33;
     s.brakeDown=brakePressed;
-    const canReverse=s.reverseReady||Math.abs(slope)<.045;
+    const canReverse=s.reverseReady;
     if(canReverse&&brakePressed&&Math.abs(s.v)<.25&&s.brake>.25&&s.throttle<.1&&!input.hand) s.reverseHold+=dt;
     else s.reverseHold=0;
     if(s.reverseHold>(Math.abs(slope)>.045?.97:.44)&&s.gear>0) s.gear=-1;
@@ -125,9 +129,9 @@ export function createVehicle(car,course,traffic=null) {
     const pull=(damaged.frontRight-damaged.frontLeft)*.013+(damaged.rearRight-damaged.rearLeft)*.005;
     const response=(car.steerResponse??1)*(1-frontDamage*.18);
     const catchSlide=Math.abs(s.lateral-rearLoad/weight*car.wheelbase*s.rotation)/Math.max(speed,5);
-    const steerLimit=Math.min(.61,Math.atan(car.wheelbase*Math.max(.68,mu)*gravity*(assist?1.04:1.22)/(speed*speed+9))+.006+Math.min(.34,catchSlide*.87));
-    const steerRate=(Math.abs(input.steer)<.01?mix(4.65,7.4,clamp(speed/40,0,1)):mix(12,6,clamp(speed/33,0,1)))*response;
-    s.steer=approach(s.steer,input.steer*steerLimit+pull*clamp(speed/13,0,1),steerRate,dt);
+    const steerLimit=Math.min(rack.lock,Math.atan(car.wheelbase*Math.max(.68,mu)*gravity*(assist?1.04:1.22)/(speed*speed+9))+.006+Math.min(.34,catchSlide*.87));
+    s.steer=steerRack(rack,s.steer,input.steer,steerLimit,speed,dt,
+      car.commercial?response/.62:response,pull*clamp(speed/13,0,1),input.feel);
     const frontAxle=car.wheelbase*(1-car.front);
     const rearAxle=car.wheelbase*car.front;
     const normRPM=s.rpm/car.redline;

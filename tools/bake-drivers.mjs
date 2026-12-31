@@ -7,7 +7,7 @@ let browser;
 try{
   await new Promise((r,j)=>{server.stdout.once('data',r);server.once('exit',j)});
   browser=await chromium.launch({executablePath:process.env.GT_CHROME,headless:true});
-  for(const which of [2,5]){
+  for(const which of [2,3,4,5,6,7]){
     const p=await browser.newPage();
     await p.goto('http://127.0.0.1:4196/on-foot.js');
     const data=await p.evaluate(async i=>{

@@ -1,3 +1,4 @@
+import {rackFor,columnAngle} from './steering.js';
 import {finishVehicleMaterial} from './vehicle-surfaces.js';
 import * as THREE from './vendor/three.module.js';
 import {panelDoors} from './door-panels.js';
@@ -13,7 +14,7 @@ import {createPanoramicDash} from './panoramic-dash.js?v=34';
 import {cockpitLayout,createSeparateDash,historicDials} from './cockpit-layouts.js?v=34';
 import {removeLegacyCowl} from './cabin-fit.js';
 import {rigC44} from './c44-wheels.js';
-import { steeringWheel, smoothSteeringWheel } from './vehicle-cockpits.js?v=34';
+import { steeringWheel } from './vehicle-cockpits.js?v=34';
 import { commercialTraffic } from './commercial-traffic.js?v=26';
 import { normalizeTune, tuneOptions } from './tuning.js?v=29';
 import {importedCommercial} from './imported-vehicles.js?v=36';
@@ -307,6 +308,7 @@ function loadCommercialVisual(car,cockpit){
   const cabin=new THREE.Group();cabin.visible=false;body.add(cabin);
   const eyeY=car.commercial==='bus'?2.35:car.commercial==='semi'?2.65:2.15;
   const eyeZ=length*.5-1.45;
+  const rack=rackFor(car);
   const driver=new THREE.Vector3(.53,eyeY,eyeZ);
   const hood=new THREE.Vector3(0,eyeY-.18,length*.5-.28);
   let panel,wheel;
@@ -364,11 +366,11 @@ function loadCommercialVisual(car,cockpit){
     }
     damage.apply(state);
     wheelRig.update(camera,state,options.groundHeight,dt);
+    if(wheel)wheel.rotation.z=columnAngle(rack,state.steer);
     if(!cabin.visible)return;
-    wheel.rotation.z=smoothSteeringWheel(wheel.rotation.z,-8.2*state.steer,dt);
     panel.update(time,true,state,options);
   }
-  return {root,body,doors:cockpit?panelDoors(body,exterior,car.id):[],wheelCenter:driver.clone().add(new THREE.Vector3(0,-.31,.32)),steeringAxis:new THREE.Vector3(0,-.3,.954),driver,hood,size:{width,height,length},update,car,setTune,mirrors:null,consoleSurfaces:panel?[panel.surface]:[]};
+  return {root,body,get steeringAngle(){return wheel?.rotation.z??0;},wheelRadius:.214,doors:cockpit?panelDoors(body,exterior,car.id):[],wheelCenter:driver.clone().add(new THREE.Vector3(0,-.31,.32)),steeringAxis:new THREE.Vector3(0,-.3,.954),driver,hood,size:{width,height,length},update,car,setTune,mirrors:null,consoleSurfaces:panel?[panel.surface]:[]};
 }
 
 export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
@@ -606,8 +608,11 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
   const steeringAxis=new THREE.Vector3(0,0,1);
   if(drivingWheel&&!formula&&!imported)steeringAxis.applyQuaternion(drivingWheel.quaternion);
   else if((drivingWheel||measured)&&!formula)steeringAxis.set(0,car.id==='apex-van'?-.65:-.29,.957).normalize();
-  const wheelRadius=drivingWheel&&!imported&&!formula?
-    clamp(new THREE.Box3().setFromObject(drivingWheel,true).getSize(new THREE.Vector3()).x*.5-.019,.13,.207):style.radius??.16;
+  // The named Steering_Wheel node can be the hub alone. Measure the
+  // assembled rim in metres, including any donor cabin scale.
+  const wheelRadius=car.id==='c44'?.118:detailedWheel&&nativeParts.length&&!formula?
+    clamp(new THREE.Box3().setFromObject(detailedWheel,true).getSize(new THREE.Vector3()).x*.5-.018,.139,.207):style.radius??.16;
+  const rack=rackFor(car);
   let steeringAngle=0;
   let view=-1;
   function update(state,camera,dt,gameTime,options) {
@@ -623,7 +628,7 @@ export async function loadVehicleVisual(car,{cockpit=false,signal}={}) {
     }
     wheelRig.update(camera,state,options.groundHeight,dt);
     if(detailedWheel){
-      steeringAngle=smoothSteeringWheel(steeringAngle,-state.steer*(formula?3.2:car.id==='nissan-titan'?12:car.profile==='super'?8.1:10.4),dt);
+      steeringAngle=columnAngle(rack,state.steer);
       detailedWheel.quaternion.setFromAxisAngle(steeringAxis,steeringAngle);
     }
     if(cockpit){

@@ -135,11 +135,11 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     seat.y+=Math.max(0,(door?.seatY??1)-1);
     seat.x+=side*car.bodyWidth*.21*Math.cos(car.yaw);
     seat.z-=side*car.bodyWidth*.21*Math.sin(car.yaw);
-    passage={door,seat,side,entering,time:0,route};
+    passage={door,seat,side,entering,time:0,route,seatSide:entering?1:car.exitSide||1};
   }
   function retire(model){
     for(const part of model.cockpitParts||[]){
-      part.mesh.geometry=part.full;part.arms.dispose();
+      part.mesh.geometry=part.full;part.arms.dispose();part.torso.dispose();
     }
     model.dispose();scene.remove(model.root);disposeScene(model.root);
   }
@@ -168,7 +168,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       b.y=y;return true;
     }
     const paths=[];
-    for(const side of [1,-1]){
+    for(const side of !start&&car.exitSide===-1?[-1,1]:[1,-1]){
       if(doors?.some(d=>d.front)&&!doors.some(d=>d.front&&d.side===side))continue;
       const z=doors?.find(d=>d.front&&d.side===side)?.entryZ??0;
       const end=local(side*(half+.75),z);
@@ -286,8 +286,9 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       if(p.door)p.door.hinge.rotation.y=(p.door.swing??p.side)*open*1.03;
       const board=smooth(progress,.29,.78);
       current.root.position.lerpVectors(pos,p.seat,board);
-      if(p.side<0){
-        const across=smooth(progress,.74,1)*car.bodyWidth*.42;
+      current.root.position.y+=.085*Math.sin(board*Math.PI);
+      if(p.side!==p.seatSide){
+        const across=p.seatSide*smooth(progress,.74,1)*car.bodyWidth*.42;
         current.root.position.x+=Math.cos(car.yaw)*across;
         current.root.position.z-=Math.sin(car.yaw)*across;
       }

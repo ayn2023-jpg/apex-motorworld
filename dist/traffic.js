@@ -1,3 +1,5 @@
+import {trafficTune,tuneOptions} from './tuning.js';
+import {rackFor,steerRack} from './steering.js';
 import {canSpot} from './city-operations.js';
 import {crossSection,gapAvailable} from './road-rules.js';
 import * as THREE from './vendor/three.module.js';
@@ -156,7 +158,7 @@ function drawPool(scene,capacity,night,assets) {
   const amber=new THREE.MeshStandardMaterial({color:0xf6a021,emissive:0xff7f0e,emissiveIntensity:1.54});
   const bulb=new THREE.BoxGeometry(.17,.049,.025).rotateZ(.03);
   const brake=new THREE.BoxGeometry(.20,.064,.035);
-  const glazing=new THREE.MeshStandardMaterial({color:0x587890,roughness:.19,metalness:.26,transparent:true,opacity:.49,depthWrite:false});
+  const glazing=new THREE.MeshStandardMaterial({color:0x587890,roughness:.19,metalness:.26,transparent:true,opacity:.32,depthWrite:false});
   const shells=assets.map(asset=>{
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.BufferAttribute(asset.position,3));
@@ -213,6 +215,7 @@ function drawPool(scene,capacity,night,assets) {
     }
     for(const npc of cars){
       npc.seatVisible=false;
+      if(npc.nearVisual)npc.nearVisual.root.visible=false;
       const distance=Math.hypot(npc.x-player.x,npc.z-player.z);
       if(distance>390||npc.detailed)continue;
       const asset=assets[npc.model],shell=shells[npc.model];
@@ -224,6 +227,7 @@ function drawPool(scene,capacity,night,assets) {
       }
       const x=mix(npc.oldX??npc.x,npc.x,blend),z=mix(npc.oldZ??npc.z,npc.z,blend);
       const yaw=wrapAngle((npc.oldYaw??npc.yaw)+wrapAngle(npc.yaw-(npc.oldYaw??npc.yaw))*blend);
+      npc.renderSteer=mix(npc.oldSteer??npc.wheelAngle??0,npc.wheelAngle??0,blend);
       const y=mix(npc.oldY??npc.y,npc.y,blend);
       // A tall vehicle following the player can engulf the chase camera.
       // Cull only the obstructing instance, keeping its simulation intact.
@@ -240,9 +244,10 @@ function drawPool(scene,capacity,night,assets) {
         const frame=npc.seatFrame??=new THREE.Matrix4();
         frame.copy(root.matrix);frame.setPosition(x,y+.04,z);
       }
+      if(npc.nearVisual&&npc.seatVisible){npc.nearVisual.root.visible=true;continue;}
       shell.setMatrixAt(shell.count,root.matrix);
       const motion=shell.geometry.attributes.motion;
-      motion.setXY(shell.count,mix(npc.oldRoll??npc.roll,npc.roll,blend),npc.wheelAngle??0);
+      motion.setXY(shell.count,mix(npc.oldRoll??npc.roll,npc.roll,blend),npc.renderSteer);
       const scale=1-npc.damage*.24;
       if(shell.windows)shell.windows.setColorAt(shell.count,tint.setScalar(.68+.32*npc.tint));
       const paint=[[1,.99,.97],[.52,.58,.64],[.41,.55,.84],[.86,.37,.31],[.3,.34,.41],[.88,.77,.60],[.37,.61,.54]][npc.paintIndex??0];
@@ -1088,7 +1093,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       for(let i=npcs.length-1;i>=0;i--){
         const n=npcs[i];
         n.patrol=!wanted;n.lightPhase=Math.floor(time*7+n.id)%2;
-        n.oldRoll=n.roll;n.oldX=n.x;n.oldZ=n.z;n.oldY=n.y;n.oldYaw=n.yaw;n.oldPitch=n.pitch;n.oldBank=n.bank;
+        n.oldSteer=n.wheelAngle;n.oldRoll=n.roll;n.oldX=n.x;n.oldZ=n.z;n.oldY=n.y;n.oldYaw=n.yaw;n.oldPitch=n.pitch;n.oldBank=n.bank;
         if(n.officerOut||n.entering||n.curbStop){n.speed=n.vx=n.vz=0;n.braking=true;continue;}
         if(Math.hypot(n.x-player.x,n.z-player.z)>510||n.retired!==undefined&&time-n.retired>8||!drive(n,interval,player,time)||airside(n.x,n.z,n.route.level)){
           n.removedThisStep=true;
@@ -1097,7 +1102,12 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         else{
           const distance=n.roll-n.oldRoll;
           const angle=distance>.02?Math.atan(wrapAngle(n.yaw-n.oldYaw)*n.bodyLength*.6/distance):0;
-          if(distance>.02)n.wheelAngle=mix(n.wheelAngle??0,clamp(angle,-.56,.56),-Math.expm1(-interval*10));
+          if(distance>.02){
+            const rack=n.rack??=rackFor({id:n.carId});
+            const tune=n.trafficTune??=trafficTune(n);
+            n.wheelAngle=steerRack(rack,n.wheelAngle??0,clamp(angle/rack.lock,-1,1),rack.lock,
+              Math.abs(n.speed),interval,tuneOptions.steering.choices[tune.steering].factor,0,'standard');
+          }
           ride(n,interval);
         }
       }

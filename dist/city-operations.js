@@ -22,7 +22,7 @@ export function escapeAssist(){
    cool=Math.max(0,cool-dt);
    if(!manual&&phase&&(!scan?.lane||scan.lead?.signal||!scan.lane.escape))phase='stop';
    if(manual||!phase&&(!scan?.lane||scan.lead?.signal)||s.parked){
-     blocked=0;if(phase&&s.gear<0&&s.v>-.3)s.gear=1;phase='';return;
+     blocked=0;if(phase&&s.gear<0){s.gear=1;s.reverseHold=0;cool=13;}phase='';return;
    }
    if(!phase){
      blocked=scan.lead?.gap<4&&scan.lead.speed<.35&&Math.abs(s.v)<.18&&scan.lane.escape&&cool<=0?blocked+dt:0;
@@ -32,10 +32,10 @@ export function escapeAssist(){
    time+=dt;
    if(phase==='reverse'&&(time>2.7||Math.hypot(s.x-origin.x,s.z-origin.z)>2.3||!free()))phase='stop';
    if(phase==='stop'){
-     if(s.v<-.12)return {steer:0,throttle:.7,brake:0,hand:false,assistedBrake:true};
+     if(s.v<-.12)return {steer:0,throttle:.7,brake:0,hand:false,assistedBrake:true,escapeReverse:true};
      s.gear=1;phase='';cool=13;return {steer:0,throttle:0,brake:.55,hand:false,assistedBrake:true};
    }
-   s.gear=-1;return {steer:0,throttle:s.v<-1.6?.2:0,brake:s.v>-1.35?.18:0,hand:false,assistedBrake:true};
+   s.gear=-1;return {steer:0,throttle:s.v<-1.6?.2:0,brake:s.v>-1.35?.18:0,hand:false,assistedBrake:true,escapeReverse:true};
  };
 }
 

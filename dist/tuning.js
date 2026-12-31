@@ -59,3 +59,16 @@ export function tuneCar(car,selection) {
     tint:tuneOptions.tint.choices[tune.tint].darken,exhaust:tuneOptions.exhaust.choices[tune.exhaust].tone,
     suspensionResponse:setup.response,bodyRoll:(car.bodyRoll??1)*setup.roll,rideHeight:setup.height};
 }
+
+export function trafficTune(n){
+  const hash=Math.imul(n.id+73,0x6c8e9cf5)>>>0;
+  return {
+    paint:['pearl','silver','marine','vermilion','midnight','saffron','forest'][n.paintIndex],
+    tint:n.tint<-.25?'dark':n.tint>.45?'clear':'smoke',
+    rims:['graphite','silver','bronze','black','factory'][hash%5],
+    finish:['satin','gloss','gloss'][(hash>>>8)%3],
+    steering:['road','smooth','direct','road'][(hash>>>12)%4],
+    chassis:['comfort','road','road','track'][(hash>>>16)%4],
+    tyres:hash%5?'street':'sport',gearbox:hash%4?'standard':'sprint'
+  };
+}
