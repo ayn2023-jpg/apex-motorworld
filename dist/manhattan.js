@@ -967,7 +967,8 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
       const y=positions[index],wall=foundation?.get(column(index-1)),x=positions[index-1],z=positions[index+1];
       const footprint=wall&&y<ground+7.6&&wall.high-wall.low>1.75&&Math.abs(y-wall.low)<.31&&
         (data.getCell(x,z)===5||[[-.8,0],[.8,0],[0,-.8],[0,.8]].some(([a,b])=>data.getCell(x+a,z+b)===5));
-      if(y<ground+1.25||footprint)positions[index]=Math.min(y,ground-.22);
+      if(footprint&&Number.isFinite(ground))positions[index]=ground-.09;
+      else if(y<ground+1.25)positions[index]=Math.min(y,ground-.09);
     }
     positions.copyWithin(kept,i,i+9);
     if(building)groundLevels.fill(building.base,kept/3,kept/3+3);

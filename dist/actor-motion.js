@@ -87,7 +87,7 @@ export function prepareActor(driver,rig){
   }
   const temp=new THREE.Quaternion();
   animate(0,0,false);
-  return {root,animate,name:driver.name,arms:[[b.ArmR,b.ElbowR,b.HandR],[b.ArmL,b.ElbowL,b.HandL]],hand:b.HandR,dispose(){
+  return {root,animate,feet:sides.map(s=>({...s,side:s.sign,offset:0})),name:driver.name,arms:[[b.ArmR,b.ElbowR,b.HandR],[b.ArmL,b.ElbowL,b.HandL]],hand:b.HandR,dispose(){
     const skins=new Set();
     rig.traverse(o=>{if(o.skeleton)skins.add(o.skeleton);});
     for(const skin of skins)skin.dispose();

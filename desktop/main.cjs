@@ -286,6 +286,17 @@ if (smoke || app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     if (process.platform === 'win32') app.setAppUserModelId('GrandTouring11.Windows');
     protocol.handle(scheme, serveGame);
+    // Only identify the bundled atlas with its providers. Never change arbitrary user requests.
+    const providers=['basemap.nationalmap.gov','s3.amazonaws.com','services.arcgisonline.com',
+      'tiles.openfreemap.org','tile.opentopomap.org','tile.openstreetmap.org','tiles.versatiles.org',
+      'a.tiles.openrailwaymap.org','planetarycomputer.microsoft.com'];
+    session.defaultSession.webRequest.onBeforeSendHeaders({urls:providers.map(host=>'https://'+host+'/*')},(details,reply)=>{
+      const h=details.requestHeaders;
+      for(const key in h)if(/^(user-agent|referer)$/i.test(key))delete h[key];
+      h['User-Agent']='GrandTouring/'+app.getVersion()+' (+https://github.com/ayn2023-jpg/apex-motorworld)';
+      h.Referer='https://github.com/ayn2023-jpg/apex-motorworld/';
+      reply({requestHeaders:h});
+    });
     session.defaultSession.setPermissionRequestHandler((contents, permission, reply, details) => {
       reply(permission === 'fullscreen' && contents === gameWindow?.webContents &&
         details.isMainFrame && details.requestingUrl?.startsWith(origin + '/') === true);

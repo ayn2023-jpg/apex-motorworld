@@ -193,6 +193,11 @@ export function furniture(box,material,library,state){
    box(g,.15,.23,.06,side*1.16,1.25,-.18,'#E5E3CF');
    const lamp=item(plan.light==='sconce'?'lampWall':'lampSquareCeiling',0,-3,.94,.78,2.42,0);
    r.light.color.set(['troffer','recessed'].includes(plan.light)?'#CCEEFF':plan.light==='neon'?'#FF6886':'#FFDBA8');
+   // The shared furniture material must never carry another suite's switch state.
+   const fixture=material.clone();
+   fixture.emissive.copy(r.light.color);
+   lamp.node.traverse(m=>{if(m.isMesh)m.material=fixture;});
+   lamp.node.userData.fixture=fixture;
    const bulbs=[];
    if(plan.light==='troffer'||plan.light==='recessed'||plan.light==='gallery'){
      for(const s of [-1,1])bulbs.push(box(g,plan.light==='troffer'?1.5:.35,.05,.3,0,2.7,z+s*1.35,'#FFE3A7'));
@@ -216,7 +221,14 @@ export function furniture(box,material,library,state){
        bulbs.push(box(g,.085,.22+.15*(i%2),.085,.33*Math.sin(a),2.32,-3+.33*Math.cos(a),'#FFE3A7'));
      }
    }
-   ticks.push(()=>{r.light.intensity=lights.on?9:0;for(const b of bulbs)b.visible=lights.on});
+   const switchLights=()=>{
+     r.light.intensity=lights.on?9:0;
+     fixture.emissiveIntensity=lights.on?.62:0;
+     for(const b of bulbs)b.visible=lights.on;
+   };
+   const toggleLamp=lights.use.bind(lights);
+   lights.use=()=>{toggleLamp();switchLights();};
+   switchLights();
    // Framed skyline across the seating wall.
    const xx=(art?-1:1)*side;
    box(g,.045,.78,1.48,xx*2.37,1.86,-3,'#1C2938');

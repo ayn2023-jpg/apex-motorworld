@@ -24,8 +24,8 @@ export async function vectors(t,signal){
     const base=new VectorTile(new Pbf(new Uint8Array(bytes))).layers;
     if(!t.source.spatial)return base;
     try{
-      const extra=await fetch(t.source.tile('features',t.x,t.y),{signal:AbortSignal.any([signal,AbortSignal.timeout(6500)])});
-      return extra.ok?applySpatialLayers(base,await extra.json(),t):base;
+      const extra=await fetchTile(t.source.tile('features',t.x,t.y),signal,-2);
+      return applySpatialLayers(base,JSON.parse(await extra.text()),t);
     }catch{signal.throwIfAborted();return base;}
   }
   let blob;

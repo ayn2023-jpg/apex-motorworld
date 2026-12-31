@@ -116,7 +116,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
   const pose={x:0,y:0,z:0,yaw:0,v:0,lateral:0,onFoot:true};
   let current=null, loading=false, disposed=false, token=0, index=0;
   let bearing=0, facing=0, inside=false, seated=false, hint='', wasParked=false;
-  const jump=jumpBody();let liftY=0;
+  const jump=jumpBody();let liftY=0,visualY=NaN;
   let passage=null,reachTime=0;
   const smooth=THREE.MathUtils.smoothstep;
   function clearDoor(){
@@ -205,6 +205,9 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       }else {rooms.putBack?.();current.root.visible=false;}
       index=which;current=cache.get(index);current.root.visible=true;
       current.root.position.copy(pos);current.root.rotation.y=facing;
+    const pinned=seated||rooms.inLift||rooms.riding;
+    visualY=pinned||!Number.isFinite(visualY)||Math.abs(pos.y-visualY)>.46?pos.y:THREE.MathUtils.damp(visualY,pos.y,22,dt);
+    current.root.position.y=visualY;
       try{localStorage.setItem('gt11.driver',current.name);}catch{}
       message(current.name+' · WASD walk · Shift run · Tab weapons · I switch',4);
     }catch(error){
@@ -222,7 +225,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       doorway(true);message('Getting in…',1);
       return false;
     }
-    clearDoor();jump.reset();liftY=reachTime=0;
+    clearDoor();jump.reset();visualY=NaN;liftY=reachTime=0;
     current.root.visible=false;current=null;
     if(!wasParked&&car.parked)vehicle.togglePark();
     inside=seated=false;hint='';if(rooms.space||rooms.riding)rooms.leave?.();
@@ -287,10 +290,24 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     }
     pose.x=pos.x;pose.y=pos.y;pose.z=pos.z;pose.yaw=yaw;pose.v=dt&&!seated?Math.min(pace,traveled/dt):0;
     current.root.position.copy(pos);current.root.rotation.y=facing;
+    const pinned=seated||rooms.inLift||rooms.riding;
+    visualY=pinned||!Number.isFinite(visualY)||Math.abs(pos.y-visualY)>.46?pos.y:THREE.MathUtils.damp(visualY,pos.y,22,dt);
+    current.root.position.y=visualY;
     reachTime=Math.max(0,reachTime-dt);
     current.animate(dt,pose.v,seated,{reach:Math.sin(Math.PI*reachTime/.56),carry:rooms.carrying});
-    liftY=jump.step(current,dt,held('Space')||!!pad?.buttons[1]?.pressed,pose.v,seated||rooms.inLift||rooms.riding);
-    pose.y+=liftY;
+    liftY=jump.step(current,dt,held('Space')||!!pad?.buttons[1]?.pressed,pose.v,pinned);
+    if(!pinned&&!liftY&&current.feet){
+      const f=Math.sin(facing),c=Math.cos(facing);
+      for(const foot of current.feet){
+        const x=pos.x+foot.side*c*.14+f*.12,z=pos.z-foot.side*f*.14+c*.12;
+        const y=inside?pos.y:course.locate(x,z,pos.y,facing)?.y;
+        const offset=Number.isFinite(y)?clamp(y-visualY,-.09,.13):0;
+        foot.offset=THREE.MathUtils.damp(foot.offset,offset,23,dt);
+        const bend=Math.sqrt(Math.max(0,foot.offset)*4.4);
+        foot.thigh.rotation.x-=bend*.5;foot.shin.rotation.x+=bend;foot.foot.rotation.x-=bend*.5;
+      }
+    }
+    pose.y=visualY+liftY;
     rooms.followHand?.(current.hand,dt);
   }
   function clearVehicle(cam){
@@ -316,7 +333,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       camera.position.x-=Math.cos(pose.yaw)*side+Math.sin(pose.yaw)*back;
       camera.position.z+=Math.sin(pose.yaw)*side-Math.cos(pose.yaw)*back;
       camera.position.y+=Math.tan(clamp(pitch,-.75,.75))*back+(scope?0:.09);
-      if(inside)rooms.clampCamera?.(camera.position);
+      if(inside)rooms.clampCamera?.(camera.position,pos);
       else keepChaseClear(camera.position,pos,floor,wall,.18,.2);
       if(!scope)clearVehicle(camera.position);
       target.copy(camera.position);
@@ -337,7 +354,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     camera.position.z-=distance;
     camera.position.y+=inside?.35:.76;
     orbitCamera(camera.position,target,pose.yaw,clamp(pitch,-.42,1.04));
-    if(inside)rooms.clampCamera?.(camera.position);
+    if(inside)rooms.clampCamera?.(camera.position,pos);
     else keepChaseClear(camera.position,target,floor,wall,.21,.23);
     clearVehicle(camera.position);
     camera.lookAt(target);

@@ -36,17 +36,48 @@ function cache(){
 async function read(url){
   const db=await cache();if(!db)return null;
   return new Promise(resolve=>{try{const q=db.transaction('tiles').objectStore('tiles').get(url);
-    q.onsuccess=()=>resolve(q.result?.expires>Date.now()?q.result.blob:null);q.onerror=()=>resolve(null);
+    q.onsuccess=()=>resolve(q.result??null);q.onerror=()=>resolve(null);
   }catch{resolve(null);}});
 }
 let writes=0;
-async function save(url,blob,ttl){
+async function save(url,blob,ttl,strict){
   const db=await cache();if(!db)return;
   try{const store=db.transaction('tiles','readwrite').objectStore('tiles'),time=Date.now();
-    store.put({url,time,expires:time+ttl,blob});
+    store.put({url,strict,time,expires:time+ttl,blob});
     if(++writes%40===0){const q=store.count();q.onsuccess=()=>{let excess=q.result-3200;if(excess<=0)return;
       const cursor=store.index('time').openCursor();cursor.onsuccess=()=>{const c=cursor.result;if(c&&excess-->0){c.delete();c.continue();}};};}
   }catch{/* Storage can be unavailable in private browsing. */}
+}
+const cooldown=new Map();
+async function request(job){
+  const host=new URL(job.url,globalThis.location?.href).host;
+  const hit=job.disk&&await Promise.race([read(job.url),new Promise(r=>setTimeout(r,450,null))]);
+  job.signal.throwIfAborted();
+  if(hit?.expires>Date.now())return hit.blob;
+  try{
+    if(globalThis.navigator?.onLine===false||cooldown.get(host)>Date.now())throw Error('Map provider offline or cooling down');
+    const signal=AbortSignal.any([job.signal,AbortSignal.timeout(6500)]);
+    const res=await fetch(job.url,{mode:'cors',credentials:'omit',referrerPolicy:'strict-origin-when-cross-origin',signal});
+    if(!res.ok){
+      if([403,429,503].includes(res.status)){
+        const after=res.headers.get('retry-after');
+        const ms=after&&isNaN(+after)?Date.parse(after)-Date.now():Number(after)*1000;
+        cooldown.set(host,Date.now()+Math.max(30000,ms||0));
+      }
+      throw Error('Map source returned '+res.status);
+    }
+    const blob=await res.blob();if(!blob.size||blob.type.includes('text/html'))throw Error('Tile has no map data');
+    const policy=res.headers.get('cache-control')||'';
+    if(job.disk&&!/no-store|no-cache/i.test(policy)){
+      const seconds=Number(policy.match(/max-age=(\d+)/i)?.[1]??86400);
+      void save(job.url,blob,Math.min(7*86400,seconds)*1000,/must-revalidate/i.test(policy));
+    }
+    return blob;
+  }catch(e){
+    job.signal.throwIfAborted();
+    if(hit?.blob&&!hit.strict)return hit.blob;
+    throw e;
+  }
 }
 const pending=new Map(),queue=[];let active=0;
 function pump(){
@@ -55,18 +86,7 @@ function pump(){
     const job=queue.shift();
     if(job.signal.aborted){job.reject(job.signal.reason);continue;}
     active++;
-    Promise.resolve().then(async()=>{
-      const hit=job.disk&&await read(job.url);if(hit)return hit;
-      const signal=AbortSignal.any([job.signal,AbortSignal.timeout(12000)]);
-      const res=await fetch(job.url,{mode:'cors',credentials:'omit',signal});
-      if(!res.ok)throw Error('Map source returned '+res.status);
-      const blob=await res.blob();if(!blob.size||blob.type.includes('text/html'))throw Error('Tile has no map data');
-      const policy=res.headers.get('cache-control')||'';
-      if(job.disk&&!/no-store|no-cache/i.test(policy)){
-        const seconds=Number(policy.match(/max-age=(\d+)/i)?.[1]??86400);
-        void save(job.url,blob,Math.min(7*86400,seconds)*1000);
-      }return blob;
-    }).then(job.resolve,job.reject).finally(()=>{active--;pump();});
+    request(job).then(job.resolve,job.reject).finally(()=>{active--;pump();});
   }
 }
 export function fetchTile(url,signal,priority=0,disk=true){
