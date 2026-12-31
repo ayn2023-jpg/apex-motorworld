@@ -123,9 +123,10 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     if(passage?.door)passage.door.hinge.rotation.y=0;
     passage=null;
   }
-  function doorway(entering){
+  function doorway(entering,route=[]){
     clearDoor();
-    const side=Math.sign((pos.x-car.x)*Math.cos(car.yaw)-(pos.z-car.z)*Math.sin(car.yaw))||1;
+    const end=route.at(-1)??pos;
+    const side=Math.sign((end.x-car.x)*Math.cos(car.yaw)-(end.z-car.z)*Math.sin(car.yaw))||1;
     const door=doors?.find(d=>d.front&&d.side===side);
     const seat=new THREE.Vector3(car.x,car.road.y,car.z);
     const along=door?.entryZ??0;
@@ -133,7 +134,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     seat.y+=Math.max(0,(door?.seatY??1)-1);
     seat.x+=side*car.bodyWidth*.21*Math.cos(car.yaw);
     seat.z-=side*car.bodyWidth*.21*Math.sin(car.yaw);
-    passage={door,seat,side,entering,time:0};
+    passage={door,seat,side,entering,time:0,route};
   }
   function retire(model){
     for(const part of model.cockpitParts||[]){
@@ -152,15 +153,43 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
        Math.abs(dx*fx+dz*fz)<car.bodyLength*.5+.25)return false;
     return !course.blocked(point.x,point.z,yaw,body)&&!traffic?.contact(point.x,point.z,yaw,body,point);
   }
-  function findExit(){
-    const fx=Math.sin(car.yaw),fz=Math.cos(car.yaw);
-    for(const offset of [.75,1.25])for(const side of [1,-1]){
-      const x=(car.bodyWidth*.5+offset)*side;
-      const along=doors?.find(d=>d.front&&d.side===side)?.entryZ??0;
-      next.set(car.x+fz*x+fx*along,car.road.y,car.z-fx*x+fz*along);
-      if(ground(next,car.road.y,car.yaw)){pos.copy(next);return true;}
+  function doorPath(start){
+    const fx=Math.sin(car.yaw),fz=Math.cos(car.yaw),half=car.bodyWidth*.5;
+    const local=(x,z)=>new THREE.Vector3(car.x+fz*x+fx*z,car.road.y,car.z-fx*x+fz*z);
+    const probe=new THREE.Vector3();
+    function trace(a,b){
+      const steps=Math.ceil(a.distanceTo(b)/.23);
+      let y=a.y;
+      for(let i=1;i<=steps;i++){
+        if(!ground(probe.lerpVectors(a,b,i/steps),y,car.yaw))return false;
+        y=probe.y;
+      }
+      b.y=y;return true;
     }
-    return false;
+    const paths=[];
+    for(const side of [1,-1]){
+      if(doors?.some(d=>d.front)&&!doors.some(d=>d.front&&d.side===side))continue;
+      const z=doors?.find(d=>d.front&&d.side===side)?.entryZ??0;
+      const end=local(side*(half+.75),z);
+      if(![-.36,0,.36].every(d=>trace(local(side*(half+.25),z+d),local(side*(half+.76),z+d)))||!ground(end,car.road.y,car.yaw))continue;
+      if(!start)return [end];
+      const from=Math.sign((start.x-car.x)*fz-(start.z-car.z)*fx)||side;
+      const routes=[[end]];
+      for(const edge of [1,-1]){
+        const corner=s=>local(s*(half+.66),edge*(car.bodyLength*.5+.65));
+        routes.push([corner(from),corner(side),end]);
+      }
+      for(const points of routes){
+        let prev=start,length=0;
+        if(points.every(p=>{length+=prev.distanceTo(p);const ok=trace(prev,p);prev=p;return ok;}))paths.push({points,length});
+      }
+    }
+    return paths.sort((a,b)=>a.length-b.length)[0]?.points;
+  }
+  function findExit(){
+    const path=doorPath();
+    if(!path)return false;
+    pos.copy(path[0]);return true;
   }
   let warming;
   function warmSeat(){
@@ -222,7 +251,9 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     token++;loading=false;
     if(!current)return true;
     if(!force&&finishEntry){
-      doorway(true);message('Getting in…',1);
+      const route=doorPath(pos);
+      if(!route){message('No clear path to a door');return false;}
+      doorway(true,route);message('Getting in…',1);
       return false;
     }
     clearDoor();jump.reset();visualY=NaN;liftY=reachTime=0;
@@ -236,6 +267,17 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     if(current?.arms)for(const arm of current.arms)arm[2].userData.grip?.forEach(finger=>{finger.quaternion.identity();finger.children[0]?.quaternion.identity();});
     if(passage){
       const p=passage;
+      if(p.route.length){
+        const target=p.route[0],distance=target.distanceTo(pos);
+        if(distance>.035){
+          next.copy(pos).lerp(target,Math.min(1,dt*1.95/distance));
+          if(!ground(next,pos.y,car.yaw)){clearDoor();message('Door path blocked');return;}
+          const yaw=Math.atan2(next.x-pos.x,next.z-pos.z);
+          pos.copy(next);current.root.position.copy(pos);current.root.rotation.y=yaw;
+          current.animate(dt,1.95,false);Object.assign(pose,{x:pos.x,y:pos.y,z:pos.z,yaw,v:1.95});return;
+        }
+        p.route.shift();if(p.route.length)return;
+      }
       p.time+=dt;
       const t=clamp(p.time/(p.entering?1.08:.88),0,1);
       const progress=p.entering?t:1-t;
@@ -243,6 +285,11 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       if(p.door)p.door.hinge.rotation.y=(p.door.swing??p.side)*open*1.03;
       const board=smooth(progress,.29,.78);
       current.root.position.lerpVectors(pos,p.seat,board);
+      if(p.side<0){
+        const across=smooth(progress,.74,1)*car.bodyWidth*.42;
+        current.root.position.x+=Math.cos(car.yaw)*across;
+        current.root.position.z-=Math.sin(car.yaw)*across;
+      }
       current.root.rotation.y=car.yaw-p.side*open*(1-board)*1.32;
       current.animate(dt,0,false,{board,reach:open*(1-board)});
       Object.assign(pose,{x:pos.x,y:pos.y,z:pos.z,yaw:bearing,v:0});

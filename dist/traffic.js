@@ -817,7 +817,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       return along<2&&along>-37&&Math.abs(dx*fz-dz*fx)<3.3&&Math.abs(wrapAngle(other.yaw-npc.yaw))<1;
     });
     const yieldLane=route.section.yieldTo;
-    if((yielding||respondingBehind)&&!npc.pass&&yieldLane&&remain>22&&time>=(npc.checkYield??0)){
+    if((yielding||respondingBehind)&&!npc.pass&&yieldLane&&remain>(respondingBehind?12:22)&&time>=(npc.checkYield??0)){
       npc.checkYield=time+.4;
       if(laneClear(npc,route,yieldLane,obstacles)&&laneOpen(route,npc.s,yieldLane,npc,Math.min(32,remain-1)))
         npc.yieldUntil=time+3.6;
@@ -826,8 +826,9 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     let targetShift=holdingSide?yieldLane:0;
     const busStop=npc.kind==='bus'?busService(npc,time,roadside):null;
     if(busStop)targetShift=busStop.shift;
-    const canPass=!npc.police&&!npc.kind&&!npc.turn&&route.section.pass&&remain>32&&!holdingSide&&
-      !yielding&&!respondingBehind&&(!signalAt.has(route)||remain>45&&signalColor(route,time)===GREEN);
+    const stalled=npc.queueTime>3&&remain>23&&nearby.some(v=>v.route===route&&v.speed<.25&&v.s>npc.s&&v.s<npc.s+16&&!v.waitingRed);
+    const canPass=!npc.police&&!npc.kind&&!npc.turn&&route.section.pass&&(remain>32||stalled)&&!holdingSide&&
+      !yielding&&!respondingBehind&&(!signalAt.has(route)||(remain>45||stalled)&&signalColor(route,time)===GREEN);
     if(canPass||npc.pass)targetShift=passShift(npc,route,remain,nearby,obstacles,time,canPass)??targetShift;
     if(emergency&&!npc.turn&&remain>9){
       if(npc.tacticAt===undefined||time>=npc.tacticAt){
@@ -901,6 +902,8 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(signal===YELLOW&&npc.yellowGo===undefined)npc.yellowGo=commitOnYellow(lineGap,npc.speed,roadWetness,heavy);
     if(signal!==YELLOW)npc.yellowGo=undefined;
     const stopAtLight=!emergency&&!npc.turn&&lineGap>=-.12&&(signal===RED||signal===YELLOW&&!npc.yellowGo);
+    npc.waitingRed=stopAtLight;
+    npc.queueTime=stopAtLight||npc.speed>.6?0:(npc.queueTime??0)+dt;
     if(stopAtLight)desired=Math.min(desired,Math.sqrt(Math.max(0,lineGap)*(heavy?5.4:7.2)*(1-roadWetness*.24)));
     if(waitForExit)desired=Math.min(desired,Math.sqrt(junctionGap*(5.5-roadWetness*.8)));
     if(npc.hold>0){npc.hold=Math.max(0,npc.hold-dt);desired=0;}
@@ -930,7 +933,8 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       if(crossing&&travel>.14&&clearance<(emergency?2.65:4.23)&&along>-1.1&&Math.abs(across+intendedShift)<3.7){
         const yieldsAcross=!npc.turn&&npc.planned&&wrapAngle(npc.planned.yaw-route.yaw)*(course.data.leftHandTraffic?-1:1)>.38&&
           leadSpeed<-2&&Math.abs(across)<5;
-        const priority=isPlayer||yieldsAcross||!!obj.turn&&!npc.turn||
+        const contested=npc.queueTime>2&&obj.queueTime>2&&!obj.waitingRed&&!isPlayer;
+        const priority=contested?(obj.queueTime>npc.queueTime||obj.queueTime===npc.queueTime&&obj.id<npc.id):isPlayer||yieldsAcross||!!obj.turn&&!npc.turn||
           Boolean(obj.turn)===Boolean(npc.turn)&&((obj.route?.priority??1)>(route.priority??1)||
           (obj.route?.priority??1)===(route.priority??1)&&obj.id<npc.id);
         if(priority)desired=Math.min(desired,Math.max(0,(travel-.64)*4.7));

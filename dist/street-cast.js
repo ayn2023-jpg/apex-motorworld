@@ -2,6 +2,7 @@ import {sweptHit} from './city-operations.js';
 import {cityWalker} from './city-walker.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
+import {model} from './city-models.js';
 import {fallBody} from './body-physics.js';
 import {poseGear} from './aim-rig.js';
 import {buildRangeModel,rangeGear} from './range-gear.js';
@@ -16,7 +17,37 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
   let space=null,previousLine=-1,hiding=false;
   const local=new T.Vector3(),body={collisionLength:.42,collisionWidth:.45,roadY:0};
   const data=()=>course.data?.usingSurvey?course.data.survey:course.data;
-  function remove(a){clockOut(a);if(a.seat)a.seat.occupied=false;if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();disposeScene(a.root);}
+  const litter=[];
+  function loose(a,drop=false){
+    a.itemKey=null;
+    const obj=a.item;if(!obj)return;
+    a.item=null;
+    if(!drop||!obj.visible){obj.removeFromParent();return;}
+    if(litter.length===32)litter.shift().obj.removeFromParent();
+    litter.push({obj,floor:a.root.position.y,v:.54,x:Math.sin(a.yaw),z:Math.cos(a.yaw),life:12});
+  }
+  function carry(a){
+    const key=a.itemKey={};
+    model(a.index%2?'handheld/coffee_cup':'handheld/vintage_phone_receiver').then(src=>{
+      if(!src||disposed||key!==a.itemKey)return;
+      const obj=a.item=new T.Group();obj.add(src.scene.clone());
+      obj.scale.setScalar((a.index%2?.115:.176)/Math.max(.001,src.size.x,src.size.y,src.size.z));
+      obj.visible=false;scene.add(obj);
+    });
+  }
+  function tickLitter(dt){
+    for(let i=litter.length-1;i>=0;i--){
+      const s=litter[i],o=s.obj;
+      if((s.life-=dt)<=0){o.removeFromParent();litter.splice(i,1);continue;}
+      if(s.rest)continue;
+      const p=o.position;
+      const x=p.x+dt*s.x,z=p.z+dt*s.z;
+      if(valid(x,z,s.floor)){p.x=x;p.z=z;s.floor=data().getHeight(x,z);}
+      p.y+=dt*(s.v-=9.81*dt);o.rotation.z=Math.min(Math.PI*.5,o.rotation.z+dt*4);
+      if(p.y<=s.floor+.05){p.y=s.floor+.05;s.v*=-.18;s.x*=.45;s.z*=.45;s.rest=s.v<.21;}
+    }
+  }
+  function remove(a){loose(a);clockOut(a);if(a.seat)a.seat.occupied=false;if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();disposeScene(a.root);}
   let reused=0;
   const pool=[],frustum=new T.Frustum(),matrix=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.55);
   const idle=()=>new Promise(resolve=>globalThis.requestIdleCallback?
@@ -26,7 +57,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     sphere.center.set(x,y+.97,z);
     return frustum.intersectsSphere(sphere);
   }
-  function retire(a){
+  function retire(a){loose(a);
     clockOut(a);a.floor=a.cross=a.visiting=null;
     if(a.seat)a.seat.occupied=false;
     a.seat=null;
@@ -149,7 +180,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       a.root.position.set(x,y,z);a.root.rotation.y=job||sitting?floor.root.rotation.y+(job||sitting).yaw:anchor?.yaw??((floor?.root.rotation.y??p.yaw)+(i%2?0:Math.PI));
       if(sitting){if(sitting.occupied){remove(a);return;}sitting.occupied=true;a.animate(1,0,true);}
       Object.assign(a,{seat:sitting,armed:!floor&&(i%6===1||i%13===5),cool:.67,life:2,yaw:a.root.rotation.y,mode:'walk',time:0,brave:i===7||i===5||Math.random()<.2,hit:0,pace:1.05+Math.random()*.54});
-      actors.push(a);scene.add(a.root);
+      actors.push(a);scene.add(a.root);if(camera&&!floor&&!a.armed&&i%3===0)carry(a);
     }catch(err){console.warn('Pedestrian',err);}finally{loading=false;}
   }
   function shot(ray,p,maxDist=125){
@@ -172,7 +203,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(hiding||a.fall||a.floor!==space)continue;
       const d=Math.hypot(a.root.position.x-p.x,a.root.position.z-p.z);
       if(d>30&&a!==hit)continue;
-      clockOut(a);a.cross=a.visiting=null;
+      loose(a,true);clockOut(a);a.cross=a.visiting=null;
       if(a.seat){
         const seat=a.seat;seat.occupied=false;a.seat=null;
         space.root.localToWorld(point.set(seat.x,0,seat.z+.82));
@@ -200,7 +231,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
   }
   function update(dt,p,hide=false,interior=null,preview=null,cars=[]){
     if(!crowds)return;
-    hiding=hide;lobby=preview;
+    hiding=hide;lobby=preview;tickLitter(Math.min(.065,dt));
     const map=data();
     if(camera&&!interior&&!hide&&map?.getCell&&map.getHeight){
       const key=Math.floor(p.x/16)+','+Math.floor(p.z/16);
@@ -241,6 +272,10 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       a.root.visible=!hide&&(!camera||visible);
       a.fade.value=Math.min(1,a.fade.value+dt*2.6,1-T.MathUtils.smoothstep(d,69,85));
       a.elapsed+=dt;
+      if(a.item){
+        a.item.visible=a.root.visible&&a.fade.value>.5;
+        if(a.item.visible){a.arms[0][2].getWorldPosition(a.item.position);a.item.position.y-=.074;a.item.rotation.y=a.yaw;}
+      }
       if(a.gun)a.gun.visible=false;
       if(hide)continue;
       if(a.job){
@@ -249,7 +284,18 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       }
       if(a.seat){if(a.root.visible&&a.elapsed>.075){a.animate(a.elapsed,0,true);a.elapsed=0;}continue;}
       if(a.fall){
-        a.fall(dt);a.down+=dt;
+        a.down+=dt;
+        if(a.recovery&&a.down>2.4){
+          const t=T.MathUtils.smoothstep(a.down,2.4,3.48);
+          for(const r of a.recovery){
+            r.start??=[r.b.position.clone(),r.b.quaternion.clone()];
+            r.b.position.lerpVectors(r.start[0],r.p,t);
+            r.b.quaternion.slerpQuaternions(r.start[1],r.q,t);
+          }
+          if(t>=1){a.fall=a.recovery=null;a.elapsed=0;a.life=1;a.mode='flee';a.time=4;a.urgency=1;a.evade=0;}
+          continue;
+        }
+        a.fall(dt);
         if(a.down>.74&&!a.pooled){a.pooled=true;fx.spatter(a.arms[0][0].getWorldPosition(point),pos.y,true);}
         if(a.down>19){remove(a);actors.splice(i,1);}continue;
       }
@@ -340,7 +386,17 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
         a.yaw=choice;a.routeTime=(walking?1.62:.29)+Math.random()*.21;
       }
       const u=Math.sin(a.yaw),v=Math.cos(a.yaw),step=Math.min(dt,.1)*speed;
-      const busy=actors.some(b=>b!==a&&Math.hypot(pos.x+u*.5-b.root.position.x,pos.z+v*.5-b.root.position.z)<.66);
+      const peer=actors.find(b=>b!==a&&b.floor===a.floor&&!b.fall&&Math.hypot(pos.x+u*.53-b.root.position.x,pos.z+v*.53-b.root.position.z)<.68);
+      const busy=!!peer;
+      if(peer&&!a.cross&&!a.visiting&&speed>0&&a.pause<=0){
+        const same=Math.cos(peer.yaw-a.yaw)>.2;
+        const side=same?(a.index<peer.index?-1:1):1;
+        const x=pos.x+side*v*step*.65,z=pos.z-side*u*step*.65;
+        if(valid(x,z,pos.y,a.floor)&&!actors.some(b=>b!==a&&b.floor===a.floor&&
+          Math.hypot(x-b.root.position.x,z-b.root.position.z)<Math.min(.55,pos.distanceTo(b.root.position)))){
+          pos.x=x;pos.z=z;travel=speed*.65;a.blocked=0;
+        }
+      }
       if(!busy&&a.pause<=0&&Math.cos(a.yaw-a.root.rotation.y)>.5&&!(d<1.15&&!punch&&u*dx+v*dz>0)&&(a.cross||a.visiting||valid(pos.x+u*step,pos.z+v*step,pos.y,a.floor))){
         travel=speed;pos.x+=u*step;pos.z+=v*step;
         if(!a.floor)pos.y=T.MathUtils.damp(pos.y,a.visiting?door.y:map.getHeight(pos.x,pos.z),18,dt);
@@ -368,6 +424,9 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       const v=player&&sweptHit(player,p,dt)?player:cars.find(n=>sweptHit(n,p,dt));
       if(!v)continue;
       const speed=v.v??v.speed,impulse=T.MathUtils.clamp(speed*.17,-3.6,3.6),y=p.y;
+      loose(a,true);clockOut(a);a.cross=a.visiting=null;
+      a.recovery=[];
+      a.root.traverse(b=>{if(b.isBone)a.recovery.push({b,p:b.position.clone(),q:b.quaternion.clone()});});
       a.fall=fallBody(a,new T.Vector3(Math.sin(v.yaw)*impulse,.25,Math.cos(v.yaw)*impulse),
         (x,z)=>T.MathUtils.clamp(data().getHeight(x,z),y-.32,y+.32));
       a.down=0;a.life=0;
@@ -376,5 +435,5 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(voice<=0){audio.shout(a.female,3);voice=2;}
     }
   }
-  return {impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
+  return {impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
 }
