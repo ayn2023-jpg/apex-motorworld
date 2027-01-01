@@ -48,7 +48,8 @@ export function jumpBody(){
 
 // Fixed-step Verlet particles at joint centres. Preserve bone lengths and
 // shoulder/hip width while allowing individual limbs to hit the ground.
-export function fallBody(actor,direction,ground){
+export function fallBody(actor,direction,ground,solid=null){
+  actor.grounded=false;
   const root=actor.root,nodes=[],edges=[],index=new Map();
   const twist=(Math.random()-.5)*.045,drive=.78+.42*Math.random(),phase=Math.random()*Math.PI*2;
   root.updateMatrixWorld(true);
@@ -61,9 +62,9 @@ export function fallBody(actor,direction,ground){
     };
     const bone=root.getObjectByName(name)||root.getObjectByName(aliases[name]||name);
     if(!bone)continue;
-    const p=bone.getWorldPosition(new T.Vector3()),prev=p.clone().addScaledVector(direction,-drive*(.008+.019*(p.y-root.position.y)));
+    const p=bone.getWorldPosition(new T.Vector3()),prev=p.clone().addScaledVector(direction,solid?-(.84+.14*Math.min(1.6,p.y-root.position.y))/90:-drive*(.008+.019*(p.y-root.position.y)));
     prev.x+=.003*Math.sin(phase+nodes.length*2.3)+twist*(p.z-root.position.z);
-    prev.z-=twist*(p.x-root.position.x);prev.y-=.008*drive;
+    prev.z-=twist*(p.x-root.position.x);if(!solid)prev.y-=.008*drive;
     const n={p,prev,bone,r:name==='Hips'||name==='Chest'?.17:name==='Head'?.135:.064};
     index.set(name,n);nodes.push(n);
     let ancestor=bone.parent;
@@ -88,7 +89,7 @@ export function fallBody(actor,direction,ground){
     while(remainder>=1/90){
       remainder-=1/90;
       for(const a of nodes){
-        delta.subVectors(a.p,a.prev).multiplyScalar(.985);a.prev.copy(a.p);a.p.add(delta);a.p.y-=9.81/8100;
+        delta.subVectors(a.p,a.prev).multiplyScalar(solid?.994:.985);a.prev.copy(a.p);a.p.add(delta);a.p.y-=9.81/8100;
       }
       for(let i=0;i<6;i++){
         for(const [a,b,len,,limit] of edges){
@@ -97,6 +98,14 @@ export function fallBody(actor,direction,ground){
           a.p.add(delta);b.p.sub(delta);
         }
         for(const a of nodes){
+          // Resolve the last projection against the same walls and street
+          // obstacles as traffic. Keep the tangential component on glancing hits.
+          if(i===5&&solid&&solid(a.p.x,a.p.z,a.p.y)){
+            const p=a.p,old=a.prev,dx=p.x-old.x,dz=p.z-old.z;
+            const blockX=solid(p.x,old.z,p.y),blockZ=solid(old.x,p.z,p.y);
+            if(blockX||!blockZ){p.x=old.x;old.x+=dx*.15;}
+            if(blockZ||!blockX){p.z=old.z;old.z+=dz*.15;}
+          }
           const y=ground(a.p.x,a.p.z)+a.r;
           if(a.p.y<y){
             const impact=Math.max(0,a.prev.y-a.p.y);
@@ -110,6 +119,9 @@ export function fallBody(actor,direction,ground){
     }
     const hips=index.get('Hips');
     if(!hips)return;
+    const floor=ground(hips.p.x,hips.p.z);
+    actor.grounded=hips.p.y-floor<.36;
+    if(solid)root.position.set(hips.p.x,floor,hips.p.z);
     hips.bone.position.copy(hips.bone.parent.worldToLocal(temp.copy(hips.p)));
     for(const [a,b,,drive] of edges){
       if(!drive||/Shoulder|UpperLeg|UpLeg|^(Left|Right)?Arm/.test(b.bone.name))continue;

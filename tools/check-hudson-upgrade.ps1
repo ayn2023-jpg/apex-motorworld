@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
-$previous = Join-Path $env:RUNNER_TEMP 'Hudson-1.10.17.exe'
-$url = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.17/Grand.Touring.Setup.exe'
+$previous = Join-Path $env:RUNNER_TEMP 'Hudson-1.10.18.exe'
+$url = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.18/Grand.Touring.Setup.exe'
 curl.exe --fail --location --silent --show-error --retry 3 --output $previous $url
-if ($LASTEXITCODE -ne 0 -or (Get-FileHash $previous).Hash -ne '61312A2DAB1EC1442B617446EE8D15BC7F8C54B6F74437DB99952885F8420FE2') { throw 'Public Setup download failed verification.' }
+if ($LASTEXITCODE -ne 0 -or (Get-FileHash $previous).Hash -ne '712FEC1D8B70563F3529AADC00F49F35179CC9C63A2797C8F08522D3ED1C032E') { throw 'Public Setup download failed verification.' }
 $target = Join-Path $env:RUNNER_TEMP 'Hudson-Public-Upgrade'
 $game = Join-Path $target 'Grand.Touring.exe'
 $install = Start-Process $previous -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $target) -Wait -PassThru
-if ($install.ExitCode -ne 0) { throw 'Hudson 1.10.17 installation failed.' }
+if ($install.ExitCode -ne 0) { throw 'Hudson 1.10.18 installation failed.' }
 $env:GT_PROFILE_RUN = [guid]::NewGuid().ToString('N')
 $seed = Start-Process $game -ArgumentList '--smoke-test','--seed-profile' -Wait -PassThru
 if ($seed.ExitCode -ne 0) { throw 'Could not seed Hudson settings.' }

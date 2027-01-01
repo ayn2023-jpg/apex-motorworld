@@ -24,6 +24,7 @@ uniform float clock;
 uniform float storm;
 uniform float night;
 uniform float mist;
+uniform bool airPass;
 
 float hash(vec3 p) {
   p=fract(p*.1031);
@@ -54,7 +55,7 @@ void main() {
     vec2 t=vec2(atan(ray.x,ray.z),ray.y)*720.;
     sky+=step(.99885,hash(vec3(floor(t),61.)))*smoothstep(.09,.66,elev)*.62;
   }
-  if (abs(ray.y)>.012&&mist<.94) {
+  if (!airPass&&abs(ray.y)>.012&&mist<.94) {
     float base=mix(1600.,670.,storm);
     float top=base+mix(1550.,1120.,storm);
     float nearT=max(0.,((ray.y>0.?base:top)-cameraPosition.y)/ray.y);
@@ -94,7 +95,7 @@ void main() {
 `;
 
 export function makeSky(style,quality,night,radius=1950) {
-  const uni={cloudField:{value:cloudVolume()},
+  const uni={airPass:{value:false},cloudField:{value:cloudVolume()},
     zenith:{value:new THREE.Color(style.sky[0])},horizon:{value:new THREE.Color(style.sky[1])},
     lightColor:{value:new THREE.Color(style.sky[2])},sunDir:{value:new THREE.Vector3(...style.sun).normalize()},
     clock:{value:0},storm:{value:0},mist:{value:0},night:{value:night?1:0},

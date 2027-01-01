@@ -1,3 +1,4 @@
+import {dressFloor} from './surface-library.js';
 import {validatePassages} from './frontage-plan.js';
 import {windowDebris} from './window-debris.js';
 import {expose,cutAt,frontWall,mountDoors,animateDoors,cabin} from './city-front.js';
@@ -96,7 +97,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       wallHit:noop,paneHit:noop,shatter:noop,dispose:noop,nearby:false,inLift:false,riding:false,carrying:false};
   }
   if(typeof document!=='undefined'&&!course.data?.leftHandTraffic)loadFloors();
-  let ride=null,preview=null,fall=null,staged=null,queued=null;
+  let ride=null,preview=null,fall=null,staged=null,queued=null,lastFront=null;
   const debris=windowDebris(scene);
   const broken=new Set();
   const glass=new THREE.MeshPhysicalMaterial({color:0xb2e6fa,transparent:true,opacity:.18,
@@ -234,7 +235,10 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     for(const [a,d] of doorways)if(!found.has(a)||a!==nearest){removeDoor(d);doorways.delete(a);}
     if(preview&&(preview!==nearest||best>=30))destroyRoom();
     if(!preview)for(const [a,d] of doorways){removeDoor(d);doorways.delete(a);}
-    if(ready&&best<29&&!room&&nearest){
+    const stable=nearest===lastFront;
+    lastFront=nearest;
+    if(queued!==nearest)queued=null;
+    if(ready&&best<29&&!room&&nearest&&(!driving||stable||best<7)){
       const site=nearest;
       const mount=()=>{
         if(active||room||nearest!==site)return;
@@ -313,6 +317,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       lift={open:false,inside:false,panels:[],trip:0};
       cabin(room,lift);
     }
+    if(room.kind!=='mall'||!room.large)dressFloor(room);
     frontWall(room,a,n,box,wall,glass,broken);
     validatePassages(room);
     room.panes.forEach((p,i)=>{

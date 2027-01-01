@@ -1,5 +1,12 @@
 # Hudson changelog
 
+## 1.10.19 · Flight and storefronts
+
+- Added depth-aware flight clouds with a weather-dependent base near 6,000 feet, warmer sunlit edges and violet shadows at dusk.
+- Adjusted seated arm reach. Added pedestrian impact contacts, recovery at the landing point and optional blood stains.
+- Aligned façade cuts between street and interior views and spread streamed district construction across frames.
+- Added 800 distinct ambientCG base colors, 489 matching roughness maps and an exterior atlas.
+
 ## 1.10.18 · Steering and traffic
 
 - Tuned steering travel and return for each of the 26 vehicles, with faster centering at road speed.

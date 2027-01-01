@@ -328,7 +328,7 @@ export function cityCourse(data,preferredSpawn=5) {
     }
     return name;
   }
-  return {spec:data.spec??manhattan,openWorld,spawn,destination,locate,blocked,contact,district,data,brokenProps:new Set(),
+  return {solidAt:solid,spec:data.spec??manhattan,openWorld,spawn,destination,locate,blocked,contact,district,data,brokenProps:new Set(),
     addSolid(s){
       const key=propKey(Math.floor(s.x/16),Math.floor(s.z/16));
       if(!props.has(key))props.set(key,new Set());
@@ -360,7 +360,7 @@ function cityRoadTextures(renderer, japan) {
     masonry:japan?loader.load('assets/masonry.webp'):local('brick-color'),
     curtainWall:japan?loader.load('assets/facade-glass.webp'):local('facade-color'),
   };
-  if(!japan)Object.assign(options,{asphaltRoughness:local('asphalt-roughness'),
+  if(!japan)Object.assign(options,{facadeAtlas:loader.load(new URL('./assets/surfaces/facades.webp',import.meta.url).href),asphaltRoughness:local('asphalt-roughness'),
     masonryNormal:local('brick-normal'),masonryRoughness:local('brick-roughness'),
     curtainRoughness:local('facade-roughness')});
   for(const [name,t] of Object.entries(options)) {
@@ -539,7 +539,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
     shader.uniforms.fenestration=fenestration;shader.uniforms.portalFrame=frontage;shader.uniforms.portalSize=opening;shader.uniforms.interiorBounds=interiorBounds;
     shader.uniforms.surveyRoof={value:aerial??textures.curtainWall};
     shader.uniforms.roofFrame={value:new THREE.Vector4(bounds.minX,bounds.minZ,bounds.width,bounds.depth)};
-    if(!japan)Object.assign(shader.uniforms,{brickNormal:{value:textures.masonryNormal},
+    if(!japan)Object.assign(shader.uniforms,{facadeAtlas:{value:textures.facadeAtlas},brickNormal:{value:textures.masonryNormal},
       brickRoughness:{value:textures.masonryRoughness},facadeRoughness:{value:textures.curtainRoughness}});
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       varying vec3 vFacade;
@@ -570,7 +570,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       uniform sampler2D curtainWall;
       uniform sampler2D surveyRoof;
       uniform vec4 fenestration,portalFrame,portalSize,interiorBounds;
-      ${japan?'':'uniform sampler2D brickNormal,brickRoughness,facadeRoughness;'}
+      ${japan?'':'uniform sampler2D facadeAtlas,brickNormal,brickRoughness,facadeRoughness;'}
       uniform vec4 roofFrame;
       float facadeRandom(vec2 v) {
         vec3 q=fract(vec3(v.xyx)*.1031);
@@ -585,7 +585,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
         float heightHere=p.y-portalSize.x;
         float u=abs(dot(off,vec2(portalFrame.w,-portalFrame.z)));
         float inward=-dot(off,portalFrame.zw);
-        if(u<interiorBounds.x&&inward>.035&&inward<interiorBounds.y&&heightHere>-interiorBounds.w&&heightHere<interiorBounds.z)discard;
+        if(u<interiorBounds.x&&inward>-.009&&inward<interiorBounds.y&&heightHere>-interiorBounds.w&&heightHere<interiorBounds.z)discard;
         float slab=fenestration.x;
         float dy=mod(heightHere,slab);
         bool door=portalSize.w>.5&&u<portalSize.z&&heightHere<2.62;
@@ -654,6 +654,18 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       // architectural scale and align the six facade bays to the actual glass.
       vec2 brickUV=${japan?'vec2(along*.53,height*1.06)':'vec2(along,height)*.25'};
       vec3 brick=texture2D(bricks,brickUV).rgb;
+      ${japan?'':`// One material per shell. Explicit gradients avoid grid seams at
+      // repeat boundaries, and the inset guards against neighbouring tiles.
+      float bayId=floor(fract(seed*113.39)*64.)+64.*step(.44,seed);
+      vec2 atlasSize=vec2(16.,8.);
+      vec2 page=vec2(mod(bayId,16.),7.-floor(bayId/16.));
+      vec2 gradX=dFdx(brickUV),gradY=dFdy(brickUV);
+      float footprint=max(length(gradX),length(gradY));
+      float inset=clamp(footprint*.8,.005,.12);
+      vec2 pageUV=(page+mix(vec2(inset),vec2(1.-inset),fract(brickUV)))/atlasSize;
+      vec3 finish=textureGrad(facadeAtlas,pageUV,gradX/atlasSize,gradY/atlasSize).rgb;
+      float materialBlend=(1.-smoothstep(.055,.18,footprint))*.87;
+      brick=mix(brick,finish,materialBlend);`}
       vec3 heritage=mix(vec3(.27,.125,.086),vec3(.38,.278,.192),seed);
       vec3 masonry=mix(heritage,stone,smoothstep(.22,.54,seed));
       masonry=mix(masonry,vec3(.13,.158,.18),.68*tower*step(.81,seed)*(1.-empire));
@@ -665,7 +677,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       float lintelCourse=(1.-smoothstep(.025,.085,abs(fract(height/floorHeight)-.49)))*smoothstep(4.,10.,height);
       float pillar=1.-smoothstep(.075,.16,min(f.x,1.-f.x));
       float masonryOffice=vertical*bayType*(1.-curtain)*(1.-residential);
-      masonry*=1.+masonryOffice*mix(.075,pillar*.29+lintelCourse*.29,1.-unresolved);
+      masonry*=1.+masonryOffice*mix(.04,pillar*.10+lintelCourse*.09,1.-unresolved);
       masonry=mix(masonry,siding*(.88+.12*grain-.15*sidingSeam),residential*smoothstep(.44,.62,seed));
       masonry=mix(masonry,vec3(.075,.086,.090)*(1.+grain*.35),stores*.67*step(.31,seed));
       masonry*=1.+cornice*.58+(lintel*.33+windowSill*.43)*(1.-curtain)*trim-horizontalBand*(1.-curtain)*.085;
@@ -729,7 +741,7 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
       ${japan?'':`vec3 brickRelief=texture2D(brickNormal,brickUV).xyz*2.-1.;
       vec3 wallTangent=mat3(viewMatrix)*tangent;
       vec3 wallUp=mat3(viewMatrix)*vec3(0.,1.,0.);
-      normal=normalize(normal+(wallTangent*brickRelief.x+wallUp*brickRelief.y)*vertical*(1.-useGlass)*.38);`}
+      normal=normalize(normal+(wallTangent*brickRelief.x+wallUp*brickRelief.y)*vertical*(1.-useGlass)*mix(.14,.024,materialBlend));`}
     `).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
       metalnessFactor=mix(.05,mix(.47,.72,curtain),useGlass);
     `).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
@@ -843,6 +855,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
   const footprint=!data.leftHandTraffic&&step===1?new Uint8Array(stride*stride):null;
   const cell=(value,origin)=>Math.floor((value-origin)/step);
   for(let i=0;i<positions.length;i+=9){
+    if(yieldFrame&&!(i%9216)){await yieldFrame();signal.throwIfAborted();}
     const parcel=buildingAt(i/9),keep=footprint&&!parcel?.roadOnly&&!parcel?.blocksStreet;
     const ax=positions[i],az=positions[i+2],bx=positions[i+3],bz=positions[i+5],cx=positions[i+6],cz=positions[i+8];
     const ux=bx-ax,uz=bz-az,vx=cx-ax,vz=cz-az;
@@ -869,6 +882,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
     const candidates=new Uint8Array(stride*stride);
     missing=new Uint8Array(candidates.length);
     for(let v=0;v<stride;v++)for(let u=0;u<stride;u++){
+      if(yieldFrame&&!u&&!(v%32)){await yieldFrame();signal.throwIfAborted();}
       const i=v*stride+u,x=originX+u+.5,z=originZ+v+.5;
       if(covered[i]||(district?district[i]<128:data.getCell(x,z)!==5))continue;
       if([2,7].includes(data.getCell(x,z,true)))continue;
@@ -877,6 +891,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
     // Remove the rounding fringe only beside surveyed buildings. Isolated small
     // outbuildings and narrow parcels distant from a surveyed roof survive.
     for(let v=0;v<stride;v++)for(let u=0;u<stride;u++){
+      if(yieldFrame&&!u&&!(v%32)){await yieldFrame();signal.throwIfAborted();}
       const i=v*stride+u;
       if(!candidates[i])continue;
       let near=false;
@@ -948,6 +963,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
   const foundation=data.leftHandTraffic?null:new Map();
   const column=i=>Math.round((positions[i]-originX)*6)*8192+Math.round((positions[i+2]-originZ)*6);
   if(foundation)for(let i=0;i<positions.length;i+=3){
+    if(yieldFrame&&!(i%9216)){await yieldFrame();signal.throwIfAborted();}
     const key=column(i),y=positions[i+1],known=foundation.get(key);
     if(known){known.low=Math.min(known.low,y);known.high=Math.max(known.high,y);}
     else foundation.set(key,{low:y,high:y});
@@ -955,6 +971,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
   let kept=0;
   const offshore=(x,z)=>!data.getCell(x,z,true)&&!data.isCoastalLand(x,z)&&data.waterDepth(x,z)>2.4;
   for(let i=0;i<positions.length;i+=9){
+    if(yieldFrame&&!(i%9216)){await yieldFrame();signal.throwIfAborted();}
     const cx=(positions[i]+positions[i+3]+positions[i+6])/3,cz=(positions[i+2]+positions[i+5]+positions[i+8])/3;
     if(parcels&&i>=surveyedLength)while(i-surveyedLength>=parcels[parcelIndex].end)parcelIndex++;
     const building=i<surveyedLength?buildingAt(i/9):parcels?.[parcelIndex];
@@ -1769,7 +1786,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   // across frames. Starting/teleporting still awaits the complete 3x3 area.
   let sliceStart=0;
   function yieldFrame(){
-    if(performance.now()-sliceStart<4)return;
+    if(performance.now()-sliceStart<2.6)return;
     return new Promise(resolve=>requestAnimationFrame(()=>{sliceStart=performance.now();resolve();}));
   }
   function load(item,streaming=false) {
@@ -1782,18 +1799,22 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
         const group=new THREE.Group();
         item.ground=groundGeometry(item.tile,data,quality,textures,environment,aerial,flightView,district);
         group.add(item.ground);
-        const lines=makeMarkings(item.tile,data,[mats.mark,mats.whiteMark]);
-        const trees=makeTileTrees(item.tile,data,quality,mats,course,debris);
-        const props=makeStreetProps(item.tile,data,structures,course,debris);
-        const curbs=makeCurbs(item.tile,data,mats.curb);
-        if(lines){item.lines=lines;group.add(lines);}
-        if(trees){item.trees=trees;group.add(trees);}
-        if(props){item.props=props;group.add(props);}
-        if(curbs){item.curb=curbs;group.add(curbs);}
         item.group=group;
         resident.add(item);
         scene.add(group);
         setCoverage(item,item.ground.visible&&group.visible);
+        if(streaming){await yieldFrame();if(isDisposed||item.group!==group)return;}
+        const lines=makeMarkings(item.tile,data,[mats.mark,mats.whiteMark]);
+        if(lines){item.lines=lines;group.add(lines);}
+        if(streaming){await yieldFrame();if(isDisposed||item.group!==group)return;}
+        const trees=makeTileTrees(item.tile,data,quality,mats,course,debris);
+        if(trees){item.trees=trees;group.add(trees);}
+        if(streaming){await yieldFrame();if(isDisposed||item.group!==group)return;}
+        const props=makeStreetProps(item.tile,data,structures,course,debris);
+        if(props){item.props=props;group.add(props);}
+        if(streaming){await yieldFrame();if(isDisposed||item.group!==group)return;}
+        const curbs=makeCurbs(item.tile,data,mats.curb);
+        if(curbs){item.curb=curbs;group.add(curbs);}
       }
       const group=item.group;
       const {mesh,surveyed,footprint}=await buildingsForTile(item.tile,data,mats.buildings,controller.signal,!item.buildings,district,streaming===true?yieldFrame:null);
@@ -1883,6 +1904,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
     sky.position.copy(camera.position);
     sky.scale.setScalar(flying?3.85:1);
     sky.visible=!surveyView;
+    uni.airPass.value=!!camera.userData.cloudFlight;
     uni.clock.value=clock;
     if(cycling){
       const light=cycleLight(clock);
@@ -1895,6 +1917,11 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
       uni.lightColor.value.copy(sun.color);
     }
     uni.storm.value=clamp(rain*.95+fog*.44,0,1);
+    if(camera.userData.cloudFlight){
+      (camera.userData.airOrigin??=new THREE.Vector3()).copy(camera.position);
+      camera.userData.airSun=uni.sunDir.value;
+      (camera.userData.airWeather??=new THREE.Vector4()).set(clock,uni.storm.value,uni.night.value,1-THREE.MathUtils.smoothstep(uni.sunDir.value.y,.08,.38));
+    }
     const lowFog=clamp(fog*1.10,0,1);
     const airFog=lowFog*(1-THREE.MathUtils.smoothstep(camera.position.y,160,970));
     uni.mist.value=airFog;
@@ -2000,7 +2027,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
       const nextX=carPosition.x+Math.sin(yaw)*lead,nextZ=carPosition.z+Math.cos(yaw)*lead;
       const priority=({tile})=>Math.hypot((tile.x+.5)*meta.tileSize-nextX,(tile.z+.5)*meta.tileSize-nextZ);
       empty.sort((a,b)=>Number(b.distance<295)-Number(a.distance<295)||priority(a)-priority(b));
-      if(empty.length&&active<2)load(empty[0],true);
+      if(empty.length&&active<1)load(empty[0],true);
       updateSkyline(camera,flying?Math.min(72000,scene.fog.far):scene.fog.far,known,flying,viewScale);
     }
   }

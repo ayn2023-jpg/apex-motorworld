@@ -1,3 +1,4 @@
+import {finishMap} from './surface-library.js';
 import {slot} from './hudson-props.js';
 import {retailPlan} from './market.js';
 import * as T from './vendor/three.module.js';
@@ -59,13 +60,12 @@ export function makeAtrium(room,a,n,fill){
   // Polished stone with fine veins, offset tile variation and a skylight reflection.
   const floor=own(new T.MeshStandardMaterial({color:0xdac7af,roughness:.24,metalness:.14}));
   if(typeof document!=='undefined'){
-    const map=own(new T.TextureLoader().load(new URL('./assets/interiors/stone.jpg',import.meta.url).href,tex=>{floor.map=tex;floor.needsUpdate=true;}));
-    map.wrapS=map.wrapT=T.RepeatWrapping;map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+    floor.map=finishMap(room,'tile');floor.roughnessMap=finishMap(room,'tile',true);
     floor.color.setHex([0xe4d6c6,0xa4b5c6,0xf4eee2,0xdde5d3,0xddc8bb][plan.theme]);
   }
   floor.onBeforeCompile=s=>{
     s.uniforms.retailHalf={value:w};
-    if(floor.map)s.vertexShader=s.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=position.xz*.38;');
+    if(floor.map)s.vertexShader=s.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=position.xz*.38;\n#ifdef USE_ROUGHNESSMAP\nvRoughnessMapUv=vMapUv;\n#endif\n');
     s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 tile=vMapUv;

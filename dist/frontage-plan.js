@@ -65,7 +65,14 @@ export function cutShell(a,room){
   };
   const planes=[[0,1,-front],[0,-1,-front],[1,1,-.025],[1,-1,-deck*step],[2,1,-.18],[2,-1,-.18]];
   const names=Object.keys(src.attributes);
+  const dx=front*Math.abs(a.nz)+.19,dz=front*Math.abs(a.nx)+.19;
   for(let i=0;i<p.length;i+=9){
+    // Reject whole triangles before allocating door-local clipping polygons.
+    if(Math.max(p[i],p[i+3],p[i+6])<a.x-dx||Math.min(p[i],p[i+3],p[i+6])>a.x+dx||
+      Math.max(p[i+2],p[i+5],p[i+8])<a.z-dz||Math.min(p[i+2],p[i+5],p[i+8])>a.z+dz||
+      Math.max(p[i+1],p[i+4],p[i+7])<y-.025||Math.min(p[i+1],p[i+4],p[i+7])>y+deck*step){
+      kept.push(i/3,i/3+1,i/3+2);continue;
+    }
     const x=local(i),b=local(i+3),c=local(i+6);
     if(planes.some(([k,s,m])=>s*x[k]<=m&&s*b[k]<=m&&s*c[k]<=m)||
        Math.abs(src.attributes.normal.getY(i/3))>.7){

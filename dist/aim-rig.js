@@ -93,7 +93,8 @@ function knuckles(actor,wrist,side){
 }
 // Calibrate the palm axis once from vertices painted to the wrist, even on
 // imports that have no finger bones. Keep the grip centred as the elbow bends.
-const grip={},handDirection=v();
+const grip={},handDirection=v(),shoulder=v(),elbowTip=v(),wristTip=v(),seatForward=v();
+const contacts=[0,1].map(()=>({goal:v(),hand:v()}));
 function palm(actor,side,direction,index,kick,contact=1,axis=null,angle=0){
   const wrist=actor.arms[side][2];
   if(!wrist.userData.palm){
@@ -199,6 +200,8 @@ export function drivePose(actor,visual,dt,time,style,seat=1){
   if(!actor.arms||!wheelCenter||seat<0)return;
   const yaw=Math.atan2(body.matrixWorld.elements[8],body.matrixWorld.elements[10]);
   orient.copy(root.quaternion);
+  seatForward.set(0,0,1).applyQuaternion(orient);
+  let lean=0;
   for(let i=0;i<2;i++){
     const side=i?1:-1;
     const {rest:relax,a,lift,curl}=gripAt(grip,angle,i,style,time,visual.handsFree,
@@ -210,11 +213,26 @@ export function drivePose(actor,visual,dt,time,style,seat=1){
     const hand=handDirection.copy(axis).addScaledVector(radial,.26).normalize();
     goal.multiplyScalar((visual.wheelRadius||.15)+.022).add(wheelCenter)
       .addScaledVector(hand,actor.name==='Mason'?-.082:-.092)
-      .addScaledVector(axis,-.052*lift-.13*relax);
-    goal.y-=.235*relax;
+      .addScaledVector(axis,-.031*lift-.055*relax);
+    goal.y-=.105*relax;
     body.localToWorld(goal);
-    reach(actor.arms[i],goal,side,yaw);
-    palm(actor,i,hand,0,0,curl,axis,a);
+    const c=contacts[i],bones=actor.arms[i];
+    c.goal.copy(goal);c.hand.copy(hand);c.a=a;c.curl=curl;
+    // Intersect each measured arm's reach sphere with the seat rail.
+    // Move the shoulders together before solving either elbow.
+    bones[0].getWorldPosition(shoulder);bones[1].getWorldPosition(elbowTip);bones[2].getWorldPosition(wristTip);
+    const length=shoulder.distanceTo(elbowTip)+elbowTip.distanceTo(wristTip)-.012;
+    const delta=goal.sub(shoulder),z=delta.dot(seatForward);
+    lean=Math.max(lean,z-Math.sqrt(Math.max(0,length*length-delta.lengthSq()+z*z)));
+  }
+  const previous=actor.seatVisual===body.uuid?actor.seatLean:0;
+  actor.seatVisual=body.uuid;
+  actor.seatLean=Math.min(.155,Math.max(lean,previous*Math.exp(-dt*4)));
+  root.position.addScaledVector(seatForward,actor.seatLean);
+  for(let i=0;i<2;i++){
+    const {goal,hand,curl,a}=contacts[i];
+    reach(actor.arms[i],goal,i?1:-1,yaw);
+    palm(actor,i,hand,0,0,curl,visual.steeringAxis,a);
   }
 }
 export function poseGear(actor,model,index,aim,pitch,kick){

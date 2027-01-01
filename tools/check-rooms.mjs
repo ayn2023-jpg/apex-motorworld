@@ -277,7 +277,8 @@ for(const shop of lobby.shops){
   assert.equal(ray.intersectObjects(lobby.panes).length,0,'shop opening obstructed by glass');
   assert.equal(tower.wallHit(ray),undefined,'retail doorway is open');
 }
-assert.ok(!cutAt(new THREE.Vector3(0,1.5,-4)));
+assert.ok(cutAt(new THREE.Vector3(0,1.5,-4)),'preview must suppress the same shell seen from indoors');
+assert.ok(!cutAt(new THREE.Vector3(0,1.5,1)),'street is outside the lobby');
 go(0,2);
 assert.ok(go(0,1.42).inside);
 assert.equal(tower.space,lobby);

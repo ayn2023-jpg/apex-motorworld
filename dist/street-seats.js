@@ -24,6 +24,7 @@ async function seatedBatch(index){
 export function streetSeats(scene,disposeScene,course,retire){
   const detail=retire?trafficDetail(scene,retire):null;
   const pose=new Matrix4(),offset=new Matrix4();
+  let candidate=null,stable=0;
   const slots=[2,3,4,5,6,7].map(index=>({index}));
   const salt=Math.floor(Math.random()*6);
   const outfit=n=>slots[(n.id+salt)%slots.length];
@@ -96,7 +97,12 @@ export function streetSeats(scene,disposeScene,course,retire){
         const wanted=passenger??nearby[0];
         const slot=live.length<2?[...(passenger?[passenger]:[]),...nearby].map(outfit).find(s=>!s.actor&&!s.failed)
           :wanted&&(passenger||wanted.entering)?outfit(wanted):null;
-        if(slot&&!slot.failed&&!slot.actor){
+        // Keep the seated batch for passing traffic. Only promote a stable
+        // close driver when there is spare frame time, or on entry.
+        if(slot!==candidate){candidate=slot;stable=0;}
+        if(Math.abs(state.v??0)<10&&dt<.043)stable+=dt;
+        else stable=Math.max(0,stable-dt);
+        if(slot&&!slot.failed&&!slot.actor&&(passenger||wanted?.entering||stable>.95)){
           const free=live.find(s=>!s.flee&&!s.car?.curbStop);
           if(live.length<2||free){if(live.length>=2)disposeActor(free);load(slot);}
         }

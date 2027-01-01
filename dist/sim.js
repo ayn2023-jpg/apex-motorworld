@@ -500,7 +500,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     fx.hit(walker.pose);health-=amount;kickBack=.048;
     if(health<=0){backToCar();health=100;message('Recovered at your vehicle',3);}
   }
-  const dial=weaponDial(rangeHud),cast=open?streetCast({crowds:options.pedestrians!=='off',scene,renderer,camera,course,audio,disposeScene,message,fx,struck,firearms,report:()=>addHeat(.25)}):null;
+  const dial=weaponDial(rangeHud),cast=open?streetCast({crowds:options.pedestrians!=='off',scene,renderer,camera,course,audio,disposeScene,message,fx,struck,firearms,stains:options.impactStains!=='off',report:()=>addHeat(.25)}):null;
   const shotRay=new THREE.Raycaster(),center=new THREE.Vector2();
   let trigger=false,lookYaw=0,lookPitch=0,aimBlend=0,hitTime=-Infinity;
   const limit=()=>!firearms?1:rangeGear.length-(gearUnlocked?0:1);
@@ -1171,6 +1171,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     lamps.update(position,visual.root.rotation,state,false,false);
     const reveal=flightCamera===3,range=viewDistances[options.viewDistance]??1;
     p.surveyView=reveal;
+    if(reveal)camera.userData.cloudFlight=false;
     if(reveal){
       const {minX,minZ,width,depth}=course.data.meta;
       const x=course.data.live?p.x:minX+width*.5,z=course.data.live?p.z:minZ+depth*.5;
@@ -1578,6 +1579,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         }
       }
       resize();
+      camera.userData.cloudFlight=!!(flight&&!safeDraw&&lighting.volumes);
       setVisual(dt,weather);
       seats.update(traffic,visual,walker?.active?walker.pose:state,!flight&&!boat&&!ride,passenger,dt,gameTime,Math.min(1,budget.scale),world.night,camera);
       winter.update(camera.position,dt,weather,flight||boat?null:state);
@@ -1820,6 +1822,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       budget=graphicsBudget();viewportWidth=0;resize();
     },
     selectLandingAirport(code){options.landingAirport=code;},
+    setStains(value){cast?.setStains(value!=='off');},
     setFirearms,
     setPursuit(value){options.pursuit=value;wantedHeat=value==='off'?0:Math.min(wantedHeat,heatLimit());},
     selectAircraft(id){selectedPlane=fleet.find(plane=>plane.id===id)??fleet[0];},

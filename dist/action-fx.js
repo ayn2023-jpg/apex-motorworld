@@ -105,10 +105,21 @@ export function actionFX(scene,hud,heightAt=()=>null,roomKey=()=>null){
     while(objects.length)drop(0);
   }
   const lint=own(new T.MeshBasicMaterial({color:0xb4aba0}));
-  function impact(pos,ground,down=false,inside=false){
+  const stain=own(new T.MeshBasicMaterial({color:0x631d20,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+  function clearStains(){
+    for(let i=objects.length-1;i>=0;i--)if(objects[i].mesh.material===stain)drop(i);
+  }
+  function impact(pos,ground,down=false,inside=false,marked=false){
+    if(marked&&down)for(let i=0;i<5;i++){
+      const s=add(spot,stain,pos,inside?6:0,18);
+      s.rotation.x=-Math.PI/2;
+      s.position.set(pos.x+(Math.random()-.5)*.37,ground+.012,pos.z+(Math.random()-.5)*.32);
+      const radius=i?.024+.064*Math.random():.153;
+      s.scale.set(radius,radius*(.62+Math.random()*.48),1);
+    }
     for(let j=0;j<7;j++){
       const v=new T.Vector3(Math.random()-.5,Math.random(),Math.random()-.5);
-      const m=add(puff,lint,pos,inside?6:0,.32,(o,t,dt)=>{
+      const m=add(puff,marked?stain:lint,pos,inside?6:0,.32,(o,t,dt)=>{
         o.position.addScaledVector(v,dt);v.y-=dt*6;o.scale.setScalar((1-t)*.015);
       });
       m.position.y+=down?.15:1.14;m.scale.setScalar(.012);
@@ -116,7 +127,7 @@ export function actionFX(scene,hud,heightAt=()=>null,roomKey=()=>null){
   }
   const chip=own(new T.TetrahedronGeometry(.025));
   const crystal=own(new T.MeshStandardMaterial({color:0xb8d8df,transparent:true,opacity:.68,roughness:.18}));
-  return {fire,impact,clearWeapons,get stored(){return stored;},
+  return {fire,impact,clearStains,clearWeapons,get stored(){return stored;},
     windowBreak(pane,floor){
       pane.updateWorldMatrix(true,false);
       const origin=new T.Box3().setFromObject(pane,true).getCenter(new T.Vector3());

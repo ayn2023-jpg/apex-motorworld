@@ -11,7 +11,7 @@ export function gripAt(out,angle,i,style,time,auto=false,yoke=false){
   const u=phase-Math.floor(phase),t=smooth((u-.355)/.29);
   const lift=4*t*(1-t);
   const cruise=auto?smooth((Math.sin(clock*.59)-.89)/.11):0;
-  const relax=(1-smooth(Math.abs(angle)/.17))*Math.max(cruise,smooth((side*Math.sin(clock)-.72)/.28));
+  const relax=(1-smooth(Math.abs(angle)/.17))*Math.max(cruise,.18*smooth((side*Math.sin(clock)-.72)/.28));
   const shift=.32*Math.sin(clock*.7)+.29*Math.sin(clock*.33+i+seed);
   out.a=yoke?angle:span*(u-t)+side*(calm*shift-.13+(seed%17)*.009);
   out.lift=yoke?0:lift;

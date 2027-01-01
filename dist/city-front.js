@@ -8,7 +8,8 @@ export function expose(a,room,inside=false){
   cutShell(a,room);
   if(!a){opening.value.set(0,0,0,0);interiorBounds.value.set(0,0,0,0);return;}
   const {step,deck,sill,head}=room.grid;
-  interiorBounds.value.set(inside?room.half:0,room.depth,step*deck,room.kind==='mall'?step:.15);
+  // The visible lobby occupies the same space on either side of the door.
+  interiorBounds.value.set(room.half+.065,room.depth+.065,step*deck+.05,room.kind==='mall'?step:.15);
   frontage.value.set(a.x,a.z,a.nx,a.nz);
   opening.value.set(room.root.position.y,room.front,room.door,room.floor===1?1:0);
   fenestration.value.set(step,deck,sill,head);
@@ -17,7 +18,7 @@ export function cutAt(p){
   const f=frontage.value,u=opening.value;
   const x=p.x-f.x,z=p.z-f.y,h=p.y-u.x;
   const w=Math.abs(x*f.w-z*f.z),v=interiorBounds.value,d=-(x*f.z+z*f.w);
-  if(w<v.x&&d>.035&&d<v.y&&h>-v.w&&h<v.z)return true;
+  if(w<v.x&&d>-.009&&d<v.y&&h>-v.w&&h<v.z)return true;
   const g=fenestration.value,dy=h%g.x;
   return u.y>0&&Math.abs(d)<.18&&h>-.025&&h<g.x*g.y&&
     ((u.w&&w<u.z&&h<2.62)||((h>=g.x||w>=u.z)&&w<u.y&&dy>g.z&&dy<g.w));

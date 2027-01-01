@@ -28,6 +28,21 @@ crowd.setFirearms(false);crowd.shot(ray,p,1.45,true);
 for(let j=0;j<140;j++)crowd.update(1/60,p);
 assert.equal(events.fire,shots);
 assert.equal(crowd.pickup(a.position,true),false);
+// Exercise the actual downloaded skeleton against a wall on a flat street.
+const {fallBody}=await import('../dist/body-physics.js');
+const dummy=await crowd.acquire();
+dummy.root.position.set(0,0,0);
+let contacts=0,peak=0;
+const step=fallBody(dummy,new T.Vector3(8,4,0),()=>0,x=>{if(x<3)return false;contacts++;return true;});
+const hip=dummy.root.getObjectByName('Hips'),point=new T.Vector3();
+for(let i=0;i<150;i++){
+  step(1/60);
+  hip.getWorldPosition(point);
+  peak=Math.max(peak,point.y);
+  assert.ok(point.x<3.001&&Number.isFinite(point.y));
+}
+assert.ok(peak>1.35&&contacts>0&&dummy.grounded&&dummy.root.position.x>.4,JSON.stringify({peak,contacts,point}));
+crowd.remove(dummy);
 crowd.dispose();
 
 // Follow a narrow, uninterrupted sidewalk. Avoid replanning or reversing

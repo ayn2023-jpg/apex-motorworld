@@ -49,7 +49,7 @@ export function trafficDetail(scene,retire,load=loadVehicleVisual){
         v.update(job.state,0,dt,time,{lights,rain:0});
       }
       if(pick!==candidate){candidate=pick;since=time;}
-      if(!pick||pending||time<next||time-since<.32||cache.has(pick))return;
+      if(!pick||pending||time<next||time-since<.84||Math.abs(state.v??0)>11||dt>.046||cache.has(pick))return;
       const spec=trafficSpec(pick);
       if(!spec)return;
       if(cache.size>=limit){

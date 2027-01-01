@@ -10,7 +10,7 @@ import {buildRangeModel,rangeGear} from './range-gear.js';
 
 import {sidewalks,crossing,work,clockOut} from './street-life.js';
 
-export function streetCast({crowds=true,scene,renderer,camera,course,audio,disposeScene,message,fx,struck,report,firearms=true}){
+export function streetCast({crowds=true,scene,renderer,camera,course,audio,disposeScene,message,fx,struck,report,firearms=true,stains=true}){
   let anchors=[],block='',cursor=0,survey=null,rescan=0,lobby=null;
   const actors=[],loader=new GLTFLoader(),point=new T.Vector3(),box=new T.Box3();
   let density=1,wait=0,next=0,loading=false,disposed=false,voice=0;
@@ -74,7 +74,14 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     }
   }
   function remove(a){loose(a);clockOut(a);if(a.seat)a.seat.occupied=false;if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();disposeScene(a.root);}
-  let reused=0;
+  let reused=0,busyFrame=false;
+  function setStains(enabled){
+    stains=enabled;
+    if(!enabled){
+      for(const a of [...actors,...pool])a.stain.value=0;
+      fx.clearStains?.();
+    }
+  }
   const pool=[],frustum=new T.Frustum(),matrix=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.55);
   const idle=()=>new Promise(resolve=>globalThis.requestIdleCallback?
     requestIdleCallback(()=>resolve(),{timeout:140}):setTimeout(resolve,0));
@@ -94,7 +101,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
   }
   async function acquire(){
     // Keep rotating through the full cast without decoding on every respawn.
-    if(pool.length&&(pool.length>3||++reused%12!==0))return pool.shift();
+    if(pool.length&&(busyFrame||pool.length>3||++reused%12!==0))return pool.shift();
     const i=next++%30,female=i%2===0;
     const file=(female?'Female':'Male')+'_Adult_'+String(1+Math.floor(i/2)).padStart(2,'0');
     const url=new URL('./assets/city/'+file+'.glb',import.meta.url);
@@ -106,7 +113,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     const model=await loader.parseAsync(bytes,'');
     if(renderer&&!disposed)await idle();
     const a=cityWalker(model.scene);
-    a.index=i;a.female=female;a.fade={value:0};
+    a.index=i;a.female=female;a.fade={value:0};a.stain={value:0};
     const maps=new Set();
     a.root.traverse(o=>{
       if(!o.isMesh)return;
@@ -115,6 +122,18 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
         // Screen-door dissolve keeps depth writes and opaque draw ordering.
         m.onBeforeCompile=shader=>{
           shader.uniforms.coverageNPC=a.fade;
+          shader.uniforms.injury=a.stain;
+          // Rest-space placement follows the shirt through skinning and recovery.
+          shader.vertexShader='varying vec3 clothPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nclothPosition=position;');
+          shader.fragmentShader='varying vec3 clothPosition;uniform float injury;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+            #include <color_fragment>
+            if(injury>0.){
+              vec2 uv=clothPosition.xy-vec2(.098*sin(injury*19.),1.15+.1*cos(injury*13.));
+              float edge=sin(uv.x*112.+injury)*sin(uv.y*143.)*.016+.013*cos(uv.x*76.+uv.y*46.);
+              float mark=1.-smoothstep(.061,.117,length(uv*vec2(1.08,.78))+edge);
+              diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.21,.02,.018)+vec3(.05,.002,.001),mark*.89);
+            }`);
           shader.fragmentShader='uniform float coverageNPC;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',
             '#include <alphatest_fragment>\nif(coverageNPC<1. && fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))>=coverageNPC)discard;');
         };
@@ -201,7 +220,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(!found){retire(a);return;}
       a.job=job;a.floor=floor;a.shift=i*.79;a.cooldown=0;
       a.root.visible=true;a.root.rotation.set(0,0,0);a.strike=false;
-      a.fade.value=camera?0:1;
+      a.stain.value=0;a.landed=false;a.fade.value=camera?0:1;
       a.routeTime=0;a.blocked=0;a.history=[];a.trace=0;a.pause=0;a.elapsed=0;
       a.root.position.set(x,y,z);a.root.rotation.y=job||sitting?floor.root.rotation.y+(job||sitting).yaw:anchor?.yaw??((floor?.root.rotation.y??p.yaw)+(i%2?0:Math.PI));
       if(sitting){if(sitting.occupied){remove(a);return;}sitting.occupied=true;a.animate(1,0,true);}
@@ -241,7 +260,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       }
       a.mode=a.armed?'return':a.brave&&a!==hit?'fight':'flee';a.time=4+Math.random()*5;a.urgency=.84+Math.random()*.32;a.evade=(Math.random()-.5)*1.25;
       if(a===hit){
-        a.hit=.58;a.life--;fx.impact(a.root.position,a.root.position.y,false,!!space);
+        a.hit=.58;a.life--;a.stain.value=stains?1+a.index/30:0;fx.impact(a.root.position,a.root.position.y,false,!!space,stains);
         if(a.life<=0){
           a.fall=fallBody(a,ray.direction,(x,z)=>space?space.root.position.y:T.MathUtils.clamp(data().getHeight(x,z),a.root.position.y-.22,a.root.position.y+.22));
           a.down=0;dropGear(a);
@@ -285,8 +304,9 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     let plansLeft=2;
     const streetLimit=Math.round((camera?Math.min(26,6+anchors.length*.63):14)*density*Math.max(.7,density));
     const capacity=space?(space.large?Math.round((space.kind==='mall'?15:10)*Math.max(.55,density)):1):streetLimit;
+    busyFrame=!!camera&&(dt>.04||Math.abs(p.v)>15);
     wait-=dt;voice-=dt;
-    if(!hide&&!loading&&wait<=0&&(camera||Math.abs(p.v)<39)){
+    if(!hide&&!loading&&wait<=(busyFrame&&!pool.length?-.5:0)&&(camera||Math.abs(p.v)<39)){
       const count=actors.reduce((n,a)=>n+(a.floor===space),0);
       const staff=lobby&&count>=3&&(lobby.jobs?.some(j=>!j.occupied)||lobby.seats?.some(s=>!s.occupied)&&!actors.some(a=>a.floor===lobby));
       wait=camera?(pool.length ? .17 : .34):.48;
@@ -325,7 +345,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
           continue;
         }
         a.fall(dt);
-        if(a.down>.74&&!a.landed){a.landed=true;fx.impact(pos,pos.y,true,!!a.floor);}
+        if((a.grounded||(!a.recovery&&a.down>.74))&&!a.landed){a.landed=true;fx.impact(pos,pos.y,true,!!a.floor,stains&&!!a.stain.value);}
         if(a.down>19){remove(a);actors.splice(i,1);}continue;
       }
       for(const arm of a.arms)arm[2].userData.grip?.forEach(finger=>finger.quaternion.identity());
@@ -452,17 +472,20 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       const p=a.root.position;
       const v=player&&sweptHit(player,p,dt)?player:cars.find(n=>sweptHit(n,p,dt));
       if(!v)continue;
-      const speed=v.v??v.speed,impulse=T.MathUtils.clamp(speed*.17,-3.6,3.6),y=p.y;
+      const speed=v.v??v.speed,impulse=T.MathUtils.clamp(speed*.45,-11,11),y=p.y;
       dropGear(a);loose(a,true);clockOut(a);a.cross=a.visiting=null;
       a.recovery=[];
       a.root.traverse(b=>{if(b.isBone)a.recovery.push({b,p:b.position.clone(),q:b.quaternion.clone()});});
-      a.fall=fallBody(a,new T.Vector3(Math.sin(v.yaw)*impulse,.25,Math.cos(v.yaw)*impulse),
-        (x,z)=>T.MathUtils.clamp(data().getHeight(x,z),y-.32,y+.32));
+      a.fall=fallBody(a,new T.Vector3(Math.sin(v.yaw)*impulse,Math.min(5.8,Math.abs(speed)*.22),Math.cos(v.yaw)*impulse),
+        (x,z)=>T.MathUtils.clamp(data().getHeight(x,z),y-1.6,y+1.6),
+        (x,z,h)=>course.solidAt?.(x,z,h,v.yaw)??data().getCell(x,z)===5);
+      a.landed=false;a.stain.value=stains&&Math.abs(speed)>6?1+a.index/30:0;
+      fx.impact(p,y,false,false,!!a.stain.value);
       a.down=0;a.life=0;
       if(v===player){offense(Math.abs(speed)>9?2:1);v.v*=.94;}
       else v.speed*=.54;
       if(voice<=0){audio.shout(a.female,3,a);voice=2;}
     }
   }
-  return {setFirearms,pickup,impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;setFirearms(false);litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
+  return {setStains,setFirearms,pickup,impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;setFirearms(false);litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
 }

@@ -85,7 +85,13 @@ export function streamSky(scene,edition,options) {
     mesh.position.copy(camera.position);uniforms.clock.value=t;uniforms.night.value=night;
     uniforms.rain.value=rain;uniforms.mist.value=fog;uniforms.sunset.value=sunset;
     uniforms.skyBlue.value=options.lightingStyle==='blue'?1:0;
-    uniforms.sunDir.value.copy(sun);uniforms.cloudLayer.value=1;
+    uniforms.sunDir.value.copy(sun);uniforms.cloudLayer.value=camera.userData.cloudFlight?0:1;
+    if(camera.userData.cloudFlight){
+      // Save absolute position before the live atlas rebases the camera.
+      (camera.userData.airOrigin??=new T.Vector3()).copy(camera.position);
+      camera.userData.airSun=uniforms.sunDir.value;
+      (camera.userData.airWeather??=new T.Vector4()).set(t,rain,night,sunset);
+    }
     uniforms.wind.value.set(camera.position.x*.000014,camera.position.z*.000014);
     uniforms.cameraAltitude.value=camera.position.y;
     if(gps&&stars){

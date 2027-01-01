@@ -1,4 +1,6 @@
 import * as T from './vendor/three.module.js';
+import {flightClouds} from './flight-clouds.js';
+import {cloudVolume} from './atmosphere.js?v=27';
 import {ocean} from './ocean.js';
 
 // All intermediate targets are linear. Colour textures use the loader's sRGB
@@ -72,7 +74,8 @@ void main(){
   gl_FragColor=vec4(bounce*.013,1.-min(.31,ao*.116)*(1.-smoothstep(45.,95.,-p.z)));
 }`;
 const finish=`
-uniform sampler2D indirectMap;
+uniform sampler2D indirectMap,airMap;
+uniform bool flightVolume;
 uniform bool gather;
 uniform vec2 invFocal;
 uniform mat4 eyeToWorld;
@@ -106,6 +109,17 @@ void main(){
   float l=dot(c,Y);
   float dark=(1.-smoothstep(.02,.38,blur.a))*(1.-smoothstep(.08,.5,l));
   c=(c*indirectLight.a+indirectLight.rgb)*(1.+.28*dark)+.043*finiteRGB(blur.rgb);
+  if(flightVolume&&linearZ(st)>48.){
+    // Resolve stratified cloud samples before the tone curve.
+    vec2 px=1./vec2(textureSize(airMap,0));
+    vec4 air=texture2D(airMap,st)*.20;
+    for(int i=0;i<4;i++){
+      vec2 axis=i==0?vec2(1.,0.):i==1?vec2(-1.,0.):i==2?vec2(0.,1.):vec2(0.,-1.);
+      air+=.12*texture2D(airMap,st+axis*px*1.24);
+      air+=.08*texture2D(airMap,st+vec2(axis.x-axis.y,axis.x+axis.y)*px*.86);
+    }
+    c=c*(1.-air.a)+air.rgb;
+  }
   c=aces(finiteRGB(groundMist(c))*1.18);
   l=clamp(dot(c,Y),0.,1.);
   vec3 tone=mix(vec3(.946,1.006,1.08),vec3(1.055,1.005,.938),smoothstep(.12,.73,l));
@@ -129,15 +143,17 @@ export function hudsonLight(renderer,quality={}){
   const target=(depth=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGBAFormat,internalFormat:'RGBA16F',depthBuffer:depth,
     ...(depth?{depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)}:{})});
   const basePerformance=quality.performance;
-  const hdr=target(true),snapshot=target(true),gi=target();
+  const hdr=target(true),snapshot=target(true),gi=target(),clouds=target();
   const down=Array.from({length:quality.performance?3:4},()=>target()),up=down.slice(1).map(()=>target());
   const size=new T.Vector2(),lens=new T.Vector4(),invFocal=new T.Vector2();
   const u={src:{value:null},smallTex:{value:null},depthMap:{value:hdr.depthTexture},indirectMap:{value:null},
+    volume:{value:cloudVolume()},airSun:{value:new T.Vector3()},airOrigin:{value:new T.Vector3()},
+    flightVolume:{value:false},airMap:{value:clouds.texture},airWeather:{value:new T.Vector4()},
     gather:{value:!quality.performance},radius:{value:.78},delta:{value:new T.Vector2()},
     mistTime:{value:new T.Vector2()},eyeToWorld:{value:new T.Matrix4()},hazeColor:{value:new T.Color()},
     lens:{value:lens},invFocal:{value:invFocal},first:{value:false}};
-  const materials=[reduce,expand,indirect,finish].map(code=>new T.ShaderMaterial({
-    uniforms:u,vertexShader,fragmentShader:common+code,depthTest:false,depthWrite:false,toneMapped:false
+  const materials=[reduce,expand,indirect,finish,flightClouds].map(code=>new T.ShaderMaterial({
+    uniforms:u,defines:{AIR_STEPS:basePerformance?20:34},vertexShader,fragmentShader:common+code,depthTest:false,depthWrite:false,toneMapped:false
   }));
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),materials[0]),screen=new T.OrthographicCamera(-1,1,1,-1,0,1);
   quad.frustumCulled=false;
@@ -189,13 +205,22 @@ export function hudsonLight(renderer,quality={}){
         pass(2,hdr,gi);u.indirectMap.value=gi.texture;
       }
       u.eyeToWorld.value.copy(camera.matrixWorld);
+      u.flightVolume.value=!!(camera.userData.cloudFlight&&camera.userData.airWeather);
+      if(u.flightVolume.value){
+        const div=quality.performance?4:2;
+        clouds.setSize(Math.max(1,Math.floor(w/div)),Math.max(1,Math.floor(h/div)));
+        u.airOrigin.value.copy(camera.userData.airOrigin);
+        u.airSun.value.copy(camera.userData.airSun).normalize();
+        u.airWeather.value.copy(camera.userData.airWeather);
+        pass(4,hdr,clouds);
+      }
       u.mistTime.value.set(scene.fog?fog:0,time);
       if(scene.fog)u.hazeColor.value.copy(scene.fog.color);
       pass(3,hdr,null,up[0]);
     }finally{renderer.setRenderTarget(null);ocean.seaScreen.value=0;}
   }
-  return {draw,setBudget(scale){quality={...quality,performance:basePerformance||scale<.86};if(quality.performance)u.gather.value=false;},dispose(){
-    for(const obj of [hdr,snapshot,gi,...down,...up,...materials,quad.geometry])obj.dispose();
+  return {draw,volumes:true,setBudget(scale){quality={...quality,performance:basePerformance||scale<.86};if(quality.performance)u.gather.value=false;},dispose(){
+    for(const obj of [hdr,snapshot,gi,clouds,...down,...up,...materials,quad.geometry])obj.dispose();
     ocean.screenScene.value=ocean.screenDepth.value=null;
   }};
 }
