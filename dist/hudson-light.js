@@ -75,7 +75,7 @@ void main(){
 }`;
 const finish=`
 uniform sampler2D indirectMap,airMap;
-uniform bool flightVolume;
+uniform bool flightVolume,groundClouds;
 uniform bool gather;
 uniform vec2 invFocal;
 uniform mat4 eyeToWorld;
@@ -109,7 +109,7 @@ void main(){
   float l=dot(c,Y);
   float dark=(1.-smoothstep(.02,.38,blur.a))*(1.-smoothstep(.08,.5,l));
   c=(c*indirectLight.a+indirectLight.rgb)*(1.+.28*dark)+.043*finiteRGB(blur.rgb);
-  if(flightVolume&&linearZ(st)>48.){
+  if(flightVolume&&(groundClouds?texture2D(depthMap,st).r>=.999999:linearZ(st)>48.)){
     // Resolve stratified cloud samples before the tone curve.
     vec2 px=1./vec2(textureSize(airMap,0));
     vec4 centre=texture2D(airMap,st);
@@ -180,7 +180,7 @@ export function hudsonLight(renderer,quality={}){
   const size=new T.Vector2(),lens=new T.Vector4(),invFocal=new T.Vector2();
   const u={src:{value:null},smallTex:{value:null},depthMap:{value:hdr.depthTexture},indirectMap:{value:null},
     billows:{value:noise.billows},ranks:{value:noise.ranks},volume:{value:cloudVolume()},airSun:{value:new T.Vector3()},airOrigin:{value:new T.Vector3()},
-    flightVolume:{value:false},airMap:{value:clouds.texture},airWeather:{value:new T.Vector4()},
+    groundClouds:{value:false},flightVolume:{value:false},airMap:{value:clouds.texture},airWeather:{value:new T.Vector4()},
     gather:{value:!quality.performance},radius:{value:.78},delta:{value:new T.Vector2()},
     mistTime:{value:new T.Vector2()},eyeToWorld:{value:new T.Matrix4()},hazeColor:{value:new T.Color()},
     lens:{value:lens},invFocal:{value:invFocal},first:{value:false}};
@@ -240,7 +240,8 @@ export function hudsonLight(renderer,quality={}){
       u.flightVolume.value=!!(camera.userData.cloudFlight&&camera.userData.airWeather);
       if(u.flightVolume.value){
         noise.start();
-        const div=quality.performance?3:2;
+        u.groundClouds.value=!!camera.userData.groundClouds;
+        const div=u.groundClouds.value?(quality.performance?4:3):(quality.performance?3:2);
         clouds.setSize(Math.max(1,Math.floor(w/div)),Math.max(1,Math.floor(h/div)));
         u.airOrigin.value.copy(camera.userData.airOrigin);
         u.airSun.value.copy(camera.userData.airSun).normalize();

@@ -8,6 +8,7 @@ uniform vec3 airOrigin,airSun;
 uniform vec4 airWeather;
 uniform highp sampler3D billows;
 uniform sampler2D ranks;
+uniform bool groundClouds;
 float cloud(vec3 p,float dist,bool shadow){
   vec3 q=(p+vec3(9.,0.,3.)*airWeather.x)*vec3(.000094,.000128,.000094);
   float storm=airWeather.y;
@@ -29,13 +30,17 @@ float cloud(vec3 p,float dist,bool shadow){
     float detail=1.-smoothstep(5500.,21000.,dist);
     vec2 edge=textureLod(billows,cells.yzx*3.08+warp*.38,0.).rg;
     field+=detail*(.12*(edge.g-.48)+.068*(edge.r-.5));
+    if(dist<3500.)field+=.046*(textureLod(billows,cells*19.2+warp,0.).g-.5)*(1.-smoothstep(850.,3500.,dist));
     if(dist<9000.)field+=.055*(textureLod(billows,cells.zxy*8.2,0.).g-.5)*(1.-smoothstep(2600.,9000.,dist));
   }
   return slab*smoothstep(.426,.568,field);
 }
 void main(){
   vec3 ray=mat3(eyeToWorld)*vec3((st*2.-1.)*invFocal,-1.);
-  float farD=min(25000.,linearZ(st)*length(ray));
+  // Ground cameras clip well before the cloud base. Extend only clear sky
+  // pixels, then mask the reconstruction again at full resolution.
+  if(groundClouds&&texture2D(depthMap,st).r<.999999){gl_FragColor=vec4(0.);return;}
+  float farD=groundClouds?36000.:min(25000.,linearZ(st)*length(ray));
   ray=normalize(ray);
   float dy=abs(ray.y)<.0001?.0001:ray.y;
   float a=(1580.-airWeather.y*310.-airOrigin.y)/dy,b=(7000.+900.*airWeather.y-airOrigin.y)/dy;
@@ -68,16 +73,18 @@ void main(){
     cirrus=vec4(mix(vec3(.052,.073,.11),warm,day),1.)*alpha;
     if(airOrigin.y<10600.)veil=cirrus+veil*(1.-alpha);
   }
+  if(groundClouds)veil*=1.-smoothstep(.025,.16,ray.y)*.8;
   if(end<=start){gl_FragColor=airOrigin.y<10600.?veil:cirrus+veil*(1.-cirrus.a);return;}
-  float steps=float(AIR_STEPS),range=end-start,trans=1.;
+  float steps=groundClouds?min(22.,float(AIR_STEPS)):float(AIR_STEPS),range=end-start,trans=1.;
   float jitter=textureSize(ranks,0).x>1?texelFetch(ranks,ivec2(gl_FragCoord.xy)&ivec2(63),0).r:fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
   vec3 light=vec3(0.);
   // Bias sampling towards the aircraft for a continuous entry through the base.
   float bias=.83*(1.-smoothstep(3800.,8400.,airOrigin.y));
   for(int i=0;i<AIR_STEPS;i++){
+    if(float(i)>=steps)break;
     float u=float(i)/steps,v=(float(i)+1.)/steps;
     float d0=start+range*u*(1.-bias+bias*u),d1=start+range*v*(1.-bias+bias*v);
-    vec3 p=airOrigin+ray*mix(d0,d1,.5+.82*(fract(jitter+float(i)*.618034)-.5));
+    vec3 p=airOrigin+ray*mix(d0,d1,.5+(groundClouds?.98:mix(.58,.99,smoothstep(2200.,3800.,airOrigin.y)))*(fract(jitter+float(i)*.618034)-.5));
     float rho=cloud(p,d0,false);
     if(rho<.005&&mu<.72)continue;
     float tau=.34*rho+.88*cloud(p+airSun*115.,d0,true)+1.46*cloud(p+airSun*390.,d0,true);
@@ -93,6 +100,18 @@ void main(){
     light+=trans*opacity*lit;
     trans*=1.-opacity;
     if(trans<.01)break;
+  }
+  // Near-field vapour moves past the aircraft even when extinction
+  // saturates. Fixed world-space probes keep the motion independent of jitter.
+  if(!groundClouds&&start<85.&&trans<.4){
+    vec3 nearPos=airOrigin+vec3(11.,0.,4.)*airWeather.x;
+    float mist=cloud(airOrigin+ray*80.,80.,true);
+    vec2 w=textureLod(billows,(nearPos+ray*124.)*.0027,0.).rg;
+    vec2 v=textureLod(billows,(nearPos+ray*205.)*vec3(.0047,.008,.0047),0.).rg;
+    float stream=.56*w.r+.24*w.g+.13*v.r+.07*v.g;
+    float weight=smoothstep(.24,.86,mist)*(1.-smoothstep(.05,.4,trans));
+    light*=1.+weight*clamp((stream-.5)*1.42,-.29,.34);
+    light+=weight*day*vec3(.08,.09,.11)*smoothstep(.52,.74,stream);
   }
   gl_FragColor=vec4(light,1.-trans)+trans*veil;
   if(airOrigin.y>=10600.)gl_FragColor=cirrus+gl_FragColor*(1.-cirrus.a);

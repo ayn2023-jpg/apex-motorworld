@@ -1,5 +1,10 @@
 # Hudson changelog
 
+## 1.10.21 · Street skies
+
+- Extended volumetric clouds to open-world ground views, using a smaller sky render target and skipping obstructed pixels.
+- Added drifting wisps inside dense cloud, varied sampling by altitude and sharpened nearby cumulus edges.
+
 ## 1.10.20 · Cloud detail
 
 - Flight clouds use layered Perlin and Worley detail, sunward self-shadowing, cooler shadows and thin high-altitude cirrus.

@@ -1579,7 +1579,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
         }
       }
       resize();
-      camera.userData.cloudFlight=!!(flight&&!safeDraw&&lighting.volumes);
+      camera.userData.cloudFlight=!!((flight||open)&&!safeDraw&&lighting.volumes);
+      camera.userData.groundClouds=open&&!flight;;
       setVisual(dt,weather);
       seats.update(traffic,visual,walker?.active?walker.pose:state,!flight&&!boat&&!ride,passenger,dt,gameTime,Math.min(1,budget.scale),world.night,camera);
       winter.update(camera.position,dt,weather,flight||boat?null:state);
