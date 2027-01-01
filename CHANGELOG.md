@@ -1,5 +1,10 @@
 # Hudson changelog
 
+## 1.10.20 · Cloud detail
+
+- Flight clouds use layered Perlin and Worley detail, sunward self-shadowing, cooler shadows and thin high-altitude cirrus.
+- Distance-based erosion, blue-noise sampling and a filtered resolve keep the existing flight ray budget. Aircraft and flight controls are unchanged.
+
 ## 1.10.19 · Flight and storefronts
 
 - Added depth-aware flight clouds with a weather-dependent base near 6,000 feet, warmer sunlit edges and violet shadows at dusk.

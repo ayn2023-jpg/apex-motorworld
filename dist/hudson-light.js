@@ -112,12 +112,18 @@ void main(){
   if(flightVolume&&linearZ(st)>48.){
     // Resolve stratified cloud samples before the tone curve.
     vec2 px=1./vec2(textureSize(airMap,0));
-    vec4 air=texture2D(airMap,st)*.20;
+    vec4 centre=texture2D(airMap,st);
+    vec4 air=centre*1.45;
+    float total=1.45;
     for(int i=0;i<4;i++){
       vec2 axis=i==0?vec2(1.,0.):i==1?vec2(-1.,0.):i==2?vec2(0.,1.):vec2(0.,-1.);
-      air+=.12*texture2D(airMap,st+axis*px*1.24);
-      air+=.08*texture2D(airMap,st+vec2(axis.x-axis.y,axis.x+axis.y)*px*.86);
+      vec4 neighbor=texture2D(airMap,st+axis*px*.91);
+      float weight=1./(1.+3.*abs(neighbor.a-centre.a));
+      air+=neighbor*weight;total+=weight;
+      vec4 diagonal=texture2D(airMap,st+vec2(axis.x-axis.y,axis.x+axis.y)*px*.96);
+      air+=diagonal*.81;total+=.81;
     }
+    air/=total;
     c=c*(1.-air.a)+air.rgb;
   }
   c=aces(finiteRGB(groundMist(c))*1.18);
@@ -134,6 +140,31 @@ void main(){
   gl_FragColor=vec4(pow(clamp(c,0.,1.),vec3(1./2.2)),1.);
 }`;
 
+// Use neutral texels until the flight-only data arrives.
+function flightNoise(){
+  const billows=new T.Data3DTexture(new Uint8Array([128,128]),1,1,1);
+  const ranks=new T.DataTexture(new Uint8Array([128]),1,1,T.RedFormat);
+  billows.format=T.RGFormat;billows.minFilter=billows.magFilter=T.LinearFilter;
+  billows.wrapS=billows.wrapT=billows.wrapR=T.RepeatWrapping;
+  billows.needsUpdate=ranks.needsUpdate=true;
+  let started=false;
+  const controller=new AbortController();
+  async function load(texture,name,image,count){
+    try{
+      const res=await fetch(new URL('./assets/gt-materials/'+name+'.bin',import.meta.url),{signal:controller.signal});
+      const data=new Uint8Array(await res.arrayBuffer());
+      if(!res.ok||data.length!==count)throw Error(name+' density data');
+      if(controller.signal.aborted)return;
+      texture.dispose();texture.image={...image,data};texture.needsUpdate=true;
+    }catch(error){if(!controller.signal.aborted)console.warn(error);}
+  }
+  return {billows,ranks,start(){
+    if(started)return;
+    started=true;
+    load(billows,'billows',{width:96,height:96,depth:96},96**3*2);
+    load(ranks,'flight-blue',{width:64,height:64},4096);
+  },dispose(){controller.abort();billows.dispose();ranks.dispose();}};
+}
 export function hudsonLight(renderer,quality={}){
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.02;
@@ -145,9 +176,10 @@ export function hudsonLight(renderer,quality={}){
   const basePerformance=quality.performance;
   const hdr=target(true),snapshot=target(true),gi=target(),clouds=target();
   const down=Array.from({length:quality.performance?3:4},()=>target()),up=down.slice(1).map(()=>target());
+  const noise=flightNoise();
   const size=new T.Vector2(),lens=new T.Vector4(),invFocal=new T.Vector2();
   const u={src:{value:null},smallTex:{value:null},depthMap:{value:hdr.depthTexture},indirectMap:{value:null},
-    volume:{value:cloudVolume()},airSun:{value:new T.Vector3()},airOrigin:{value:new T.Vector3()},
+    billows:{value:noise.billows},ranks:{value:noise.ranks},volume:{value:cloudVolume()},airSun:{value:new T.Vector3()},airOrigin:{value:new T.Vector3()},
     flightVolume:{value:false},airMap:{value:clouds.texture},airWeather:{value:new T.Vector4()},
     gather:{value:!quality.performance},radius:{value:.78},delta:{value:new T.Vector2()},
     mistTime:{value:new T.Vector2()},eyeToWorld:{value:new T.Matrix4()},hazeColor:{value:new T.Color()},
@@ -207,7 +239,8 @@ export function hudsonLight(renderer,quality={}){
       u.eyeToWorld.value.copy(camera.matrixWorld);
       u.flightVolume.value=!!(camera.userData.cloudFlight&&camera.userData.airWeather);
       if(u.flightVolume.value){
-        const div=quality.performance?4:2;
+        noise.start();
+        const div=quality.performance?3:2;
         clouds.setSize(Math.max(1,Math.floor(w/div)),Math.max(1,Math.floor(h/div)));
         u.airOrigin.value.copy(camera.userData.airOrigin);
         u.airSun.value.copy(camera.userData.airSun).normalize();
@@ -220,6 +253,7 @@ export function hudsonLight(renderer,quality={}){
     }finally{renderer.setRenderTarget(null);ocean.seaScreen.value=0;}
   }
   return {draw,volumes:true,setBudget(scale){quality={...quality,performance:basePerformance||scale<.86};if(quality.performance)u.gather.value=false;},dispose(){
+    noise.dispose();
     for(const obj of [hdr,snapshot,gi,clouds,...down,...up,...materials,quad.geometry])obj.dispose();
     ocean.screenScene.value=ocean.screenDepth.value=null;
   }};
