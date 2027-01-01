@@ -34,12 +34,12 @@ export function placeModel(root,name,x,z,width,y=0,yaw=0,ready){
     group.scale.setScalar(width/Math.max(size.x,size.z));
     group.add(child);
     group.traverse(o=>o.layers.mask=root.layers.mask);
-    ready?.(group,size);
+    ready?.(group,size);group.userData.align?.();delete group.userData.align;
   });
   return group;
 }
 
-export function streetDetails(tile,data,parent){
+export function streetDetails(tile,data,parent,course){
   if(typeof document==='undefined'||data.leftHandTraffic)return;
   const size=data.meta.tileSize;
   const seed=Math.abs(tile.x*97+tile.z*17);
@@ -75,7 +75,26 @@ export function streetDetails(tile,data,parent){
       if(placed%2&&reach>.46){
         const role=['street','vendor','alley','tree','tools','transit','street'][(seed+i)%7];
         slot(parent,role,x,y,z,Math.min(1.54,2*reach),role==='tree'?4.5:1.65,yaw);
-      }else placeModel(parent,stock[k],x,z,widths[k],y,yaw);
+      }else placeModel(parent,stock[k],x,z,widths[k],y,yaw,(group,size)=>{
+        if(!course?.addSolid||!parent.parent||![1,2,6,11,12,15,16].includes(k))return;
+        const radius=k===16?0:k===1||k===2?.31:.16;
+        // Use the pedestal, not the overhead arm, for post collisions.
+        let px=x,pz=z;
+        if(radius&&k>=11){
+          const low=new T.Box3(),point=new T.Vector3();
+          group.updateWorldMatrix(true,true);
+          group.traverse(o=>{
+            const p=o.geometry?.attributes.position;if(!p)return;
+            for(let i=0;i<p.count;i++){
+              point.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);
+              if(point.y<y+.38)low.expandByPoint(point);
+            }
+          });
+          if(!low.isEmpty()){low.getCenter(point);px=point.x;pz=point.z;}
+        }
+        const remove=course.addSolid({x:px,z:pz,y,yaw,radius,width:radius*2||size.x*group.scale.x,depth:radius*2||size.z*group.scale.z});
+        parent.addEventListener('removed',remove);
+      });
       if(!placed&&!nearby(x+dx*3.5,z+dz*3.5,-1)){
         const mx=x+dx*3.5,mz=z+dz*3.5;
         if(data.getCell(mx,mz)===2){existing.push({x:mx,z:mz,k:-1});placeModel(parent,'prop_manhole_cover',mx,mz,.68,data.getHeight(mx,mz)+.035);}
@@ -152,5 +171,5 @@ export function tabletop(room,root,category,seed,x,z,y,maxSize=.27){
     g.scale.setScalar(size/Math.max(bounds.x,bounds.y,bounds.z));
     item.h=bounds.y*g.scale.y;
   });
-  room.portables.push(item);
+  room.portables.push(item);return item;
 }

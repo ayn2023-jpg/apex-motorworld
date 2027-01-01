@@ -25,6 +25,24 @@ export function furnishFloor(r,a,n,box,fill){
     r.objects.push({x,z,d:width,w:depth});
   };
   const prop=(name,x,z,width,y=0,yaw=0)=>placeModel(root,name,x,z,width,y,yaw);
+  // Snap accessories to the loaded support surface, in room-local metres.
+  function onTop(support,items){
+    if(!support)return;
+    const ray=new T.Raycaster();
+    ray.layers.enableAll();
+    const align=()=>{
+      root.updateWorldMatrix(true,true);
+      for(const item of items){
+        if(!item)continue;
+        ray.ray.origin.set(item.position.x,1.24,item.position.z).applyMatrix4(root.matrixWorld);
+        ray.ray.direction.set(0,-1,0);
+        const hit=ray.intersectObject(support,true).find(h=>h.distance<.95&&h.distance>.04);
+        if(hit)item.position.y=1.242-hit.distance;
+      }
+    };
+    if(support.children.length)align();
+    else support.userData.align=align;
+  }
   const block=(x,z,width,depth)=>r.objects.push({x,z,d:width,w:depth});
   const variant=Math.abs(Math.round(a.x*13+a.z*53)+n)%4;
   const floors= [['#747e83','#615c54','#596e70','#797278'],['#986a49','#825139','#826754','#623d33'],['#b49475','#9d7957','#b29980','#aa855f']];
@@ -58,12 +76,12 @@ export function furnishFloor(r,a,n,box,fill){
         for(let x=3.4;x<w-1.8&&desk<40;x+=3.28+.34*(variant%2)){
           const u=x*s;
           prop('office-divider',u,z-.67,2.25);
-          prop('office-desk',u,z,1.64);
+          const table=prop('office-desk',u,z,1.64);
           prop('office-chair',u,z+1.07,.69,0,Math.PI);
-          prop('desk-lamp',u-.59,z-.08,.29,.76);
-          prop('stapler',u+.54,z+.22,.16,.76);
-          prop('office_folder',u+.55,z-.2,.31,.76);
-          prop('desk-organizer',u-.56,z+.23,.18,.76);
+          onTop(table,[prop('desk-lamp',u-.57,z-.12,.29,.76),
+            prop('stapler',u+.55,z+.19,.16,.76),
+            prop('office_folder',u+.55,z-.17,.31,.76),
+            prop('desk-organizer',u-.56,z+.2,.18,.76)]);
           block(u,z-.23,2.26,1.29);block(u,z+1.07,.7,.7);
           const seat={kind:'seat_socket',label:'sit',x:u,z:z+1.07,angle:Math.PI,yaw:Math.PI,height:1};
           r.seats.push(seat);r.sockets.push(seat);
@@ -122,21 +140,25 @@ export function furnishFloor(r,a,n,box,fill){
         const x=side*(w-4.2),z=-.55-j*9;
         const content=new T.Group();
         content.position.set(x,0,z);root.add(content);
-        const suite={apartment:true,content,light:new T.PointLight(0xffebc7,5,7)};
+        const suite={apartment:true,ceiling:h,content,light:new T.PointLight(0xffebc7,5,7)};
         suite.light.position.set(0,2.8,-3);content.add(suite.light);
         fill(suite,10+(j*3+n+(side+1))%10,r.key+'/'+side+'/'+j);
         suites.push(suite);
-        prop('coffee_table',x,z-3.25,.84);
+        const coffee=prop('coffee_table',x,z-3.25,.84);
         block(x,z-3.25,.84,.62);
-        tabletop(r,root,'home',r.key,x+side*2.35,z-6.68,.62,.17);
-        prop('dining-table',x-side*2.47,z-1.25,1.13);
-        block(x-side*2.47,z-1.25,1.13,.84);
+        const book=tabletop(r,root,'home',r.key,x,z-3.28,.41,.17);
+        onTop(coffee,[book?.node]);
+        prop('dining-table',x+side*2.67,z-1.45,1.04);
+        block(x+side*2.67,z-1.45,1.04,.84);
         for(const list of ['objects','sockets','portables'])for(const o of suite[list])r[list].push({...o,x:o.x+x,z:o.z+z});
         wall(x,z-8.5,7.8,.12);
+        // Shared wet wall and a screen with a walkable opening to the washroom.
+        wall(x-.23,z-6.95,.1,3);
+        wall(x-.81,z-5.46,1.25,.10);
+        wall(x+side*3.35,z-4.26,.12,8.4);
         wall(x-side*3.45,z-5.46,.1,5.98);
-        prop('curtains',x,z-.06,2.1,.27,Math.PI);
-        prop('nightstand',x+side*2.35,z-6.9,.63);
-        prop('desk-lamp',x+side*2.35,z-6.9,.34,.62);
+        if(!j)prop('curtains',x,z+.36,2.1,.27,Math.PI);
+        onTop(prop('nightstand',x+side*2.67,z-6.9,.63),[prop('desk-lamp',x+side*2.67,z-6.9,.34,.62)]);
       }
     }
     r.tick=dt=>suites.forEach(s=>s.tick(dt));

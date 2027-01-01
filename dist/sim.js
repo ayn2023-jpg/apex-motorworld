@@ -1196,7 +1196,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(flightCamera===1)lookAround(eye,target,orbitYaw,orbitPitch);
     else{
       anchor.set(p.x,h+7*scale,p.z);
-      orbitCamera(eye,anchor,orbitYaw,orbitPitch);
+      orbitCamera(eye,anchor,orbitYaw+visual.reverseLook*Math.PI,orbitPitch);
       if(Math.abs(orbitYaw)>.02||Math.abs(orbitPitch)>.02)target.lerp(anchor,.8);
       keepChaseClear(eye,anchor,cameraFloor,cameraWall,1.2,4);
     }
@@ -1230,7 +1230,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       target.set(eye.x+fx*42,eye.y-.20,eye.z+fz*42);lookAround(eye,target,orbitYaw,orbitPitch);
     }else{
       eye.set(b.x-fx*(l+3),b.y+l*.43+1,b.z-fz*(l+3));target.set(b.x+fx*l*.24,b.y+(ship?5:.92),b.z+fz*l*.24);
-      orbitCamera(eye,anchor,orbitYaw,orbitPitch);keepChaseClear(eye,anchor,cameraFloor,cameraWall,.3,.6);
+      orbitCamera(eye,anchor,orbitYaw+visual.reverseLook*Math.PI,orbitPitch);keepChaseClear(eye,anchor,cameraFloor,cameraWall,.3,.6);
     }
     if(cameraFresh||boatCabin||drag){camera.position.copy(eye);focus.copy(target);cameraFresh=false;}
     else{camera.position.lerp(eye,1-Math.exp(-7*dt));focus.lerp(target,1-Math.exp(-8*dt));}
@@ -1274,6 +1274,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     state.headlights=lightsOn;
     const wipers=wiperMode===0?(weather.rain>.64?2:weather.rain>.15?1:0):wiperMode-1;
     visual.update(state,walker?.active?0:cameraMode,dt,gameTime,{...options,lights:lightsOn,rain:weather.rain,wipers,hasMusic:audio.hasMusic,navigation:readNavigation(),consolePage:readConsole(),minimap:readMinimap(),canOpenMap:open,trial,lap,groundHeight:tyreGround,nowPlaying:audio.nowPlaying});
+    visual.reverseLook=fade(visual.reverseLook||0,state.gear<0&&!state.parked&&!passenger&&!drag&&Math.abs(orbitYaw)<.08?1:0,5,dt);
     updateGear();
     // The Vesper's solid rear deck completely masks the seated driver in chase view.
     const rearDeck=car.id==='vesper'&&cameraMode===0&&Math.abs(orbitYaw)<.38&&Math.abs(orbitPitch)<.27;
@@ -1320,8 +1321,8 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       anchor.set(state.x,Math.max(h+1.25,cameraFloor(state.x,state.z)+.57),state.z);
       eye.set(state.x-fx*length+fz*.23,h+Math.max(2.76,visual.size.height+1.15)+speed*.007,state.z-fz*length-fx*.23);
       target.set(state.x+fx*(3.1+speed*.037),h+.82+clamp(slope*3.0,-1.4,1.4),state.z+fz*(3.1+speed*.037));
-      orbitCamera(eye,anchor,orbitYaw,orbitPitch);
-      target.lerp(anchor,clamp((Math.abs(orbitYaw)+Math.abs(orbitPitch))*1.5,0,.9));
+      orbitCamera(eye,anchor,orbitYaw+visual.reverseLook*Math.PI,orbitPitch);
+      target.lerp(anchor,clamp((Math.abs(orbitYaw)+visual.reverseLook+Math.abs(orbitPitch))*1.5,0,.9));
     } else {
       eye.copy(cameraMode===1?visual.driver:visual.hood);
       if(cameraMode===1){
@@ -1339,7 +1340,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       target.set(eye.x+fx*24,eye.y+slope*18-.78,eye.z+fz*24);
     }
     lookUp=fade(lookUp,enabled('KeyU')?(speed<2?1.16:.69):0,7.8,dt);
-    lookAround(eye,target,cameraMode===0?0:orbitYaw,(cameraMode===0?0:orbitPitch)+lookUp);
+    lookAround(eye,target,cameraMode===0?0:orbitYaw+visual.reverseLook*(cameraMode===1?2.48:Math.PI),(cameraMode===0?0:orbitPitch)+lookUp);
     if(state.hit>0&&dt>0) {
       eye.y+=Math.sin(gameTime*75)*state.hit*.18;
       eye.x+=Math.sin(gameTime*63)*state.hit*.09;
@@ -1414,7 +1415,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(dt>0&&!flight&&!boat)interiors.drive(state,dt);
       if(!flight&&!boat&&interiors.nearby)camera.layers.enable(6);else camera.layers.disable(6);
     }
-    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||ride||walker?.inLift),walker?.space,interiors?.lobby,traffic?.cars);
+    if(dt>0)cast?.update(dt,walker?.active?walker.pose:state,!!(flight||boat||ride||walker?.inLift),walker?.space,interiors?.lobby,traffic?.cars,state);
     if(dt>0&&open&&!walker?.active){
       const targetState=flight?.state??boat?.state??state;
       const airResponse=world.airports?.updateResponse(targetState,gameTime,options.pursuit==='six'&&wantedHeat>5);
@@ -1441,7 +1442,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       const regionChanged=trafficRegion!==course.data?.usingSurvey;
       if(course.data.live&&course.data.traffic!==trafficGraph&&(regionChanged||!trafficCenter||
         Math.hypot(pose.x-trafficCenter.x,pose.z-trafficCenter.z)>420||!trafficGraph?.edges?.length)){
-        const prior=activeTraffic;
+        const prior=activeTraffic;prior?.releaseSignals?.();
         disposeScene(trafficRoot);trafficRoot.clear();
         activeTraffic=createTraffic();
         if(automatic)activeTraffic.density?.(budget.scale);
@@ -1454,7 +1455,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       traffic.update(dt,flight?{...flight.state,airborne:true}:boat?{...boat.state,airborne:true}:subject,gameTime,Math.ceil(wantedHeat),Math.max(world.wetness??weather.rain,winter.amount.value*.70),options.pursuit!=='off');
       if(!flight&&!boat){
         const cars=traffic.cars??[];
-        patrol.update(cars,subject,Math.ceil(wantedHeat),dt);
+        patrol.update(cars,subject,Math.ceil(wantedHeat),dt,state);
         if(!ride&&!walker?.inside)cast.impacts(cars,walker?.active?null:state,dt,addHeat);
       }
     }
@@ -1651,7 +1652,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   function dispose() {
     disposed=true;clearTimeout(recoveryTimer);monitor.dispose();
     canvas.removeEventListener('webglcontextrestored',restored);
-    logbook.close();releaseLook();dial.dispose();patrol?.dispose();cast?.dispose();fx.dispose();if(walker)walker.dispose();else interiors?.dispose();
+    activeTraffic?.releaseSignals?.();logbook.close();releaseLook();dial.dispose();patrol?.dispose();cast?.dispose();fx.dispose();if(walker)walker.dispose();else interiors?.dispose();
     setGear(0);
     rangeHud.hidden=true;
     
@@ -1806,7 +1807,11 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     Object.assign(state,trip);
     message(location.rangeShop?'Range shop · Stop, press Enter, then E to equip':location.name,3);
   }
-  return {setPause,restart,clearInput,dispose,respawn,togglePark,toggleFlight,toggleSignal,toggleCruise,toggleRoute,toggleAutoland,setDrivingOptions,music:audio,openBoatGarage,launchBoat,returnToCar,adjustDisplayMount,docks,
+  return {cancelWaypoint(){
+    if(driver.routing)driver.clear();
+    routeRequested=radar=null;nextScan=blockedFor=resumeUntil=0;recovery=escapeAssist();
+    message('Navigation ended',1.8);
+  },setPause,restart,clearInput,dispose,respawn,togglePark,toggleFlight,toggleSignal,toggleCruise,toggleRoute,toggleAutoland,setDrivingOptions,music:audio,openBoatGarage,launchBoat,returnToCar,adjustDisplayMount,docks,
     roomPose(){
       const {x,y,z}=position;
       const pose=flight?.state??boat?.state??state;

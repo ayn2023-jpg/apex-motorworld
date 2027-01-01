@@ -27,7 +27,23 @@ for(const [a,b,,width] of edges){
   const fx=(bx-ax)/length,fz=(bz-az)/length,steps=Math.ceil(length);
   for(let i=0;i<=steps;i++){
     const x=ax+fx*i*length/steps,z=az+fz*i*length/steps;
-    if(data.getCell(x,z,true)!==0||!data.isCoastalLand(x,z))continue;
+    const cell=data.getCell(x,z,true);
+    // A waterfront lane may be half missing while its centreline is intact.
+    if(cell!==0&&cell!==2||!data.isCoastalLand(x,z))continue;
+    if(cell===2){
+      const half=Math.min(6,Math.floor(width*.47));
+      for(const side of [-1,1]){
+        if(data.getCell(x+fz*half*side,z-fx*half*side,true)!==0)continue;
+        for(let j=1;j<=half;j++){
+          const u=Math.floor(x+fz*j*side)+.5,v=Math.floor(z-fx*j*side)+.5;
+          const layer=data.getCell(u,v,true);
+          if(layer===2)continue;
+          if(layer!==0||!data.isCoastalLand(u,v))break;
+          if(hasRoadAhead(x,z,fx,fz)&&hasRoadAhead(x,z,-fx,-fz))patched.set(key(u,v),[Math.floor(u),Math.floor(v)]);
+        }
+      }
+      continue;
+    }
     const extent=Math.min(6,Math.floor(width*.42));
     candidates.push([x,z,fx,fz]);
     for(let side=-extent;side<=extent;side++){

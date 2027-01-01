@@ -196,7 +196,7 @@ export function drivePose(actor,visual,dt,time,style,seat=1){
   root.position.set(driver.x*seat,Math.min((visual.size?.height??10)-.224,driver.y+(visual.car?.id==='range'?.085:visual.car?.id==='bentley-mulliner'?-.148:-.069))-target.y,driver.z+.054+Math.max(0,Math.min(.075,(wheelCenter?.z??0)-driver.z-.58))-target.z);
   body.localToWorld(root.position);body.getWorldQuaternion(root.quaternion);
   const angle=visual.steeringAngle||0;
-  head?.rotateY(-.19*Math.tanh(angle)+.065*Math.sin(time*.84+style));
+  head?.rotateY((visual.reverseLook||0)*1.01-.19*Math.tanh(angle)+.065*Math.sin(time*.84+style));
   if(!actor.arms||!wheelCenter||seat<0)return;
   const yaw=Math.atan2(body.matrixWorld.elements[8],body.matrixWorld.elements[10]);
   orient.copy(root.quaternion);
@@ -215,8 +215,13 @@ export function drivePose(actor,visual,dt,time,style,seat=1){
       .addScaledVector(hand,actor.name==='Mason'?-.082:-.092)
       .addScaledVector(axis,-.031*lift-.055*relax);
     goal.y-=.105*relax;
-    body.localToWorld(goal);
     const c=contacts[i],bones=actor.arms[i];
+    // Limit hand speed in wheel space, independent of world motion and frame rate.
+    const last=(actor.rimPose??=[])[i]??=new T.Vector3();
+    if(last.lengthSq()&&last.distanceToSquared(goal)<.65){
+      goal.sub(last).clampLength(0,Math.min(.06,dt)*2.05).add(last);
+    }
+    last.copy(goal);body.localToWorld(goal);
     c.goal.copy(goal);c.hand.copy(hand);c.a=a;c.curl=curl;
     // Intersect each measured arm's reach sphere with the seat rail.
     // Move the shoulders together before solving either elbow.

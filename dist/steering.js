@@ -28,7 +28,9 @@ export function steerRack(rack,current,axis,limit,speed,dt,response,pull,feel){
     rack.attack*(1-.36*fast)*response*strength;
   // Limit hand-over-hand speed near parking lock. Preserve quick small
   // corrections and the faster unwinding response at road speed.
-  const travel=dt*(unwind?21+fast*13:17*strength)/rack.ratio;
+  const shaftRate=unwind?11+fast*16:(8+fast*11)*strength;
+  const fine=Math.max(0,Math.min(1,(.19-limit)/.08));
+  const travel=dt*Math.max(shaftRate/rack.ratio,Math.min(.094,Math.abs(target-current))*rate*fine);
   const next=current+Math.max(-travel,Math.min(travel,(target-current)*-Math.expm1(-dt*rate)));
   return Math.abs(target-next)<.00015?target:next;
 }

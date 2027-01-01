@@ -2,7 +2,6 @@ import {clamp,wrapAngle} from './data.js';
 
 const mph=.44704;
 const roadSurface=surface=>surface==='road'||surface==='concrete'||surface==='bridge';
-const routeLimit=lane=>lane.limit??(lane.highway?65:lane.connector?35:25)*mph;
 
 export function driverAssistance(settings,car={}){
   const enhanced=car.id==='tesla-model-x';
@@ -76,7 +75,7 @@ export function driverAssistance(settings,car={}){
       lostLane=ready||close?0:lostLane+dt;
       const headingError=ready?Math.abs(wrapAngle(lane.yaw-state.yaw)):0;
       const alignment=headingError>.23?clamp(10-headingError*6.6,4.1,8.6):Infinity;
-      target=ready?Math.min(routeLimit(lane),alignment,requested()):0;
+      target=ready?Math.min(alignment,requested()):0;
       if(close&&speed<.65){
         clear();status.event='Arrived at '+trip.label;status.cruise='Arrived';
         return {...input,throttle:0,brake:1,assistedBrake:true};
@@ -133,7 +132,7 @@ export function driverAssistance(settings,car={}){
       const delta=wrapAngle((lane.aim??lane.yaw)-state.yaw);
       if(Number.isFinite(delta)){
         const wheelbase=state.bodyWheelbase??2.75;
-        const look=clamp(5+speed*.63,6.7,48);
+        const look=clamp(5.3+speed*.72,6.7,48);
         const lock=Math.min(.61,Math.atan(wheelbase*11.8/(speed*speed+9))+.006);
         const pursuit=Math.atan2(2*wheelbase*Math.sin(delta),look)/lock;
         const correction=lane.aim===undefined?lane.offset*.16:0;

@@ -12,6 +12,7 @@
   <link rel="preload" href="assets/nyc-launcher.jpg" as="image">
   <link rel="stylesheet" href="style.css?v=32">
   <link rel="stylesheet" href="launcher.css">
+  <script defer src="edition-name.js"></script>
   <script defer src="launcher.js"></script>
   <script type="module" src="app.js?v=41"></script>
 </head>
@@ -187,7 +188,7 @@
       <div class="race-label"><p id="hud-mode"></p><h2 id="hud-track"></h2><div class="hud-condition"><span id="hud-weather"></span><span id="hud-camera"></span></div><div id="wanted-stars" aria-label="Wanted level" style="color:#ffcc67;letter-spacing:.15em;font-size:1.25rem" hidden></div></div>
       <div class="hud-tools"><div class="hud-music"><button type="button" id="music-play" title="Play or pause My Music (O)" hidden>Play My Music</button><label class="music-import">Add music<input id="drive-music-picker" type="file" multiple accept="audio/*,.aac,.m4a,.flac,.opus"></label><span id="music-track"></span></div><button id="console-open" type="button" aria-controls="infotainment" aria-expanded="false" title="Open center console (Y)">Console</button><span id="fps"></span><button id="pause" class="icon-button" aria-label="Session menu" title="Session menu (Esc)"><span class="pause-icon"></span></button></div>
       <div id="timer-box"><span id="lap-label"></span><strong id="lap-time">0:00.000</strong><small id="best-time"></small></div>
-      <div class="hud-course"><button id="map-button" aria-label="Open New York map" title="Open map (M)"><canvas id="minimap" width="240" height="184" aria-label="Driving minimap"></canvas></button><div id="hud-notice"></div></div>
+      <div class="hud-course"><button id="map-button" aria-label="Open New York map" title="Open map (M)"><canvas id="minimap" width="240" height="184" aria-label="Driving minimap"></canvas></button><button type="button" id="end-route" hidden>× End route</button><div id="hud-notice"></div></div>
       <div class="in-game-keys"><span>Drag to look</span><span><kbd>C</kbd> Camera</span><span id="map-key"><kbd>M</kbd> Map</span><span><kbd>Enter</kbd> Step out</span><span><kbd>P</kbd> Park</span><span><kbd>R</kbd> Reset car</span><span><kbd>ESC</kbd> Session</span></div>
       <div class="in-game-keys" id="walk-keys" hidden><span><kbd>Space</kbd> Jump</span><span><kbd>H</kbd> Take car</span><span><kbd>J</kbd> Ride</span><span><kbd>Shift</kbd> Run</span><span><kbd>E</kbd> Use</span><span><kbd>G</kbd> Pick up / return</span><span><kbd>I</kbd> Change driver</span><span><kbd>Enter</kbd> Drive</span><span><kbd>R</kbd> Return</span></div>
       <div id="next-turn" hidden></div>
@@ -368,7 +369,7 @@
 <dialog id="live-atlas"><header><strong>World · Live atlas</strong><button data-close>Close</button></header>
 <div class="atlas-toolbar"><select data-places aria-label="Destination"></select><select data-layer aria-label="Map layer">
 <option value="imagery">Aerial imagery</option><option value="topo">USGS topographic</option><option value="hydro">Waterways</option><option value="relief">USGS shaded relief</option><option value="satellite">Esri satellite</option><option value="transport">Transportation</option><option value="hillshade">World hillshade</option><option value="opentopo">OpenTopoMap</option><option value="osm">OpenStreetMap</option><option value="rail">OpenRailwayMap</option><option value="cover">ESA WorldCover</option></select><button data-out aria-label="Zoom out">−</button><button data-in aria-label="Zoom in">+</button></div>
-<canvas aria-label="Pan or select a GPS destination"></canvas><footer><span data-note></span><button data-waypoint>Set waypoint</button><button data-go>Travel here</button></footer>
+<canvas aria-label="Pan or select a GPS destination"></canvas><footer><span data-note></span><button data-end hidden>End route</button><button data-waypoint>Set waypoint</button><button data-go>Travel here</button></footer>
 <small>USGS · Esri and imagery contributors · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · OpenTopoMap (CC BY-SA) · OpenRailwayMap · ESA WorldCover 2021</small></dialog>
 <dialog id="room-chat">
   <div class="dialog-heading"><h2>Room chat</h2><button class="icon-button" id="room-chat-close" type="button" aria-label="Close chat">×</button></div>

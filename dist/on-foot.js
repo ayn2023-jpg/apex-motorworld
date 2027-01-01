@@ -118,7 +118,28 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
   let current=null, loading=false, disposed=false, token=0, index=0;
   let bearing=0, facing=0, inside=false, seated=false, hint='', wasParked=false;
   const jump=jumpBody();let liftY=0,visualY=NaN;
-  let passage=null,reachTime=0;
+  let passage=null,reachTime=0,swim=0,stroke=0;
+  function swimMotion(speed,dt){
+    stroke+=dt*(2.45+speed*2.14);
+    const effort=smooth(speed,0,1.72),pitch=(.19+effort*.88)*swim;
+    const root=current.root;
+    root.rotation.set(pitch,facing,.095*Math.sin(stroke)*swim,'YXZ');
+    root.position.y+=swim*(.045*Math.sin(stroke*2)+.13)-1.6*swim*Math.cos(pitch);
+    const b=current.swimBones??=Object.fromEntries(['Head','Neck','ArmL','ArmR','ElbowL','ElbowR','UpperLegL','UpperLegR','LowerLegL','LowerLegR'].map(k=>{
+      const side=k.endsWith('L')?'Left':'Right';
+      const alt={Arm:'Arm',Elbow:'ForeArm',UpperLeg:'UpLeg',LowerLeg:'Leg'}[k.slice(0,-1)];
+      return [k,root.getObjectByName(k)||(alt&&root.getObjectByName(side+alt))];
+    }));
+    b.Head?.rotateX(-pitch*.47);b.Neck?.rotateX(-pitch*.35);
+    for(const side of ['L','R']){
+      const phase=stroke+(side==='L'?0:Math.PI),sideSign=side==='L'?1:-1;
+      b['Arm'+side]?.rotateZ(sideSign*swim*(.96-.36*effort+.28*Math.sin(phase)));
+      b['Arm'+side]?.rotateX(swim*(-.6+effort*(1.58*Math.sin(phase)-.48)));
+      b['Elbow'+side]?.rotateX(-swim*(.43+.53*Math.max(0,Math.cos(phase))));
+      b['UpperLeg'+side]?.rotateX(swim*.31*sideSign*Math.sin(stroke*2));
+      b['LowerLeg'+side]?.rotateX(swim*(.24+.22*sideSign*Math.cos(stroke*2)));
+    }
+  }
   const smooth=THREE.MathUtils.smoothstep;
   function clearDoor(){
     if(passage?.door)passage.door.hinge.rotation.y=0;
@@ -144,9 +165,9 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     model.dispose();scene.remove(model.root);disposeScene(model.root);
   }
   try{index=localStorage.getItem('gt11.driver')===drivers[1].name?1:0;}catch{}
-  function ground(point,previousY,yaw){
+  function ground(point,previousY,yaw,walking=false){
     const road=course.locate(point.x,point.z,previousY,yaw);
-    if(!Number.isFinite(road?.y)||road.waterDepth>.1||Math.abs(road.y-previousY)>.54)return false;
+    if(!Number.isFinite(road?.y)||(!walking&&road.waterDepth>.1)||Math.abs(road.y-previousY)>(walking&&(road.waterDepth||swim>.03)?1.25:.54))return false;
     point.y=road.y;
     body.roadY=road.y;
     const dx=point.x-car.x,dz=point.z-car.z,fx=Math.sin(car.yaw),fz=Math.cos(car.yaw);
@@ -234,10 +255,8 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
         doorway(false);
       }else {rooms.putBack?.();current.root.visible=false;}
       index=which;current=cache.get(index);current.root.visible=true;
-      current.root.position.copy(pos);current.root.rotation.y=facing;
-    const pinned=seated||rooms.inLift||rooms.riding;
-    visualY=pinned||!Number.isFinite(visualY)||Math.abs(pos.y-visualY)>.46?pos.y:THREE.MathUtils.damp(visualY,pos.y,22,dt);
-    current.root.position.y=visualY;
+      current.root.position.copy(pos);current.root.rotation.set(0,facing,0);
+      visualY=pos.y;
       try{localStorage.setItem('gt11.driver',current.name);}catch{}
       message(current.name+' · WASD walk · Shift run · '+(canEquip()?'Tab weapons':'LMB punch')+' · I switch',4);
     }catch(error){
@@ -257,7 +276,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       doorway(true,route);message('Getting in…',1);
       return false;
     }
-    clearDoor();jump.reset();visualY=NaN;liftY=reachTime=0;
+    clearDoor();jump.reset();visualY=NaN;liftY=reachTime=swim=stroke=0;
     current.root.visible=false;current=null;
     if(!wasParked&&car.parked)vehicle.togglePark();
     inside=seated=false;hint='';if(rooms.space||rooms.riding)rooms.leave?.();
@@ -305,7 +324,11 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     let yaw=bearing+yawOffset,turned=false;
     const ahead=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-axis(1);
     const right=held('KeyD')-held('KeyA')+axis(0);
-    const pace=held('ShiftLeft','ShiftRight')||pad?.buttons[0]?.pressed?4.9:1.67;
+    const depth=inside?0:course.locate(pos.x,pos.z,pos.y,yaw)?.waterDepth||0;
+    swim=THREE.MathUtils.damp(swim,smooth(depth,.12,1.33),6.2,dt);
+    if(swim<.002)swim=0;
+    const fast=held('ShiftLeft','ShiftRight')||pad?.buttons[0]?.pressed;
+    const pace=THREE.MathUtils.lerp(fast?4.9:1.67,fast?2.35:1.22,swim);
     const distance=pace*dt/Math.max(1,Math.hypot(ahead,right));
     const dx=distance*(ahead*Math.sin(yaw)-right*Math.cos(yaw));
     const dz=distance*(ahead*Math.cos(yaw)+right*Math.sin(yaw));
@@ -317,12 +340,12 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       hint=info.notice||'';inside=!!info.inside;seated=!!info.seated;
       if(Number.isFinite(info.turn)){yaw=facing=info.turn;bearing=yaw-yawOffset;turned=true;}
       if(seated&&Number.isFinite(info.yaw))facing=info.yaw;
-      if(!inside&&!info.exited&&(dx||dz||next.distanceToSquared(pos)>.000001)&&!ground(next,pos.y,yaw)){
+      if(!inside&&!info.exited&&(dx||dz||next.distanceToSquared(pos)>.000001)&&!ground(next,pos.y,yaw,true)){
         const x=next.x,z=next.z;
         next.set(x,pos.y,pos.z);
-        if(!dx||!ground(next,pos.y,yaw)){
+        if(!dx||!ground(next,pos.y,yaw,true)){
           next.set(pos.x,pos.y,z);
-          if(!dz||!ground(next,pos.y,yaw))continue;
+          if(!dz||!ground(next,pos.y,yaw,true))continue;
         }
       }
       traveled+=Math.hypot(next.x-pos.x,next.z-pos.z);pos.copy(next);
@@ -339,12 +362,13 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-17*dt));
     }
     pose.x=pos.x;pose.y=pos.y;pose.z=pos.z;pose.yaw=yaw;pose.v=dt&&!seated?Math.min(pace,traveled/dt):0;
-    current.root.position.copy(pos);current.root.rotation.y=facing;
-    const pinned=seated||rooms.inLift||rooms.riding;
+    current.root.position.copy(pos);current.root.rotation.set(0,facing,0);
+    const pinned=seated||rooms.inLift||rooms.riding||swim>.14;
     visualY=pinned||!Number.isFinite(visualY)||Math.abs(pos.y-visualY)>.46?pos.y:THREE.MathUtils.damp(visualY,pos.y,22,dt);
     current.root.position.y=visualY;
     reachTime=Math.max(0,reachTime-dt);
-    current.animate(dt,pose.v,seated,{reach:Math.sin(Math.PI*reachTime/.56),carry:rooms.carrying});
+    current.animate(dt,pose.v*(1-swim),seated,{reach:Math.sin(Math.PI*reachTime/.56),carry:rooms.carrying});
+    if(swim)swimMotion(pose.v,dt);
     liftY=jump.step(current,dt,held('Space')||!!pad?.buttons[1]?.pressed,pose.v,pinned);
     if(!pinned&&!liftY&&current.feet){
       const f=Math.sin(facing),c=Math.cos(facing);
@@ -379,7 +403,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     if(rooms.liftView?.(camera)){current.root.visible=false;return;}
     if(armed){
       camera.position.copy(pos);
-      camera.position.y+=seated?1.05:1.61+liftY*.83;
+      camera.position.y+=seated?1.05:1.61+liftY*.83-1.11*swim;
       const side=scope?0:(aiming?.46:.53),back=scope?0:(aiming?1.06:inside?1.62:2.48);
       camera.position.x-=Math.cos(pose.yaw)*side+Math.sin(pose.yaw)*back;
       camera.position.z+=Math.sin(pose.yaw)*side-Math.cos(pose.yaw)*back;
@@ -395,7 +419,7 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
       current.root.visible=!scope&&Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z)>.44;
       return;
     }
-    target.copy(pos);target.y+=seated?.93:1.29+liftY*.67;
+    target.copy(pos);target.y+=seated?.93:1.29+liftY*.67-.74*swim;
     if(!seated&&globalThis.document?.pointerLockElement){
       const shift=inside?.31:.51;
       target.x-=Math.cos(pose.yaw)*shift;target.z+=Math.sin(pose.yaw)*shift;

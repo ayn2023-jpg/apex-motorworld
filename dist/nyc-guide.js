@@ -96,13 +96,14 @@ export function navigatorDisplay(){
    g.fillStyle='white';g.fill();g.rotate(-(p.steer||0));g.beginPath();g.moveTo(0,-14);g.lineTo(0,-21);g.strokeStyle='#ffd093';g.lineWidth=3;g.stroke();g.restore();
    if(!voice||!globalThis.speechSynthesis)return;
    const changed=trip!==d.drivePath,reroute=changed&&trip&&d.rerouted;trip=d.drivePath;
-   const cue=reroute?'Route updated.':d.turnMeters<32?d.maneuver:d.turnMeters<135?'Ahead, '+d.maneuver.toLowerCase():changed?'Follow the highlighted route.':'';
+   const cue=reroute?'I found another way.':d.turnMeters<32?d.maneuver:d.turnMeters<135?'In about '+Math.max(30,Math.round(d.turnMeters/10)*10)+' meters, '+d.maneuver.toLowerCase():changed?'Follow the highlighted route.':'';
    if(cue&&cue!==lastCue&&now-lastAt>4000&&!speechSynthesis.speaking){
-     const msg=new SpeechSynthesisUtterance(cue);msg.volume=voice;msg.lang='en-US';msg.rate=1.03;
+     const msg=new SpeechSynthesisUtterance(cue);msg.volume=voice;msg.lang='en-US';msg.rate=.98;msg.pitch=1.04;
      const voices=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('en')&&v.localService);
-     msg.voice=voices.find(v=>/natural|premium/i.test(v.name))||voices[0]||null;
+     msg.voice=voices.find(v=>/natural|premium/i.test(v.name))||voices.find(v=>/Aria|Jenny|Zira|Samantha|Ava/i.test(v.name))||voices.find(v=>v.lang===msg.lang)||null;
      speechSynthesis.speak(msg);lastAt=now;lastCue=cue;
    }else if(!cue)lastCue='';
  }
+ draw.reset=()=>{if(trip)globalThis.speechSynthesis?.cancel();trip=null;lastCue='';lastAt=-Infinity;yaw=undefined;};
  return draw;
 }

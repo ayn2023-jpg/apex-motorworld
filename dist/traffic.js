@@ -193,7 +193,11 @@ function drawPool(scene,capacity,night,assets) {
   badge.width=256;badge.height=64;
   const ctx=badge.getContext('2d');
   ctx.fillStyle='#eeeeed';ctx.fillRect(0,0,256,64);ctx.fillStyle='#22324b';ctx.fillRect(0,49,256,15);
-  ctx.font='bold 40px sans-serif';ctx.textAlign='center';ctx.fillText('POLICE',128,38);
+  ctx.fillStyle='#174484';ctx.fillRect(0,0,256,5);
+  ctx.font='italic bold 40px sans-serif';ctx.textAlign='center';ctx.fillText('POLICE',151,41);
+  ctx.fillStyle='#efbf53';for(let i=0;i<36;i++)ctx.fillRect(9+Math.max(0,i-19),10+i,42-2*Math.max(0,i-19),1);
+  ctx.fillStyle='#133269';ctx.font='bold 25px sans-serif';ctx.fillText('★',30,33);
+  ctx.fillStyle='white';ctx.font='bold 12px sans-serif';ctx.fillText('CITY OF NEW YORK   •   911',128,61);
   const badgeMap=new THREE.CanvasTexture(badge);badgeMap.colorSpace=THREE.SRGBColorSpace;
   const decals=[-1,1].map(side=>new THREE.InstancedMesh(new THREE.PlaneGeometry(1.16,.29).rotateY(side*Math.PI/2),new THREE.MeshBasicMaterial({map:badgeMap}),capacity));
   const instances=[...shells,head,tail,blink,...policeLights,...decals],root=new THREE.Object3D(),part=new THREE.Object3D(),matrix=new THREE.Matrix4(),tint=new THREE.Color();
@@ -304,12 +308,16 @@ function drawSignals(scene,course,nearSignal) {
     }});
     return new THREE.InstancedMesh(lens,bulb,maximum);
   });
-  const meshes=[body,plates,poles,arms,visors,stripes,...dots],o=new THREE.Object3D(),color=new THREE.Color();
+  const bases=new THREE.InstancedMesh(new THREE.CylinderGeometry(.21,.29,.55,16),dark,maximum);
+  const collars=new THREE.InstancedMesh(new THREE.CylinderGeometry(.183,.206,.16,16),steel,maximum);
+  const braces=new THREE.InstancedMesh(new THREE.CylinderGeometry(.044,.064,1,8),steel,maximum);
+  const solids=new Map(),up=new THREE.Vector3(0,1,0),brace=new THREE.Vector3();
+  const meshes=[bases,collars,braces,body,plates,poles,arms,visors,stripes,...dots],o=new THREE.Object3D(),color=new THREE.Color();
   for(const mesh of meshes){mesh.frustumCulled=false;mesh.count=0;anchor.add(mesh);}
   let rendered=-Infinity,lastX=Infinity,lastZ=Infinity;
   const glow=new THREE.PointLight(0xffffff,0,14,2);
   anchor.add(glow);
-  return (player,time,dark=0)=>{
+  const renderHeads=(player,time,dark=0)=>{
     if(time>=rendered&&time-rendered<.12&&Math.hypot(player.x-lastX,player.z-lastZ)<3.5)return;
     rendered=time;lastX=player.x;lastZ=player.z;
     anchor.position.set(Math.floor(player.x/256)*256,0,Math.floor(player.z/256)*256);
@@ -317,6 +325,7 @@ function drawSignals(scene,course,nearSignal) {
     const all=nearSignal(player.x,player.z);
     const visible=all.filter(s=>Math.hypot(s.x-player.x,s.z-player.z)<285).sort((a,b)=>
       (a.x-player.x)**2+(a.z-player.z)**2-(b.x-player.x)**2-(b.z-player.z)**2).slice(0,maximum);
+    const live=new Set();
     let heads=0,supports=0;
     const dusk=THREE.MathUtils.smoothstep(dark,.36,.78);
     glow.visible=dusk>0;
@@ -333,6 +342,14 @@ function drawSignals(scene,course,nearSignal) {
       const x=overhead?r.x+r.fx*along-r.fz*shift:s.x,z=overhead?r.z+r.fz*along+r.fx*shift:s.z;
       const deck=course.data.roadSurface?.(x,z,undefined,r.yaw,r.level)?.y??course.data.getHeight(x,z);
       const armY=Math.max(height,deck)+(overhead?6.55:4.6);
+      live.add(s);
+      if(!solids.has(s)&&course.addSolid)solids.set(s,course.addSolid({x:s.x,z:s.z,y:height,yaw:r.yaw,width:.53,depth:.53,radius:.254}));
+      o.rotation.set(0,r.yaw,0);o.scale.set(1,1,1);
+      o.position.set(s.x-ax,height+.275,s.z-az);o.updateMatrix();bases.setMatrixAt(i,o.matrix);
+      o.position.y=height+.58;o.updateMatrix();collars.setMatrixAt(i,o.matrix);
+      brace.set((x-s.x)*.48,.97,(z-s.z)*.48);
+      o.position.set(s.x-ax,armY-.97,s.z-az).addScaledVector(brace,.5);
+      o.scale.y=brace.length();o.quaternion.setFromUnitVectors(up,brace.normalize());o.updateMatrix();braces.setMatrixAt(i,o.matrix);
       o.rotation.set(0,r.yaw,0);o.scale.set(1,armY-height,1);
       o.position.set(s.x-ax,(height+armY)*.5,s.z-az);o.updateMatrix();poles.setMatrixAt(i,o.matrix);
       o.position.set((s.x+x)*.5-ax,armY,(s.z+z)*.5-az);o.scale.set(Math.hypot(x-s.x,z-s.z)+.21,1,1);
@@ -368,9 +385,12 @@ function drawSignals(scene,course,nearSignal) {
       uploadInstances(mesh.instanceMatrix,heads);
       uploadInstances(mesh.instanceColor,heads);
     }
-    poles.count=arms.count=supports;
+    for(const [s,remove] of solids)if(!live.has(s)){remove();solids.delete(s);}
+    poles.count=arms.count=bases.count=braces.count=collars.count=supports;
     visors.count=heads*3;
   };
+  renderHeads.release=()=>{for(const remove of solids.values())remove();solids.clear();};
+  return renderHeads;
 }
 
 export function makeTraffic(scene,course,quality,setting,night=false,assets=[],audio=null) {
@@ -1325,7 +1345,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};
     return {lead,left,right,lane};
   }
-  return {get cars(){return npcs;},take(n){const i=npcs.indexOf(n);if(i<0)return false;npcs.splice(i,1);n.removedThisStep=true;return true;},density(scale){countLimit=assets.length?Math.round(max*scale*scale):0;},update,crossedRed,inSight,scan,render(player,dark,camera,borrowed){
+  return {releaseSignals:renderSignals.release,get cars(){return npcs;},take(n){const i=npcs.indexOf(n);if(i<0)return false;npcs.splice(i,1);n.removedThisStep=true;return true;},density(scale){countLimit=assets.length?Math.round(max*scale*scale):0;},update,crossedRed,inSight,scan,render(player,dark,camera,borrowed){
       if(borrowed)npcs.push(borrowed);
       try{renderPool(npcs,player,Math.min(1,acc/interval),dark,camera);}
       finally{if(borrowed)npcs.pop();}renderSignals(player,clock,dark);},contact,

@@ -18,8 +18,8 @@ assert.ok(Math.abs(crossSection(10.8,false,true,3).yieldTo-3.48)<1e-6);
 const r={x:0,z:0,fx:0,fz:1};
 assert.equal(gapAvailable(r,50,-3.5,21,{},[{x:3.5,z:21,vx:0,vz:38}]),false);
 assert.equal(gapAvailable(r,50,-3.5,21,{},[{x:3.5,z:140,vx:0,vz:27}]),true);
-for(let i=0;i<320;i++){
-  const a=signalColor({signalOffset:0,signalSide:0},i*.1),b=signalColor({signalOffset:0,signalSide:1},i*.1);
+for(const signalOffset of [0,1.37,12.59,29.26])for(let i=0;i<3200;i++){
+  const a=signalColor({signalOffset,signalSide:0},i*.1),b=signalColor({signalOffset,signalSide:1},i*.1);
   assert.ok(a===RED||b===RED);
 }
 const car=cars.find(c=>c.id==='tesla-model-x');
@@ -229,6 +229,12 @@ assert.ok(budget.scale>.67,'Sustained headroom should restore quality');
   const trip={drivePath:[{x:0,z:0},{x:0,z:100}],meters:100,label:'Recovery'};
   const s={x:0,z:0,v:12,gear:1,surface:'road',yaw:0,road:flat};
   const pilot=driverAssistance({cruisePercent:60},car);pilot.setRoute(s,trip);
+  pilot.update(neutral,s,{lane:{yaw:0,offset:0,aim:0,limit:11.2}},.1,false,trip);
+  assert.ok(Math.abs(pilot.status.target-car.top/6)<.001,'Route uses the vehicle cruise setting');
+  pilot.setTarget(45);
+  pilot.update(neutral,s,{lane:{yaw:0,offset:0,aim:0,limit:11.2}},.2,false,trip);
+  assert.ok(Math.abs(pilot.status.target-car.top/8)<.001,'Changing cruise speed updates the route');
+  pilot.setTarget(60);
   s.surface='grass';
   const lane={yaw:0,offset:6,aim:-.36,limit:29};
   const result=pilot.update(neutral,s,{lane},1,false,trip);

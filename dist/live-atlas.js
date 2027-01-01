@@ -6,6 +6,9 @@ const shopIcon=new Path2D('M3 4h16v5h-6l-2 6H7l1-6H3Z');
 export function openAtlas(data,player,actions){
   const dialog=document.querySelector('#live-atlas'),canvas=dialog.querySelector('canvas'),g=canvas.getContext('2d');
   const get=id=>dialog.querySelector('[data-'+id+']'),layer=get('layer'),note=get('note'),controller=new AbortController(),signal=controller.signal;
+  const angle=(player?.yaw??Math.PI)-Math.PI,c=Math.cos(angle),sine=Math.sin(angle);
+  const inverse=(x,y)=>[x*c+y*sine,y*c-x*sine];
+  get('end').hidden=!actions.active;
   const resident=new Map();let center=data.uv(player?.x??0,player?.z??0),zoom=15,pin=null,drag=null,frame=0,busy=false;
   const listen=(o,e,f)=>o.addEventListener(e,f,{signal});layer.value='imagery';
   const local=data.tileSource,places=local?local.starts.map(([lat,lon,name])=>[name,lat,lon]):destinations;
@@ -23,6 +26,8 @@ export function openAtlas(data,player,actions){
   function draw(){
     frame=0;const w=canvas.width=canvas.clientWidth,h=canvas.height=canvas.clientHeight;if(!w||!h)return;
     g.fillStyle='#293843';g.fillRect(0,0,w,h);const n=2**zoom,cx=center.u*n,cy=center.v*n,visible=new Set();
+    g.translate(w/2,h/2);g.rotate(angle);g.translate(-w/2,-h/2);
+    const spanX=w*Math.abs(c)+h*Math.abs(sine),spanY=h*Math.abs(c)+w*Math.abs(sine);
     const base=layer.value,overlays=['transport','hydro','rail'].includes(base)?['imagery',base]:[base];
     if(local){
       const screen=(u,v)=>[w/2+(u-center.u)*n*256,h/2+(v-center.v)*n*256];
@@ -41,8 +46,8 @@ export function openAtlas(data,player,actions){
       }
       g.stroke();
     }
-    if(!local)for(const style of overlays)for(let y=Math.max(0,Math.floor(cy-h/512));y<=Math.min(n-1,Math.floor(cy+h/512));y++){
-      for(let x=Math.floor(cx-w/512);x<=Math.floor(cx+w/512);x++){
+    if(!local)for(const style of overlays)for(let y=Math.max(0,Math.floor(cy-spanY/512));y<=Math.min(n-1,Math.floor(cy+spanY/512));y++){
+      for(let x=Math.floor(cx-spanX/512);x<=Math.floor(cx+spanX/512);x++){
         const xx=((x%n)+n)%n,k=[style,zoom,xx,y].join('/');visible.add(k);
         let t=resident.get(k);if(!t){
           t={controller:new AbortController()};resident.set(k,t);
@@ -68,7 +73,10 @@ export function openAtlas(data,player,actions){
     trace(actions.route,'#57b6ff',4);
     if(player?.driverAssist?.active)trace([player,...player.driverAssist.preview],'#57ffcc',3);
     function mark(p,color,r){if(!p)return;g.beginPath();g.arc(w/2+(p.u-center.u)*n*256,h/2+(p.v-center.v)*n*256,r,0,Math.PI*2);g.fillStyle=color;g.fill();g.strokeStyle='white';g.lineWidth=2;g.stroke();}
-    mark(data.uv(player?.x??0,player?.z??0),'#008fbd',5);mark(pin,'#d96736',7);
+    const pos=data.uv(player?.x??0,player?.z??0);
+    g.save();g.translate(w/2+(pos.u-center.u)*n*256,h/2+(pos.v-center.v)*n*256);g.rotate(-angle);
+    g.beginPath();g.moveTo(0,-13);g.lineTo(9,9);g.lineTo(0,5);g.lineTo(-9,9);g.closePath();
+    g.fillStyle='#1282fa';g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();g.restore();mark(pin,'#d96736',7);
     for(const marker of shops){
       mark(marker,marker.shop===pin?.shop?'#d96736':'#25304a',12);
       g.save();
@@ -82,11 +90,12 @@ export function openAtlas(data,player,actions){
   listen(get('out'),'click',()=>zoomBy(-1));listen(get('in'),'click',()=>zoomBy(1));listen(layer,'change',invalidate);
   listen(canvas,'wheel',e=>{e.preventDefault();zoomBy(-Math.sign(e.deltaY));});
   listen(canvas,'pointerdown',e=>{canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,...center};});
-  listen(canvas,'pointermove',e=>{if(drag){const s=256*2**zoom;center={u:drag.u-(e.clientX-drag.x)/s,v:Math.min(.999,Math.max(.001,drag.v-(e.clientY-drag.y)/s))};invalidate();}});
+  listen(canvas,'pointermove',e=>{if(drag){const s=256*2**zoom,[dx,dy]=inverse(e.clientX-drag.x,e.clientY-drag.y);center={u:drag.u-dx/s,v:Math.min(.999,Math.max(.001,drag.v-dy/s))};invalidate();}});
   function select(p){pin=p;const {lat,lon}=geographic(p.u,p.v);note.textContent=p.shop?.name??(lat.toFixed(5)+'°, '+lon.toFixed(5)+'°');get('go').disabled=get('waypoint').disabled=false;invalidate();}
   listen(canvas,'pointerup',e=>{if(drag&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){
     const r=canvas.getBoundingClientRect(),s=256*2**zoom;
-    const hit={u:center.u+(e.clientX-r.left-r.width/2)/s,v:center.v+(e.clientY-r.top-r.height/2)/s};
+    const [dx,dy]=inverse(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2);
+    const hit={u:center.u+dx/s,v:center.v+dy/s};
     select(shops.find(m=>Math.hypot(m.u-hit.u,m.v-hit.v)*s<14)??hit);
   }drag=null;});listen(canvas,'pointercancel',()=>{drag=null;});
   listen(picker,'change',()=>{
@@ -104,6 +113,7 @@ export function openAtlas(data,player,actions){
   const point=()=>pin.place?{...pin.place,livePoint:true,heading:0}:pin.shop??pin.dock??({...data.local(pin.u,pin.v),heading:0,name:'GPS destination',livePoint:true});
   listen(get('go'),'click',async()=>{if(!pin||busy)return;busy=true;get('go').disabled=true;note.textContent='Loading destination…';
     try{await actions.move(point());dialog.close();}catch{note.textContent='Destination could not load. Try another point.';}finally{busy=false;get('go').disabled=false;}});
+  listen(get('end'),'click',()=>{if(!busy){actions.waypoint(null);dialog.close();}});
   listen(get('waypoint'),'click',()=>{if(pin){actions.waypoint(point());dialog.close();}});
   listen(get('close'),'click',()=>dialog.close());listen(dialog,'cancel',e=>{if(busy)e.preventDefault();});
   listen(dialog,'close',()=>{controller.abort();cancelAnimationFrame(frame);for(const t of resident.values())t.img?.close();actions.close();});

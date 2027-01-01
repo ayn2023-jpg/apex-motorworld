@@ -466,12 +466,12 @@ function bindWindowsUpdates() {
     status.textContent = 'Checking GitHub for updates…';
     try {
       const {installed, available, offline, retryOnly} = await updates.check();
-      document.querySelector('.system-label').textContent = `Windows edition · Hudson ${installed}`;
+      document.querySelector('.system-label').textContent = `Windows edition · ${gtEditionName(installed)} ${installed}`;
       status.textContent = offline ? `Installed ${installed} · Can't reach GitHub right now` :
         retryOnly ? `Installed ${installed} · Version ${available} did not finish installing. Retry when ready.` :
         available ? `Installed ${installed} · Version ${available} available` : `Version ${installed} is up to date.`;
       install.hidden = !available;
-      shortcut.textContent=retryOnly?'Retry update':available?`Update to ${available}`:'Updates';
+      shortcut.textContent=retryOnly?'Retry update':available?`Update to ${gtEditionName(available)} ${available}`:'Updates';
       start = auto && available && !offline && !retryOnly && !deferred &&
         policy.value === 'on' && inMenu() && !document.hidden;
     } catch {

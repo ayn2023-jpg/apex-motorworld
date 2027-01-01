@@ -51,6 +51,7 @@ dialog{width:min(550px,calc(100% - 32px));max-height:90vh;overflow:auto;backgrou
 .car-card img{position:absolute;inset:0 0 0 auto;width:52%;height:100%;object-fit:cover;object-position:45% 54%;opacity:.55;mask-image:linear-gradient(90deg,transparent,#000 55%);pointer-events:none}
 .car-card span,.car-card i{position:relative}
 .credits-link{display:inline-flex;margin:11px;color:#c6c8d0;text-underline-offset:4px;font-size:.9rem}
+#end-route{pointer-events:auto;background:#102a40ed;color:white;border:1px solid #88bad9;border-radius:16px;padding:6px 14px;font-size:13px;line-height:1.2;margin-top:4px}
 #map-button{padding:0;background:none;display:block;height:auto;line-height:0;pointer-events:auto}
 #map-button:disabled{opacity:1;filter:none;cursor:default;pointer-events:none}
 #map-button:hover:not(:disabled) canvas{border-color:var(--red)}

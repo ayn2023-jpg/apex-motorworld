@@ -35,7 +35,7 @@ void main(){
   vec3 c=finiteRGB(sample4.rgb);
   float l=dot(c,Y);
   if(first){
-    float knee=smoothstep(1.85,2.25,l);
+    float knee=smoothstep(1.34,2.12,l);
     c*=knee*max(l-2.,0.)/max(l,.001);
   }
   gl_FragColor=vec4(c,first?min(l,2.):sample4.a);
@@ -108,7 +108,7 @@ void main(){
   vec4 indirectLight=gather?texture2D(indirectMap,st):vec4(0.,0.,0.,1.);
   float l=dot(c,Y);
   float dark=(1.-smoothstep(.02,.38,blur.a))*(1.-smoothstep(.08,.5,l));
-  c=(c*indirectLight.a+indirectLight.rgb)*(1.+.28*dark)+.043*finiteRGB(blur.rgb);
+  c=(c*indirectLight.a+indirectLight.rgb)*(1.+.28*dark)+.079*min(finiteRGB(blur.rgb),vec3(6.));
   if(flightVolume&&(groundClouds?texture2D(depthMap,st).r>=.999999:linearZ(st)>48.)){
     // Resolve stratified cloud samples before the tone curve.
     vec2 px=1./vec2(textureSize(airMap,0));

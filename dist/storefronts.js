@@ -1,7 +1,12 @@
 import * as THREE from './vendor/three.module.js';
 
+// Simple Icons SVG paths (simpleicons.org), trademarks of their respective owners.
+// Store coordinates from apple.com/retail/fifthavenue and target.com/sl/manhattan-herald-square/3277.
+const logos={"apple":"M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701","target":"M12.0005 0C18.627 0 24 5.373 24 12.0005 24 18.627 18.627 24 11.9995 24 5.373 24 0 18.627 0 11.9995 0 5.373 5.373 0 12.0005 0zm0 19.826a7.8265 7.8265 0 10-.001-15.652C7.7133 4.2246 4.2653 7.7136 4.2653 12c0 4.2864 3.448 7.7754 7.7342 7.826h.001zm0-3.9853a3.8402 3.8402 0 110-7.6803c2.1204.0006 3.839 1.7197 3.839 3.8401s-1.7186 3.8396-3.839 3.8402z","macys":"M12.015.624L9.19 9.293H0l7.445 5.384-2.819 8.673L12 17.986l7.422 5.393-2.835-8.713L24 9.292h-9.162L12.015.622v.002z"};
 const newYork=[
-  ['MACY’S','HERALD SQUARE',40.75094,-73.98979,'#ede8e2','#a92038','★'],
+  ['Apple','FIFTH AVENUE',40.76383,-73.97296,'#182330','#ffffff','apple'],
+  ['Target','112 WEST 34TH STREET',40.750245,-73.989309,'#420814','#ff263a','target'],
+  ['MACY’S','HERALD SQUARE',40.75094,-73.98979,'#251522','#fc2242','macys'],
   ['HARD ROCK','CAFE · TIMES SQUARE',40.75700,-73.98600,'#41261d','#ffc86a','●'],
   ['RADIO CITY','MUSIC HALL',40.75996,-73.97999,'#25152e','#f29270','✦'],
   ['ROCKEFELLER CENTER','30 ROCKEFELLER PLAZA',40.75862,-73.97872,'#173b45','#f0d09a','◆'],
@@ -53,7 +58,9 @@ function signTexture(info,board){
     g.globalAlpha=1;
   }
   g.textAlign='center';g.textBaseline='middle';g.font=`800 ${board?128:88}px Barlow, Arial, sans-serif`;
-  g.fillText(info.mark,board?141:93,h*.48,board?234:130);
+  if(logos[info.mark]){
+    g.save();g.translate(28,h/2-66);g.scale(5.5,5.5);g.fill(new Path2D(logos[info.mark]));g.restore();
+  }else g.fillText(info.mark,board?141:93,h*.48,board?234:130);
   g.textAlign='left';g.fillStyle='#f9f6ef';g.font=`800 ${board?111:76}px Barlow, Arial, sans-serif`;
   const indent=board?290:183;
   g.fillText(info.title,indent,h*.42,1000-indent);

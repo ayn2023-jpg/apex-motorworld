@@ -161,7 +161,10 @@ export function furniture(box,material,library,state){
    if(/arcade|atm|jukebox|vanity|trading/.test(plan.focus))
      screen(-side*2.25,z,1.54,1.02,.63,plan.focus);
    if(stocked){
-     if(home||dining){
+     if(r.apartment){
+       item('kitchenCabinetUpperDouble',-.64,-.31,1.04,.45,1.65,Math.PI);
+       box(g,2.45,2.41,.10,-.08,1.205,-.06,'#e1dacf');
+     }else if(home||dining){
        const counter=item(home?'kaykit-restaurant-bits_stove_multi_decorated':'kaykit-restaurant-bits_kitchencounter_straight_a_decorated',x,-1.02,1.23,.99,0,-side*Math.PI/2,1,1.15);
        if(home)item('kitchenCabinetUpperDouble',-side*2.17,-1.02,1.12,.43,1.62,side*Math.PI/2);
        for(const i of [0,2])r.portables.push(item(pick(i===0?dishes:food),x-side*.23,-1.31+i*.29,.25,.28,counter.h,0,2,.26));
@@ -215,7 +218,10 @@ export function furniture(box,material,library,state){
    if(!stocked)item('plantSmall'+(index%3+1),x,-.88,1,.84);
    const lights=toggle(side*1.16,-.54,'lights');
    box(g,.15,.23,.06,side*1.16,1.25,-.18,'#E5E3CF');
-   const lamp=item(plan.light==='sconce'?'lampWall':'lampSquareCeiling',0,-3,.94,.78,2.42,0);
+   const lamp=item(plan.light==='sconce'&&!r.apartment?'lampWall':'lampSquareCeiling',0,-3,.94,.78,2.42,0);
+   if(r.apartment){
+     box(g,.045,r.ceiling-2.48,.045,0,(r.ceiling+2.48)/2,-3,'#493934');
+   }
    r.light.color.set(['troffer','recessed'].includes(plan.light)?'#CCEEFF':plan.light==='neon'?'#FF6886':'#FFDBA8');
    // The shared furniture material must never carry another suite's switch state.
    const fixture=material.clone();
@@ -240,8 +246,11 @@ export function furniture(box,material,library,state){
    }
    if(plan.light==='crystal'||plan.light==='pendant'||plan.light==='lantern'){
      const count=plan.light==='crystal'?9:3;
+     const ceiling=r.ceiling||2.86;
+     box(g,.036,ceiling-2.49,.036,0,(ceiling+2.49)/2,-3,'#493934');
      for(let i=0;i<count;i++){
        const a=2*Math.PI*i/count;
+       box(g,.017,.22,.017,.33*Math.sin(a),2.45,-3+.33*Math.cos(a),'#493934');
        bulbs.push(box(g,.085,.22+.15*(i%2),.085,.33*Math.sin(a),2.32,-3+.33*Math.cos(a),'#FFE3A7'));
      }
    }

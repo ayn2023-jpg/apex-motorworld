@@ -1,4 +1,4 @@
-import {sweptHit} from './city-operations.js';
+import {sweptHit,vehicleOccupies} from './city-operations.js';
 import {cityWalker} from './city-walker.js';
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
@@ -108,10 +108,10 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     pool.push(a);
     if(pool.length>(busyFrame?3:6))remove(pool.shift());
   }
-  async function acquire(){
+  async function acquire(officerIndex){
     // Keep rotating through the full cast without decoding on every respawn.
-    if(pool.length&&(busyFrame||pool.length>3||++reused%12!==0))return pool.shift();
-    const i=next++%30,female=i%2===0;
+    if(officerIndex==null&&pool.length&&(busyFrame||pool.length>3||++reused%12!==0))return pool.shift();
+    const i=officerIndex??next++%30,female=i%2===0;
     const file=(female?'Female':'Male')+'_Adult_'+String(1+Math.floor(i/2)).padStart(2,'0');
     const url=new URL('./assets/city/'+file+'.glb',import.meta.url);
     const response=await fetch(new Request(url,{signal:requests.signal}));
@@ -131,7 +131,10 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(!o.isMesh)return;
       for(const m of [].concat(o.material)){
         if(m.map)maps.add(m.map);
-        // Screen-door dissolve keeps depth writes and opaque draw ordering.
+        // Fade without moving screen-space discard dots.
+        const uniform=officerIndex!=null&&/_body$/.test(m.name);
+        m.transparent=true;m.depthWrite=true;
+        m.customProgramCacheKey=()=>uniform?'patrol-navy-1':'street-fade-1';
         m.onBeforeCompile=shader=>{
           shader.uniforms.coverageNPC=a.fade;
           shader.uniforms.injury=a.stain;
@@ -140,6 +143,28 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
             '#include <begin_vertex>\nclothPosition=position;');
           shader.fragmentShader='varying vec3 clothPosition;uniform float injury;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
             #include <color_fragment>
+            ${uniform?`
+            vec3 p=clothPosition;
+            float fabric=dot(diffuseColor.rgb,vec3(.21,.72,.07));
+            float torso=step(abs(p.x),.22);
+            float cuff=1.-smoothstep(.47,.54,abs(p.x));
+            vec3 navy=mix(vec3(.014,.025,.049),vec3(.023,.062,.129),smoothstep(.91,1.,p.y));
+            diffuseColor.rgb=mix(diffuseColor.rgb,navy*(.56+fabric*1.8),cuff);
+            if(torso>.5){
+              if(abs(p.y-.94)<.036)diffuseColor.rgb=vec3(.009,.013,.021);
+              if(abs(p.y-.94)<.021&&abs(p.x)<.04&&p.z>.05)diffuseColor.rgb=vec3(.46,.38,.19);
+              if(p.z>.04&&abs(p.x)<.006&&p.y>.99&&p.y<1.42)diffuseColor.rgb=vec3(.007);
+              if(p.z>.04&&abs(p.y-1.226)<.009&&abs(abs(p.x)-.096)<.055)diffuseColor.rgb=vec3(.008,.018,.039);
+              if(p.z>.04){
+                vec2 shield=(p.xy-vec2(.093,1.30))*vec2(32.,25.);
+                if(abs(shield.y)<1. && abs(shield.x)<min(.96,.99+min(shield.y+.1,0.)*.92)){
+                  float rim=step(.67,max(abs(shield.y),abs(shield.x)-min(0.,shield.y)*.9));
+                  diffuseColor.rgb=mix(vec3(.085,.14,.22),vec3(.96,.6,.11),max(rim,1.-step(.4,length(shield))));
+                }
+                if(abs(p.x+.09)<.038&&abs(p.y-1.27)<.009)diffuseColor.rgb=vec3(.83,.72,.45);
+                if(abs(p.x)<.008&&fract((p.y-1.)*12.)<.15&&p.y>1.&&p.y<1.39)diffuseColor.rgb=vec3(.41);
+              }
+            }`:''}
             if(injury>0.){
               vec2 uv=clothPosition.xy-vec2(.098*sin(injury*19.),1.15+.1*cos(injury*13.));
               float edge=sin(uv.x*112.+injury)*sin(uv.y*143.)*.016+.013*cos(uv.x*76.+uv.y*46.);
@@ -147,7 +172,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
               diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.21,.02,.018)+vec3(.05,.002,.001),mark*.89);
             }`);
           shader.fragmentShader='uniform float coverageNPC;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',
-            '#include <alphatest_fragment>\nif(coverageNPC<1. && fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))>=coverageNPC)discard;');
+            '#include <alphatest_fragment>\nif(coverageNPC<.015)discard; diffuseColor.a*=coverageNPC;');
         };
       }
     });
@@ -172,6 +197,12 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       throw error;
     }
   }
+  let parked=null,neighbors=[];
+  function clearStreet(x,z,y){
+    if(parked&&vehicleOccupies(parked,x,z,y))return false;
+    for(const car of neighbors)if(vehicleOccupies(car,x,z,y))return false;
+    return true;
+  }
   function valid(x,z,y,space=null){
     if(space){
       space.root.worldToLocal(local.set(x,y,z));
@@ -185,7 +216,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     const map=data();
     if(map?.getCell?.(x,z)!==3)return false;
     body.roadY=map.getHeight(x,z);
-    return Math.abs(body.roadY-y)<1.6&&!course.blocked?.(x,z,0,body);
+    return Math.abs(body.roadY-y)<1.6&&clearStreet(x,z,y)&&!course.blocked?.(x,z,0,body);
   }
   async function spawn(p,floor=space){
     const map=data();
@@ -303,8 +334,9 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     }
     return !!hit;
   }
-  function update(dt,p,hide=false,interior=null,preview=null,cars=[]){
+  function update(dt,p,hide=false,interior=null,preview=null,cars=[],playerCar=null){
     if(!crowds)return;
+    parked=playerCar;neighbors=cars;
     hiding=hide;lobby=preview;tickLitter(Math.min(.065,dt));
     const map=data();
     if(camera&&!interior&&!hide&&map?.getCell&&map.getHeight){
@@ -472,7 +504,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
           pos.x=x;pos.z=z;travel=speed*.65;a.blocked=0;
         }
       }
-      if(!busy&&a.pause<=0&&Math.cos(a.yaw-a.root.rotation.y)>.5&&!(d<1.15&&!punch&&u*dx+v*dz>0)&&(a.cross||a.visiting||valid(pos.x+u*step,pos.z+v*step,pos.y,a.floor))){
+      if(!busy&&a.pause<=0&&Math.cos(a.yaw-a.root.rotation.y)>.5&&!(d<1.15&&!punch&&u*dx+v*dz>0)&&((a.cross||a.visiting)?clearStreet(pos.x+u*step,pos.z+v*step,pos.y)&&(a.visiting||!course.blocked?.(pos.x+u*step,pos.z+v*step,a.yaw,{...body,roadY:pos.y})):valid(pos.x+u*step,pos.z+v*step,pos.y,a.floor))){
         travel=speed;pos.x+=u*step;pos.z+=v*step;
         if(!a.floor)pos.y=T.MathUtils.damp(pos.y,a.visiting?door.y:map.getHeight(pos.x,pos.z),18,dt);
         a.blocked=0;

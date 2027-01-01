@@ -16,8 +16,16 @@ export function createCityMap() {
   const routeLine=get('map-route-line');
   const overview=()=>({x:meta.minX+meta.width/2,z:meta.minZ+meta.depth/2});
   const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-  const fitScale=()=>Math.min(view.clientWidth/meta.width,view.clientHeight/meta.depth);
+  const fitScale=()=>{
+    const c=Math.abs(Math.cos(angle())),s=Math.abs(Math.sin(angle()));
+    return Math.min(view.clientWidth/(meta.width*c+meta.depth*s),view.clientHeight/(meta.depth*c+meta.width*s));
+  };
 
+  const angle=()=>race?race.yaw-Math.PI:0;
+  function delta(x,y){
+    const c=Math.cos(angle()),s=Math.sin(angle());
+    return {x:(x*c+y*s)/scale,z:(y*c-x*s)/scale};
+  }
   function layout() {
     if(!meta||!view.clientWidth||!view.clientHeight)return;
     scale=fitScale()*zoom;
@@ -26,6 +34,9 @@ export function createCityMap() {
     stage.style.height=meta.depth*scale+'px';
     stage.style.left=view.clientWidth*.5+(meta.minX-center.x)*scale+'px';
     stage.style.top=view.clientHeight*.5+(meta.minZ-center.z)*scale+'px';
+    stage.style.transformOrigin=(center.x-meta.minX)*scale+'px '+(center.z-meta.minZ)*scale+'px';
+    stage.style.rotate=angle()+'rad';
+    for(const pin of markers.children)if(!pin.classList.contains('map-runway-line'))pin.style.rotate=-angle()+'rad';
     stage.classList.toggle('map-close-view',zoom>=3);
     stage.classList.toggle('map-detail-view',zoom>=5);
     for(const strip of markers.querySelectorAll('.map-runway-line')){
@@ -43,7 +54,7 @@ export function createCityMap() {
 
   function paintRoute(){
     if(!meta||!view.clientWidth)return;
-    const width=Math.max(1,Math.round(view.clientWidth)),height=Math.max(1,Math.round(view.clientHeight));
+    const width=Math.max(1,Math.ceil(Math.hypot(view.clientWidth,view.clientHeight))),height=width;
     if(routeLine.width!==width||routeLine.height!==height){routeLine.width=width;routeLine.height=height;}
     const g=routeLine.getContext('2d');g.clearRect(0,0,width,height);
     routeLine.style.width=width+'px';routeLine.style.height=height+'px';
@@ -62,7 +73,7 @@ export function createCityMap() {
   function zoomTo(multiplier,x=view.clientWidth*.5,y=view.clientHeight*.5) {
     const next=clamp(zoom*multiplier,1,16);
     if(next===zoom)return;
-    const anchor={x:center.x+(x-view.clientWidth*.5)/scale,z:center.z+(y-view.clientHeight*.5)/scale};
+    const d=delta(x-view.clientWidth*.5,y-view.clientHeight*.5),anchor={x:center.x+d.x,z:center.z+d.z};
     center=zoomMap(center,anchor,scale,fitScale()*next);
     zoom=next;layout();
   }
@@ -213,7 +224,7 @@ export function createCityMap() {
   };
   get('map-clear').onclick=()=>{
     if(busy)return;
-    updateWaypoint(null);
+    selected=preview=null;updateWaypoint(null);paintRoute();
     status.textContent='Waypoint cleared.';
   };
   get('map-travel').onclick=async()=>{
@@ -246,7 +257,7 @@ export function createCityMap() {
       if(Math.hypot(dx,dy)<5)return;
       view.setPointerCapture(event.pointerId);drag.moved=true;view.classList.add('dragging');
     }
-    center={x:center.x-dx/scale,z:center.z-dy/scale};
+    const d=delta(dx,dy);center={x:center.x-d.x,z:center.z-d.z};
     drag.x=event.clientX;drag.y=event.clientY;layout();
   });
   const endDrag=event=>{
@@ -264,9 +275,9 @@ export function createCityMap() {
   view.addEventListener('click',event=>{
     if(!event.detail||event.target.closest('button')||!meta||busy)return;
     const rect=view.getBoundingClientRect();
+    const d=delta(event.clientX-rect.left-view.clientWidth*.5,event.clientY-rect.top-view.clientHeight*.5);
     const point={id:'map-point',name:'Map waypoint',waypointOnly:true,
-      x:center.x+(event.clientX-rect.left-view.clientWidth*.5)/scale,
-      z:center.z+(event.clientY-rect.top-view.clientHeight*.5)/scale};
+      x:center.x+d.x,z:center.z+d.z};
     if(isOnMap(meta,point))select(point,false);
   });
   view.addEventListener('keydown',event=>{
@@ -274,7 +285,7 @@ export function createCityMap() {
     const offsets={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
     const offset=offsets[event.key];
     if(offset){
-      center={x:center.x+offset[0]*42/scale,z:center.z+offset[1]*42/scale};layout();
+      const d=delta(offset[0]*42,offset[1]*42);center={x:center.x+d.x,z:center.z+d.z};layout();
     }else if(event.key==='+'||event.key==='=')zoomTo(1.45);
     else if(event.key==='-')zoomTo(1/1.45);
     else if(event.key==='0')fit();

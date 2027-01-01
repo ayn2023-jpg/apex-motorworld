@@ -407,7 +407,7 @@ const drawGuidance=navigatorDisplay();
 const minimap=$('minimap').getContext('2d');
 let mapCache=null,flightMapCache=null,mapScale,mapX,mapZ,lastMap=-Infinity,guidance=null,directions=null;
 function prepareMinimap(course) {
-  waypoint=null;
+  waypoint=null;$('end-route').hidden=true;drawGuidance.reset();
   guidance=course.openWorld?makeGuidance(course.data):null;directions=null;
   cityMap.reset();
   lastMap=-Infinity;
@@ -494,11 +494,13 @@ function drawMinimap(race,now) {
     const sw=240/scale*width/meta.width;
     const sh=184/scale*height/meta.depth;
     minimap.fillStyle='#141d27';minimap.fillRect(0,0,240,184);
+    const bearing=race.yaw-Math.PI;
+    minimap.save();minimap.translate(120,92);minimap.rotate(bearing);minimap.translate(-120,-92);
     if(survey&&mapCache.complete&&mapCache.naturalWidth){
       // Use the NYC raster's own bounds. The live atlas spans the whole planet.
       minimap.save();
       minimap.globalAlpha=.74;
-      minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
+      minimap.drawImage(map,sx-sw,sy-sh,sw*2,sh*2,-120,-92,480,368);
       minimap.restore();
     }else if(activeCity.live){
       // Survey streets and live road graphs remain available independently of aerial imagery.
@@ -507,12 +509,12 @@ function drawMinimap(race,now) {
       for(const zoom of [12,14,15])for(const tile of activeCity.images.values()){
         if(tile.z!==zoom||!tile.texture?.image)continue;
         const s=tile.size*scale,x=120+(tile.ox-race.x)*scale,y=92+(tile.oz-race.z)*scale;
-        if(x>240||y>184||x+s<0||y+s<0)continue;
-        minimap.setTransform(1,0,0,-1,x,y+s);minimap.drawImage(tile.texture.image,0,0,s,s);
+        if(x>275||y>247||x+s< -35||y+s< -63)continue;
+        minimap.save();minimap.transform(1,0,0,-1,x,y+s);minimap.drawImage(tile.texture.image,0,0,s,s);minimap.restore();
       }
       minimap.restore();
     }
-    else if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw/2,sy-sh/2,sw,sh,0,0,240,184);
+    else if(mapCache.complete&&mapCache.naturalWidth)minimap.drawImage(map,sx-sw,sy-sh,sw*2,sh*2,-120,-92,480,368);
     if(!race.flying&&!race.boat){
       const nearby=roadsInView(activeCity,race.x,race.z,145/scale);
       minimap.save();minimap.lineCap='round';
@@ -568,7 +570,7 @@ function drawMinimap(race,now) {
       for(const [x,z] of pilot.preview)minimap.lineTo(120+(x-race.x)*scale,92+(z-race.z)*scale);
       minimap.strokeStyle='#082d33';minimap.lineWidth=7;minimap.stroke();
       minimap.strokeStyle='#49ffcb';minimap.lineWidth=3;minimap.stroke();
-      const label=(pilot.enhanced?'FSD ULTRA':'PILOT')+'   '+(pilot.reason||pilot.cruise).toUpperCase();
+      minimap.resetTransform();const label=(pilot.enhanced?'FSD ULTRA':'PILOT')+'   '+(pilot.reason||pilot.cruise).toUpperCase();
       minimap.font='bold 11px "Instrument Sans",sans-serif';
       minimap.fillStyle='#06161fea';minimap.fillRect(6,158,Math.ceil(minimap.measureText(label).width)+14,20);
       minimap.fillStyle='#6cffda';minimap.fillText(label,13,172);minimap.restore();
@@ -578,10 +580,11 @@ function drawMinimap(race,now) {
       minimap.beginPath();minimap.arc(120+pin.x,92+pin.y,4.6,0,Math.PI*2);
       minimap.fillStyle='#ffc17c';minimap.fill();minimap.strokeStyle='#1b2631';minimap.lineWidth=2;minimap.stroke();
     }
-    minimap.fillStyle='#ced9e5';minimap.font='bold 11px sans-serif';minimap.fillText('N',9,16);
+    minimap.restore();
+    minimap.fillStyle='#fff';minimap.font='bold 11px sans-serif';minimap.fillText('N',116+107*Math.sin(bearing),96-78*Math.cos(bearing));
     minimap.save();
     minimap.translate(120,92);
-    minimap.rotate(Math.PI-race.yaw);
+    minimap.rotate(-(race.steer||0)*.3);
     drawMapArrow(minimap);
     minimap.restore();
     return;
@@ -859,12 +862,21 @@ async function start(edition) {
   }
 }
 
+function changeWaypoint(point){
+  if(waypoint!==point){
+    directions=null;drawGuidance.reset();
+    if(!point)session?.cancelWaypoint();
+  }
+  waypoint=point;guidance?.reset(point);lastMap=-Infinity;
+  $('end-route').hidden=!point;
+}
+$('end-route').onclick=()=>changeWaypoint(null);
 function openMap() {
   if(!session||!activeCity||mapDialog.open||$('live-atlas').open)return;
   if(activeCity.live){
     const current=session,wasPaused=!$('paused').hidden;
     current.setPause(true);
-    openAtlas(activeCity,lastRace,{route:directions?.points,move:p=>current.respawn(p),waypoint:p=>{waypoint=p;guidance?.reset(p);lastMap=-Infinity;},
+    openAtlas(activeCity,lastRace,{route:directions?.points,move:p=>current.respawn(p),active:!!waypoint,waypoint:changeWaypoint,
       close:()=>{if(session===current&&!wasPaused)current.setPause(false);}});return;
   }
   const activeSession=session;
@@ -876,7 +888,7 @@ function openMap() {
   cityMap.open({
     data:activeCity,race:lastRace,units:preferences.units,waypoint,stations:session.stations,docks:session.docks,
     previewRoute:point=>lastRace?.flying||lastRace?.boat||point.marina?null:findRoadRoute(activeCity,lastRace,point),
-    setWaypoint(point){waypoint=point;guidance?.reset(point);lastMap=-Infinity;},
+    setWaypoint:changeWaypoint,
     async moveCar(point){
       if(session!==activeSession)return false;
       await activeSession.respawn(point);

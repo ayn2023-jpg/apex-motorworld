@@ -1,4 +1,10 @@
-# Hudson changelog
+# GT 1:1 changelog
+
+## 1.10.24 · Liberty
+
+- Added heading-up maps, End route, a shared cruise target and a rearward view in reverse.
+- Updated signal supports and timing, pedestrian clearance, patrol uniforms and waterfront movement.
+- Adjusted furniture placement, storefront logos, bloom, and steering grip transitions.
 
 ## 1.10.23 · Cloud clarity and city streaming
 

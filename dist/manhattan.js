@@ -164,8 +164,12 @@ export function loadCityData() {
       const type=getCell(x,z,true),distance=shoreDistance(x,z);
       const road=type===2||type===3||type>=7;
       if(road)return Math.max(height,waterLevel+.74);
-      if(type||distance<2.5)return Math.max(height,waterLevel+.20);
-      if(distance<15)return Math.max(height,waterLevel-.18-(distance-2.5)*.073);
+      if(type)return Math.max(height,waterLevel+.31);
+      // Grade a short shoulder into the beach without spanning narrow channels.
+      if(distance<15){
+        const roadside=distance<6&&[[5,0],[-5,0],[0,5],[0,-5]].some(([dx,dz])=>getCell(x+dx,z+dz,true)===2);
+        return Math.max(height,waterLevel+(roadside?.55:.33)-distance*.078);
+      }
       return height;
     }
     const getHeight=triangulatedSurface(terrainNode,meta.tileSize/roadGridDivisions);
@@ -178,7 +182,7 @@ export function loadCityData() {
       const i=Math.floor(u),j=Math.floor(v),s=j*sw+i;
       return mix(mix(shore[s],shore[s+1],u-i),mix(shore[s+sw],shore[s+sw+1],u-i),v-j)*.25;
     }
-    const isCoastalLand=(x,z)=>shoreDistance(x,z)<2.5;
+    const isCoastalLand=(x,z)=>shoreDistance(x,z)<4.5;
     const isBeach=(x,z,type=getCell(x,z,true))=>{
       if(type===6)return true;
       if((type!==0&&type!==1&&type!==4)||!isCoastalLand(x,z)||getHeight(x,z)>waterLevel+3.6)return false;
@@ -189,8 +193,8 @@ export function loadCityData() {
       if(getCell(x,z)!==0)return 0;
       const distance=shoreDistance(x,z);
       if(!Number.isFinite(distance))return x<minX||z<minZ||x>=minX+width||z>=minZ+depth?8.5:0;
-      if(distance<.18&&getHeight(x,z)>2.80)return 0;
-      return clamp(.025+distance*.14,.025,8.5);
+      if(distance<9&&getHeight(x,z)>waterLevel+.025)return 0;
+      return clamp(.025+(distance-4)*.14,.025,8.5);
     }
     function boatDepth(x,z){
       const depth=waterDepth(x,z);
@@ -286,6 +290,18 @@ export function cityCourse(data,preferredSpawn=5) {
     const width=car?.collisionWidth??1.82;
     const fX=Math.sin(yaw),fZ=Math.cos(yaw),m=.43;
     const hit=[];
+    // Exact circle vs oriented footprint. A slim pole can fall between all nine probes.
+    const tx=Math.floor(x/16),tz=Math.floor(z/16),alt=from?.y??car?.roadY;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const bucket=props.get(propKey(tx+i,tz+j));if(!bucket)continue;
+      for(const p of bucket){
+        if(!p.radius||alt!=null&&p.y!=null&&Math.abs(alt-p.y)>1.45)continue;
+        const dx=p.x-x,dz=p.z-z;
+        const forward=clamp(dx*fX+dz*fZ,-length*.5,length*.5),side=clamp(dx*fZ-dz*fX,-width*.5,width*.5);
+        const xx=x+forward*fX+side*fZ,zz=z+forward*fZ-side*fX;
+        if((xx-p.x)**2+(zz-p.z)**2<p.radius**2)return {x:xx,z:zz,breakable:p.breakable};
+      }
+    }
     for(const a of [length*.46,0,-length*.46])for(const b of [-width*m,0,width*m]){
       const xx=x+fX*a+fZ*b,zz=z+fZ*a-fX*b;
       const obstacle=solid(xx,zz,from?.y??car?.roadY,yaw);
@@ -1315,7 +1331,7 @@ function makeStreetProps(tile,data,structures,course,debris) {
     poles.setMatrixAt(i,gone?hidden:temp.matrix);bulbs.setMatrixAt(i,gone?hidden:temp.matrix);
     if(gone)continue;
     const base={x:point.x,z:point.z,y:temp.position.y};
-    const release=course.addSolid({...point,width:.26,depth:.26,breakable:{kind:'metal',threshold:9.8,mass:94,release(event){
+    const release=course.addSolid({...point,y:base.y,radius:.174,width:.32,depth:.32,breakable:{kind:'metal',threshold:9.8,mass:94,release(event){
       course.brokenProps.add(key);release();
       debris.breakParts([[poles,i],[bulbs,i]],base,event,94,5);
     }}});
@@ -1986,7 +2002,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
           if(streetLevel&&item.distance<110&&!item.details){
             item.details=new THREE.Group();
             item.group.add(item.details);
-            streetDetails(item.tile,data,item.details);
+            streetDetails(item.tile,data,item.details,course);
           }
           if(item.details)item.details.visible=streetLevel&&item.distance<165;
           if(item.curb)item.curb.visible=streetLevel&&item.distance<(rich?730:high?540:370)*viewScale;
