@@ -61,11 +61,12 @@ export function makeAtrium(room,a,n,fill){
   const floor=own(new T.MeshStandardMaterial({color:0xdac7af,roughness:.24,metalness:.14}));
   if(typeof document!=='undefined'){
     floor.map=finishMap(room,'tile');floor.roughnessMap=finishMap(room,'tile',true);
+    floor.normalMap=finishMap(room,'tile','normal');floor.normalScale.set(.36,.36);
     floor.color.setHex([0xe4d6c6,0xa4b5c6,0xf4eee2,0xdde5d3,0xddc8bb][plan.theme]);
   }
   floor.onBeforeCompile=s=>{
     s.uniforms.retailHalf={value:w};
-    if(floor.map)s.vertexShader=s.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=position.xz*.38;\n#ifdef USE_ROUGHNESSMAP\nvRoughnessMapUv=vMapUv;\n#endif\n');
+    if(floor.map)s.vertexShader=s.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=position.xz*.38;\nvNormalMapUv=vMapUv;\n#ifdef USE_ROUGHNESSMAP\nvRoughnessMapUv=vMapUv;\n#endif\n');
     s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 tile=vMapUv;

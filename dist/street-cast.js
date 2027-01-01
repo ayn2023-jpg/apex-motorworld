@@ -73,7 +73,16 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       }
     }
   }
-  function remove(a){loose(a);clockOut(a);if(a.seat)a.seat.occupied=false;if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();disposeScene(a.root);}
+  const requests=new AbortController();
+  function releaseSkin(root){
+    const images=new Set();
+    root.traverse(o=>{
+      if(o.isMesh)for(const m of [].concat(o.material))if(m.map?.image)images.add(m.map.image);
+    });
+    disposeScene(root);
+    for(const image of images)image.close?.();
+  }
+  function remove(a){loose(a);clockOut(a);if(a.seat)a.seat.occupied=false;if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();releaseSkin(a.root);}
   let reused=0,busyFrame=false;
   function setStains(enabled){
     stains=enabled;
@@ -97,7 +106,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     if(disposed||a.fall||a.gun){remove(a);return;}
     a.root.removeFromParent();
     pool.push(a);
-    if(pool.length>18)remove(pool.shift());
+    if(pool.length>(busyFrame?3:6))remove(pool.shift());
   }
   async function acquire(){
     // Keep rotating through the full cast without decoding on every respawn.
@@ -105,14 +114,17 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     const i=next++%30,female=i%2===0;
     const file=(female?'Female':'Male')+'_Adult_'+String(1+Math.floor(i/2)).padStart(2,'0');
     const url=new URL('./assets/city/'+file+'.glb',import.meta.url);
-    const response=await fetch(new Request(url));
+    const response=await fetch(new Request(url,{signal:requests.signal}));
     if(!response.ok)throw Error(file+' HTTP '+response.status);
     const bytes=await response.arrayBuffer();
     await idle();
     if(disposed)return;
     const model=await loader.parseAsync(bytes,'');
     if(renderer&&!disposed)await idle();
-    const a=cityWalker(model.scene);
+    if(disposed){releaseSkin(model.scene);return;}
+    let a;
+    try{
+    a=cityWalker(model.scene);
     a.index=i;a.female=female;a.fade={value:0};a.stain={value:0};
     const maps=new Set();
     a.root.traverse(o=>{
@@ -140,11 +152,25 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       }
     });
     if(renderer)for(const tex of maps){
+      // These skins belong to individual pedestrians. Bound decoded GPU
+      // storage independently of the original full-resolution GLBs on disk.
+      const source=tex.image,cap=busyFrame||density<.85?512:1024;
+      const ratio=cap/Math.max(source.width,source.height);
+      if(ratio<1&&!disposed&&globalThis.createImageBitmap){
+        const bitmap=await createImageBitmap(source,{resizeWidth:Math.max(1,Math.round(source.width*ratio)),
+          resizeHeight:Math.max(1,Math.round(source.height*ratio)),resizeQuality:'high'});
+        tex.image=bitmap;tex.needsUpdate=true;source.close?.();
+      }
+      if(!disposed&&globalThis.requestAnimationFrame)await new Promise(resolve=>requestAnimationFrame(resolve));
       await idle();
-      if(disposed)break;
+      if(disposed||renderer.getContext?.()?.isContextLost?.()){remove(a);return;}
       renderer.initTexture(tex);
     }
     return a;
+    }catch(error){
+      if(a)remove(a);else releaseSkin(model.scene);
+      throw error;
+    }
   }
   function valid(x,z,y,space=null){
     if(space){
@@ -226,7 +252,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(sitting){if(sitting.occupied){remove(a);return;}sitting.occupied=true;a.animate(1,0,true);}
       Object.assign(a,{seat:sitting,armed:firearms&&!floor&&(i%6===1||i%13===5),cool:.67,life:2,yaw:a.root.rotation.y,mode:'walk',time:0,brave:i===7||i===5||Math.random()<.2,hit:0,pace:1.05+Math.random()*.54});
       actors.push(a);scene.add(a.root);if(camera&&!floor&&!a.armed&&i%3===0)carry(a);
-    }catch(err){console.warn('Pedestrian',err);}finally{loading=false;}
+    }catch(err){if(!disposed)console.warn('Pedestrian',err);}finally{loading=false;}
   }
   function shot(ray,p,maxDist=125,melee=false){
     let hit=null,nearest=maxDist,speaker=null,dist=32;
@@ -487,5 +513,5 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(voice<=0){audio.shout(a.female,3,a);voice=2;}
     }
   }
-  return {setStains,setFirearms,pickup,impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;setFirearms(false);litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
+  return {setStains,setFirearms,pickup,impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;requests.abort();setFirearms(false);litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
 }

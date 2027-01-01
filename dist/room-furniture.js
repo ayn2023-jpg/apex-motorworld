@@ -13,9 +13,26 @@ async function read(file){
   return file.endsWith('.gz')?new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json():response.json();
 }
 let stocked=false,food=[],chairs=[],decor=[],dishes=[],storage=[];
+async function readLibrary(){
+ if(typeof Worker==='function'){
+   let worker,timer;
+   try{
+     worker=new Worker(new URL('./furniture-worker.js',import.meta.url),{type:'module'});
+     return await new Promise((resolve,reject)=>{
+       timer=setTimeout(()=>reject(Error('Furniture decode timed out')),30000);
+       worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve([data.base,data.props]);
+       worker.onerror=e=>{e.preventDefault();reject(Error(e.message));};
+       worker.onmessageerror=()=>reject(Error('Furniture transfer failed'));
+       worker.postMessage('start');
+     });
+   }catch(error){console.warn('Furniture worker unavailable',error.message);}
+   finally{clearTimeout(timer);worker?.terminate();}
+ }
+ return Promise.all([read('furniture.json'),read('props.gz')]);
+}
 async function loadFurniture(){
  if(stocked)return;
- const [base,pack]=await Promise.all([read('furniture.json'),read('props.gz')]);
+ const [base,pack]=await readLibrary();
  Object.assign(models,base);
  Object.assign(models,pack);
  const names=Object.keys(pack);
@@ -32,6 +49,13 @@ export function furniture(box,material,library,state){
    if(library.has(key))return library.get(key);
    const meshes=models[key].parts.map(a=>{
      const geo=new THREE.BufferGeometry();
+     if(a.p instanceof Float32Array){
+       geo.setAttribute('position',new THREE.BufferAttribute(a.p,3));
+       geo.setAttribute('normal',new THREE.BufferAttribute(a.n,3,true));
+       geo.setAttribute('color',new THREE.BufferAttribute(a.c,3));
+       geo.setIndex(new THREE.BufferAttribute(a.idx,1));
+       return {geo,name:a.name};
+     }
      geo.setAttribute('position',new THREE.BufferAttribute(Float32Array.from(a.p,x=>x/1000),3));
      geo.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(a.n),3,true));
      const linear=new Float32Array(a.c.length),rgb=new THREE.Color();

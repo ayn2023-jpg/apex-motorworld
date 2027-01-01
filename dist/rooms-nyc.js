@@ -238,14 +238,19 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     const stable=nearest===lastFront;
     lastFront=nearest;
     if(queued!==nearest)queued=null;
-    if(ready&&best<29&&!room&&nearest&&(!driving||stable||best<7)){
+    if(ready&&best<29&&!room&&nearest&&!(nearest.retryAfter>performance.now())&&(!driving||stable||best<7)){
       const site=nearest;
       const mount=()=>{
         if(active||room||nearest!==site)return;
         queued=null;
         site.levels=floorsFor(site);
-        build(1,site);preview=site;
-        if(!doorways.has(site))doorways.set(site,door(site));
+        try{
+          build(1,site);preview=site;
+          if(!doorways.has(site))doorways.set(site,door(site));
+        }catch(error){
+          destroyRoom();site.retryAfter=performance.now()+10000;
+          console.warn('Skipped incomplete storefront',site.id,error);
+        }
       };
       if(driving&&globalThis.requestIdleCallback){
         if(queued!==site){
@@ -273,6 +278,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     root.add(light,new THREE.HemisphereLight(0xfff8ed,0x9b8b78,.68));
     const content=new THREE.Group();root.add(content);
     const room={root,light,ramps:[],content,index,half,depth,step,rayGlass,large:half>3};
+    try{
     Object.assign(room,{site:a,floor:n,broken,unit,plaster,key:a.id+'/'+n,levels:a.levels,resources:[],panes:[],kind:district(a,n,plan,plans[choose(a,1)])});
     if(room.large){
       if(room.kind==='mall'){
@@ -327,6 +333,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     // Keep changing indoor light counts out of the outdoor shader cache.
     root.traverse(o=>o.layers.set(o.isLight?7:layer));
     return {room,lift};
+    }catch(error){releaseRoom(room);throw error;}
   }
   function near(x,z){
     if(chair)return {label:'stand',action:'stand'};

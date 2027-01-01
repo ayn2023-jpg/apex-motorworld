@@ -15,7 +15,8 @@ function check(id){
 }
 for(const id of ids)seen.add(check(id));
 assert.equal(seen.size,ids.length);
-assert.ok(ids.length>=800&&rough.size>=480);
+assert.ok(ids.length>=800&&rough.size===799);
+for(const id of ids)check('normal/'+id);
 for(const id of rough){assert.ok(ids.includes(id));check('rough/'+id);}
 assert.equal(read('facades').toString('ascii',8,12),'WEBP');
-console.log('Unique 1K colors',seen.size,'matching roughness maps',rough.size);
+console.log('Unique 1K colors',seen.size,'roughness maps and 800 normals, roughness count',rough.size);

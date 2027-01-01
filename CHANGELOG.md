@@ -1,5 +1,11 @@
 # Hudson changelog
 
+## 1.10.23 · Cloud clarity and city streaming
+
+- Reproject recent cloud samples, increase flight detail at low render scales and brighten daytime cloud interiors before HDR tone mapping.
+- Use 800 normal maps and 799 roughness maps with the existing 800 surface colors.
+- Decode furniture in a worker, avoid copying district meshes for previews and limit pedestrian texture uploads.
+
 ## 1.10.22 · Smaller Windows download
 
 - Enabled lossless LZMA2 compression for full-detail car parts and increased compression for the rest of Setup.

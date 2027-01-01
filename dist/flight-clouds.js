@@ -9,6 +9,9 @@ uniform vec4 airWeather;
 uniform highp sampler3D billows;
 uniform sampler2D ranks;
 uniform bool groundClouds;
+uniform sampler2D lastCloudMap;
+uniform mat4 lastView;
+uniform float historyWeight,phaseOffset;
 float cloud(vec3 p,float dist,bool shadow){
   vec3 q=(p+vec3(9.,0.,3.)*airWeather.x)*vec3(.000094,.000128,.000094);
   float storm=airWeather.y;
@@ -24,7 +27,7 @@ float cloud(vec3 p,float dist,bool shadow){
   if(slab<.001)return 0.;
   vec3 cells=q*1.94+warp*.19;
   vec2 mass=textureLod(billows,cells,0.).rg;
-  float cover=.62*shape.r+.22*shape.g+.16*mass.r+.055*tower+.085*storm;
+  float cover=.62*shape.r+.22*shape.g+.16*mass.r+.055*tower+.052*storm;
   float field=cover+.23*(mass.g-.49)-.135*(1.-slab);
   if(!shadow&&field>.35&&field<.71){
     float detail=1.-smoothstep(5500.,21000.,dist);
@@ -78,13 +81,14 @@ void main(){
   float steps=groundClouds?min(22.,float(AIR_STEPS)):float(AIR_STEPS),range=end-start,trans=1.;
   float jitter=textureSize(ranks,0).x>1?texelFetch(ranks,ivec2(gl_FragCoord.xy)&ivec2(63),0).r:fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
   vec3 light=vec3(0.);
+  float moment=0.;
   // Bias sampling towards the aircraft for a continuous entry through the base.
   float bias=.83*(1.-smoothstep(3800.,8400.,airOrigin.y));
   for(int i=0;i<AIR_STEPS;i++){
     if(float(i)>=steps)break;
     float u=float(i)/steps,v=(float(i)+1.)/steps;
     float d0=start+range*u*(1.-bias+bias*u),d1=start+range*v*(1.-bias+bias*v);
-    vec3 p=airOrigin+ray*mix(d0,d1,.5+(groundClouds?.98:mix(.58,.99,smoothstep(2200.,3800.,airOrigin.y)))*(fract(jitter+float(i)*.618034)-.5));
+    vec3 p=airOrigin+ray*mix(d0,d1,.5+(groundClouds?.98:mix(.58,.99,smoothstep(2200.,3800.,airOrigin.y)))*(fract(jitter+phaseOffset+float(i)*.618034)-.5));
     float rho=cloud(p,d0,false);
     if(rho<.005&&mu<.72)continue;
     float tau=.34*rho+.88*cloud(p+airSun*115.,d0,true)+1.46*cloud(p+airSun*390.,d0,true);
@@ -93,10 +97,14 @@ void main(){
     float shaft=.000014*day*shade*smoothstep(.72,.995,mu)*(1.-smoothstep(3200.,6400.,p.y));
     float opacity=1.-exp(-(rho*.0049+shaft)*(d1-d0));
     float powder=1.-exp(-2.5*rho);
-    vec3 ambient=mix(vec3(.027,.037,.06),vec3(.14,.205,.31),day);
+    vec3 ambient=mix(vec3(.027,.037,.06),vec3(.205,.285,.406),day);
     float rim=shade*(1.-rho)*(.12+.59*pow(mu,12.));
     vec3 lit=ambient*(.73+.57*shade)+warm*day*(shade*(.54+.12*hg+.54*powder)+rim+.105*exp(-.29*tau));
     lit=mix(lit,veil.rgb/max(veil.a,.001),.68*haze*smoothstep(9200.,24500.,d0));
+    // Multiple scattering from sunlit cloud tops lifts deep daytime shadows.
+    float skyAccess=smoothstep(1500.,5400.,p.y);
+    lit+=day*(vec3(.16,.18,.21)*skyAccess*exp(-.31*tau)+vec3(.12,.106,.083)*powder);
+    moment+=trans*opacity*mix(d0,d1,.5);
     light+=trans*opacity*lit;
     trans*=1.-opacity;
     if(trans<.01)break;
@@ -110,9 +118,21 @@ void main(){
     vec2 v=textureLod(billows,(nearPos+ray*205.)*vec3(.0047,.008,.0047),0.).rg;
     float stream=.56*w.r+.24*w.g+.13*v.r+.07*v.g;
     float weight=smoothstep(.24,.86,mist)*(1.-smoothstep(.05,.4,trans));
-    light*=1.+weight*clamp((stream-.5)*1.42,-.29,.34);
+    light*=1.+weight*clamp((stream-.5)*1.72,-.37,.43);
     light+=weight*day*vec3(.08,.09,.11)*smoothstep(.52,.74,stream);
   }
   gl_FragColor=vec4(light,1.-trans)+trans*veil;
   if(airOrigin.y>=10600.)gl_FragColor=cirrus+gl_FragColor*(1.-cirrus.a);
+  // Reproject the opacity-weighted position, rejecting disocclusions,
+  // weather changes and aircraft silhouettes before the HDR tone curve.
+  if(historyWeight>0.&&trans<.995){
+    vec4 clip=lastView*vec4(airOrigin+ray*(moment/(1.-trans)),1.);
+    vec2 uv=clip.xy/max(.001,clip.w)*.5+.5;
+    if(clip.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
+      vec4 prev=textureLod(lastCloudMap,uv,0.);
+      float trust=1.-smoothstep(.24,.7,abs(prev.a-gl_FragColor.a));
+      trust*=1.-smoothstep(.38,1.1,abs(dot(prev.rgb-gl_FragColor.rgb,Y)));
+      gl_FragColor=mix(gl_FragColor,prev,trust*historyWeight);
+    }
+  }
 }`;

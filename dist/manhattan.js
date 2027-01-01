@@ -1005,6 +1005,8 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
   if(!data.leftHandTraffic)carveDoorways(geometry,tile,data);
   geometry.computeVertexNormals();
   const mesh=new THREE.Mesh(geometry,mat);
+  // Shader and ray tests already honor the active portal while driving.
+  geometry.userData.shaderPortal=true;
   registerShell(mesh);
   mesh.castShadow=true;mesh.receiveShadow=true;
   return {mesh,surveyed,footprint};

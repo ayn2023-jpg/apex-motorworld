@@ -5,7 +5,8 @@ import {slot} from './hudson-props.js';
 
 export const frontage={value:new T.Vector4()},opening={value:new T.Vector4()},interiorBounds={value:new T.Vector4()},fenestration={value:new T.Vector4()};
 export function expose(a,room,inside=false){
-  cutShell(a,room);
+  if(!inside&&a?.geometry?.userData.shaderPortal)cutShell(null,null);
+  else cutShell(a,room);
   if(!a){opening.value.set(0,0,0,0);interiorBounds.value.set(0,0,0,0);return;}
   const {step,deck,sill,head}=room.grid;
   // The visible lobby occupies the same space on either side of the door.
