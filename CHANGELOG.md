@@ -1,5 +1,10 @@
 # Hudson changelog
 
+## 1.10.22 · Smaller Windows download
+
+- Enabled lossless LZMA2 compression for full-detail car parts and increased compression for the rest of Setup.
+- Compare each installed game file against the packaging source after clean installation and upgrade.
+
 ## 1.10.21 · Street skies
 
 - Extended volumetric clouds to open-world ground views, using a smaller sky render target and skipping obstructed pixels.

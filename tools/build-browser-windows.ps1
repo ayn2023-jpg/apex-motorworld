@@ -22,6 +22,7 @@ try {
     Copy-Item -LiteralPath 'desktop/main.cjs','desktop/preload.cjs','desktop/windows-updates.cjs','engine/restart-update.ps1','site/grand-touring.ico' -Destination $app.FullName
     [ordered]@{name='apex-motorworld'; productName='GT 1-1'; version=$ReleaseVersion; main='main.cjs'} |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $app.FullName 'package.json') -Encoding ascii
+    if ($env:GITHUB_ENV) { "GT_GAME_SOURCE=$game" >> $env:GITHUB_ENV }
     $marker = Join-Path $build.FullName 'VERSION'
     Set-Content -LiteralPath $marker -Value $ReleaseVersion -Encoding ascii
     $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source

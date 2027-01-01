@@ -39,7 +39,8 @@ UninstallDisplayIcon={app}\Grand.Touring.exe
 SetupIconFile=..\site\grand-touring.ico
 OutputDir=..\dist
 OutputBaseFilename=Grand.Touring.Setup
-Compression=lzma2/fast
+Compression=lzma2/max
+LZMANumBlockThreads=2
 SolidCompression=yes
 WizardStyle=classic
 DisableWelcomePage=no
@@ -55,7 +56,7 @@ Source: "{#BuildRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 #error BrowserVersionFile must identify the compatibility version marker
 #endif
 Source: "{#GameRoot}\*"; DestDir: "{app}\resources\game"; Excludes: "*.exe,*.sha256,*.glb.part*"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#GameRoot}\assets\cars\*.glb.part*"; DestDir: "{app}\resources\game\assets\cars"; Flags: ignoreversion nocompression
+Source: "{#GameRoot}\assets\cars\*.glb.part*"; DestDir: "{app}\resources\game\assets\cars"; Flags: ignoreversion solidbreak
 Source: "{#BrowserVersionFile}"; DestDir: "{app}\_internal"; DestName: "VERSION"; Flags: ignoreversion
 
 [InstallDelete]

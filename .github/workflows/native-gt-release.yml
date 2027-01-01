@@ -21,7 +21,7 @@ jobs:
   windows:
     if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[reuse native]')
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -98,6 +98,8 @@ jobs:
           "Installed payload = $bytes bytes" >> $env:GITHUB_STEP_SUMMARY
           if ((Get-Content "$testDir/_internal/VERSION" -Raw).Trim() -ne $env:BUILD_VERSION) { throw 'Installed version is incorrect.' }
           if (!(Test-Path "$testDir/resources/game/survey.pak") -or (Get-ChildItem "$testDir/resources/game" -Recurse -Filter '*.bin.gz')) { throw 'Loose or missing survey assets.' }
+          node tools/check-installed-files.mjs "$env:GT_GAME_SOURCE" "$testDir/resources/game"
+          if ($LASTEXITCODE) { throw 'Clean install failed byte verification.' }
       - name: Launch the installed game and seed the driver profile
         timeout-minutes: 5
         shell: pwsh
@@ -146,6 +148,9 @@ jobs:
         run: |
           $tag = "grand-touring-v$env:BUILD_VERSION"
           $setup = 'build/browser-setup/Grand.Touring.Setup.exe'
+          $size = (Get-Item $setup).Length
+          Write-Output "Production Setup size in bytes = $size"
+          "Windows Setup = $size bytes" >> $env:GITHUB_STEP_SUMMARY
           $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
           $release = gh release view $tag --json isDraft,targetCommitish 2>$null
           if ($LASTEXITCODE -ne 0) {

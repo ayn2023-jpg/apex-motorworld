@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
-$previous = Join-Path $env:RUNNER_TEMP 'Hudson-1.10.20.exe'
-$url = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.20/Grand.Touring.Setup.exe'
+$previous = Join-Path $env:RUNNER_TEMP 'Hudson-1.10.21.exe'
+$url = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.21/Grand.Touring.Setup.exe'
 curl.exe --fail --location --silent --show-error --retry 3 --output $previous $url
-if ($LASTEXITCODE -ne 0 -or (Get-FileHash $previous).Hash -ne '53F3C1352477DCF9C4F4E69093DE50D358442BEFBB254A6C51120F54A2BEB35A') { throw 'Public Setup download failed verification.' }
+if ($LASTEXITCODE -ne 0 -or (Get-FileHash $previous).Hash -ne 'E953D1DAA0BE86A0E7BE608F91ECA7FF3F5963A455339E1597E390AC7DF39DA2') { throw 'Public Setup download failed verification.' }
 $target = Join-Path $env:RUNNER_TEMP 'Hudson-Public-Upgrade'
 $game = Join-Path $target 'Grand.Touring.exe'
 $install = Start-Process $previous -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $target) -Wait -PassThru
-if ($install.ExitCode -ne 0) { throw 'Hudson 1.10.20 installation failed.' }
+if ($install.ExitCode -ne 0) { throw 'Hudson 1.10.21 installation failed.' }
 $env:GT_PROFILE_RUN = [guid]::NewGuid().ToString('N')
 $seed = Start-Process $game -ArgumentList '--smoke-test','--seed-profile' -Wait -PassThru
 if ($seed.ExitCode -ne 0) { throw 'Could not seed Hudson settings.' }
@@ -28,4 +28,6 @@ do {
 if ($result -notlike "*Version $env:BUILD_VERSION installed successfully*") { throw "No startup confirmation. $result" }
 $check = Start-Process $game -ArgumentList '--smoke-test','--check-profile' -Wait -PassThru
 if ($check.ExitCode -ne 0) { throw 'The upgraded game did not preserve settings or pass its smoke test.' }
+node tools/check-installed-files.mjs "$env:GT_GAME_SOURCE" "$target/resources/game"
+if ($LASTEXITCODE) { throw 'Production game files failed byte verification.' }
 Write-Output 'Released Hudson upgraded, reopened and preserved its settings.'

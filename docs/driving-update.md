@@ -1,10 +1,9 @@
-## GT 1:1 Hudson · 1.10.21
+## GT 1:1 Hudson · 1.10.22
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.21/Grand.Touring.Setup.exe) or open **Settings → Windows updates**.
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.22/Grand.Touring.Setup.exe) or open **Settings → Windows updates**.
 
-### From the street to the cloud deck
+### Smaller download, full installation
 
-- Look up on foot or from a car to see the same cloud formations as aircraft in the open world.
-- Wisps pass by inside dense clouds. Nearby edges have an extra layer of detail, and sampling varies with altitude to reduce speckling.
-- Ground views use a lower-resolution cloud pass and skip obstructed pixels. The survey map and recovery renderer retain the simpler sky.
-- Aircraft, altitude transitions and handling are unchanged.
+Setup uses stronger lossless compression, including the full-detail vehicle meshes. The installed game retains the same assets, maps and volumetric clouds as 1.10.21. Allow the same disk space as before.
+
+Run the single Setup executable. Windows installs the game in your existing installation folder or your local Programs folder. No manual extraction is required.
