@@ -115,8 +115,16 @@ jobs:
         shell: pwsh
         run: |
           $testDir = $env:GT_TEST_DIR
-          $upgrade = Start-Process -FilePath (Resolve-Path 'build/browser-setup/Grand.Touring.Setup.Test.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $testDir)) -Wait -PassThru -WindowStyle Hidden
-          if ($upgrade.ExitCode -ne 0) { throw 'Reinstalling over the existing test installation failed.' }
+          $log = Join-Path $env:RUNNER_TEMP 'GT-Reinstall.log'
+          $argsSetup = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="{0}"' -f $log),('/DIR="{0}"' -f $testDir))
+          $upgrade = Start-Process -FilePath (Resolve-Path 'build/browser-setup/Grand.Touring.Setup.Test.exe') -ArgumentList $argsSetup -PassThru -WindowStyle Hidden
+          # Wait for Setup's result without waiting on unrelated child processes.
+          if (!$upgrade.WaitForExit(240000) -or $upgrade.ExitCode -ne 0) {
+            Get-Content -LiteralPath $log -Tail 35 -ErrorAction SilentlyContinue
+            throw 'Reinstalling over the existing test installation timed out or failed.'
+          }
+          node tools/check-installed-files.mjs "$env:GT_GAME_SOURCE" "$testDir/resources/game"
+          if ($LASTEXITCODE) { throw 'Reinstallation failed byte verification.' }
       - name: Verify the saved profile, fleet and map
         timeout-minutes: 5
         shell: pwsh
