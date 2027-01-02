@@ -122,10 +122,11 @@ export function concourse(room,n,levels,slab,beam,pane,own,box){
   let clock=0;
   room.roll=dt=>{
     clock+=dt;
+    room.beltPhase=(clock/4.9*27%1)/27;
     for(const {x,s,belt} of ramps){
       for(let i=0;i<27;i++){
         const t=(i/27+clock/4.9)%1;
-        obj.position.set(x,s*h*t-.08,start-run*t);obj.updateMatrix();belt.setMatrixAt(i,obj.matrix);
+        obj.position.set(x,s*h*t-.085,start-run*t);obj.updateMatrix();belt.setMatrixAt(i,obj.matrix);
       }
       belt.instanceMatrix.needsUpdate=true;
     }

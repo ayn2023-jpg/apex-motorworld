@@ -364,12 +364,13 @@ export function createWalker({scene,course,vehicle,traffic,rooms,message,dispose
     pose.x=pos.x;pose.y=pos.y;pose.z=pos.z;pose.yaw=yaw;pose.v=dt&&!seated?Math.min(pace,traveled/dt):0;
     current.root.position.copy(pos);current.root.rotation.set(0,facing,0);
     const pinned=seated||rooms.inLift||rooms.riding||swim>.14;
-    visualY=pinned||!Number.isFinite(visualY)||Math.abs(pos.y-visualY)>.46?pos.y:THREE.MathUtils.damp(visualY,pos.y,22,dt);
+    visualY=pinned||inside||!Number.isFinite(visualY)||Math.abs(pos.y-visualY)>.46?pos.y:THREE.MathUtils.damp(visualY,pos.y,22,dt);
     current.root.position.y=visualY;
     reachTime=Math.max(0,reachTime-dt);
     current.animate(dt,pose.v*(1-swim),seated,{reach:Math.sin(Math.PI*reachTime/.56),carry:rooms.carrying});
     if(swim)swimMotion(pose.v,dt);
     liftY=jump.step(current,dt,held('Space')||!!pad?.buttons[1]?.pressed,pose.v,pinned);
+    if(!pinned&&!liftY&&current.plant)current.plant((x,z)=>inside?(rooms.supportY?.(x,z)??pos.y):course.locate(x,z,pos.y,facing)?.y??pos.y);
     if(!pinned&&!liftY&&current.feet){
       const f=Math.sin(facing),c=Math.cos(facing);
       for(const foot of current.feet){

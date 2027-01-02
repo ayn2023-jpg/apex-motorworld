@@ -1,5 +1,12 @@
 # GT 1:1 changelog
 
+## 1.10.25 · Tribeca
+
+- Interior floor and wall palettes, café placement, stair and escalator contact and adjacent floor staging.
+- Jump recovery, boot contact, vehicle impacts, glass and pointer capture.
+- NYC survey worker, pooled traffic and pedestrians, vehicle lighting and cloud resolve.
+- [Shader sources](dist/shaders/) · [Model file audit](tools/audit-models.mjs)
+
 ## 1.10.24 · Liberty
 
 - Added heading-up maps, End route, a shared cruise target and a rearward view in reverse.

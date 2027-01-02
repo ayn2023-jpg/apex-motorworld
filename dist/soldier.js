@@ -54,7 +54,48 @@ export function soldier(rig,clips,driver){
     }
   }
   animate(0,0,false);
-  return {root,name:driver.name,animate,arms:['Right','Left'].map(s=>[bones[s+'Arm'],bones[s+'ForeArm'],bones[s+'Hand']]),hand:bones.RightHand,dispose(){
+  // Heel and toe in each imported Foot joint's local centimetres, measured
+  // from mason.glb's sole vertices. Do not infer ground from the ankle.
+  const feet=['Left','Right'].map((s,i)=>({
+    hip:bones[s+'UpLeg'],knee:bones[s+'Leg'],ankle:bones[s+'Foot'],
+    pads:(i?[[.12,2.91,14.28],[2.58,23.24,-3.27]]:[[-.02,1.8,13.88],[-2.77,22.65,-2.93]]).map(p=>new T.Vector3(...p))
+  }));
+  const hip=new T.Vector3(),knee=hip.clone(),ankle=hip.clone(),pole=hip.clone(),goal=hip.clone(),axis=hip.clone(),sole=hip.clone();
+  const orientation=new T.Quaternion();
+  function plant(sample){
+    let shift=-.07;
+    for(const f of feet){
+      f.ankle.updateWorldMatrix(true,false);
+      let gap=-Infinity;
+      for(const pad of f.pads){
+        sole.copy(pad).applyMatrix4(f.ankle.matrixWorld);
+        const y=sample(sole.x,sole.z);
+        if(Number.isFinite(y))gap=Math.max(gap,y-sole.y);
+      }
+      f.lift=T.MathUtils.clamp(gap,-.07,.27);
+      shift=Math.max(shift,Math.min(f.lift,.07));
+    }
+    root.position.y+=shift;
+    for(const f of feet){
+      const dy=f.lift-shift;
+      if(dy<.001)continue; // preserve the swing leg's authored clearance
+      f.hip.getWorldPosition(hip);f.knee.getWorldPosition(knee);f.ankle.getWorldPosition(ankle);
+      f.ankle.getWorldQuaternion(orientation);
+      const a=hip.distanceTo(knee),b=knee.distanceTo(ankle);
+      ankle.y+=dy;axis.subVectors(ankle,hip);
+      const d=T.MathUtils.clamp(axis.length(),Math.abs(a-b)+.001,a+b-.0001);
+      axis.normalize();pole.set(0,0,1).applyQuaternion(root.quaternion);
+      pole.addScaledVector(axis,-pole.dot(axis)).normalize();
+      const mid=(a*a-b*b+d*d)/(2*d);
+      goal.copy(hip).addScaledVector(axis,mid).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-mid*mid)));
+      goal.sub(hip).applyQuaternion(parent.copy(root.quaternion).invert());
+      point(f.hip,f.knee,goal.x,goal.y,goal.z,1);
+      f.knee.getWorldPosition(knee);goal.subVectors(ankle,knee).applyQuaternion(parent.copy(root.quaternion).invert());
+      point(f.knee,f.ankle,goal.x,goal.y,goal.z,1);
+      f.ankle.parent.getWorldQuaternion(parent);f.ankle.quaternion.copy(parent.invert()).multiply(orientation);
+    }
+  }
+  return {root,name:driver.name,animate,plant,arms:['Right','Left'].map(s=>[bones[s+'Arm'],bones[s+'ForeArm'],bones[s+'Hand']]),hand:bones.RightHand,dispose(){
     mixer.stopAllAction();mixer.uncacheRoot(rig);rig.traverse(o=>o.skeleton?.dispose());
   }};
 }

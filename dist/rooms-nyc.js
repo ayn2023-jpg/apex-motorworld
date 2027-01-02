@@ -124,7 +124,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       const cab=lift,site=active;
       const preload=()=>{
         if(lift!==cab||cab.trip!==code||staged)return;
-        staged=construct(code,site);staged.room.root.visible=false;
+        staged=takeFloor(code,site);staged.room.root.visible=false;
       };
       if(globalThis.requestIdleCallback)requestIdleCallback(preload,{timeout:320});else preload();
     }else return false;
@@ -179,7 +179,41 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     carried.node.position.lerpVectors(carried.origin,palm,THREE.MathUtils.smoothstep(carried.time,.26,1));
     if(carried.returning&&!carried.time)putBack();
   }
+  const adjacent=new Map(),preparing=new Set();
+  function takeFloor(n,site){
+    const next=adjacent.get(n);
+    if(next?.room.site!==site)return construct(n,site);
+    adjacent.delete(n);return next;
+  }
+  function warmFloors(site,x,z){
+    if(ride||lift?.trip)return;
+    const near=z< -room.depth+(room.large?14:5)||room.ramps.some(r=>Math.hypot(x-r.x,z-r.start)<8);
+    if(!near)return;
+    const owner=room;
+    for(const sign of [Math.sign(x)||1,-(Math.sign(x)||1)]){
+      const n=level+sign;
+      if(n<1||n>site.levels||adjacent.has(n)||preparing.has(n))continue;
+      preparing.add(n);
+      const warm=()=>{
+        if(owner!==room)return;
+        preparing.delete(n);
+        if(active!==site||staged||adjacent.has(n)||ride||lift?.trip)return;
+        try{
+          const next=construct(n,site);
+          next.room.root.visible=false;adjacent.set(n,next);
+        }catch(e){console.warn('Adjacent floor',n,e.message);}
+      };
+      if(globalThis.requestIdleCallback)requestIdleCallback(warm,{timeout:sign>0?450:760});
+      else setTimeout(warm,30);
+    }
+  }
+  function clearAdjacent(){
+    preparing.clear();
+    for(const next of adjacent.values())releaseRoom(next.room);
+    adjacent.clear();
+  }
   function destroyRoom(){
+    clearAdjacent();
     putBack();
     ride=lift=null;showLift();
     queued=null;
@@ -213,32 +247,33 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     if(active)return;
     debris.tick(dt);
     scan-=dt;
-    if(scan<=0){scanStreet({x:p.x,z:p.z,y:p.road?.y??p.y},true);scan=.21;}
+    if(scan<=0){scanStreet({x:p.x,z:p.z,v:p.v,y:p.road?.y??p.y},true);scan=.21;}
     for(const [a,{g}] of doorways)animateDoors(g,a.passing>performance.now(),dt);
     if(preview)room.tick(dt);
   }
   function scanStreet(p,driving=false){
     const data=course.data?.usingSurvey?course.data.survey:course.data;
+    const reach=driving?Math.min(68,38+Math.abs(p.v||0)*.9):38;
     const found=new Set(),size=data?.meta?.tileSize??240;
     let best=Infinity;nearest=null;
     for(const [tile,site] of sites.get(data)??[]){
-      if(Math.abs((tile.x+.5)*size-p.x)>size*.5+42||Math.abs((tile.z+.5)*size-p.z)>size*.5+42)continue;
+      if(Math.abs((tile.x+.5)*size-p.x)>size*.5+reach+4||Math.abs((tile.z+.5)*size-p.z)>size*.5+reach+4)continue;
       site.doors??=entrances(site.geometry,data);
       for(const a of site.doors){
         const dist=Math.hypot(p.x-a.x,p.z-a.z);
-        if(dist>38||Math.abs(p.y-a.y)>6)continue;
+        if(dist>reach||Math.abs(p.y-a.y)>6)continue;
         found.add(a);
         const score=dist-(a===preview&&dist>5?Math.min(driving?6:1.5,dist*.28):0);
         if(score<best&&local(a,p)[1]>-.35){nearest=a;best=score;}
       }
     }
     for(const [a,d] of doorways)if(!found.has(a)||a!==nearest){removeDoor(d);doorways.delete(a);}
-    if(preview&&(preview!==nearest||best>=30))destroyRoom();
+    if(preview&&(preview!==nearest||best>=reach-5))destroyRoom();
     if(!preview)for(const [a,d] of doorways){removeDoor(d);doorways.delete(a);}
     const stable=nearest===lastFront;
     lastFront=nearest;
     if(queued!==nearest)queued=null;
-    if(ready&&best<29&&!room&&nearest&&!(nearest.retryAfter>performance.now())&&(!driving||stable||best<7)){
+    if(ready&&best<reach-9&&!room&&nearest&&!(nearest.retryAfter>performance.now())&&(!driving||stable||best<7)){
       const site=nearest;
       const mount=()=>{
         if(active||room||nearest!==site)return;
@@ -259,14 +294,15 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
         }
       }else mount();
     }
-    if(best<38&&!ready&&!failed&&!loading){
+    if(best<reach&&!ready&&!failed&&!loading){
       loading=true;
       Promise.all([prepareFurniture(),course.data?.leftHandTraffic?null:loadFloors()]).then(()=>{ready=true}).catch(e=>{console.warn(e);failed=true}).finally(()=>{loading=false});
     }
   }
   function build(n,site=active){
+    const next=takeFloor(n,site);
     destroyRoom();level=n;
-    ({room,lift}=construct(n,site));
+    ({room,lift}=next);room.root.visible=true;
     expose(site,room,!!active);
   }
   function construct(n,site){
@@ -280,6 +316,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     const room={root,light,ramps:[],content,index,half,depth,step,rayGlass,large:half>3};
     try{
     Object.assign(room,{site:a,floor:n,broken,unit,plaster,key:a.id+'/'+n,levels:a.levels,resources:[],panes:[],kind:district(a,n,plan,plans[choose(a,1)])});
+    root.userData.floorKey=room.key;
     if(room.large){
       if(room.kind==='mall'){
         room.connects=dir=>district(a,n+dir,plans[choose(a,n+dir)],plans[choose(a,1)])==='mall';
@@ -310,7 +347,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
         if(n+sign<1||n+sign>a.levels)continue;
         for(let j=0;j<12;j++){
           const dz=-5.244-j*.2075;
-          box(root,1.23,.272,.21,sign*1.71,sign*(j+.5)*step/12,dz,'#665E56');
+          box(root,1.23,.272,.21,sign*1.71,sign*(j+1)*step/12-.136,dz,'#665E56');
           if(j%3===0)box(root,.04,.95,.04,sign*1.08,sign*(j+.5)*step/12+.48,dz,'#302F31');
         }
         box(root,.064,.06,4.1,sign*1.08,.97+sign*step/2,-6.39,'#DEC8A7').rotation.x=sign*.917;
@@ -323,8 +360,8 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       lift={open:false,inside:false,panels:[],trip:0};
       cabin(room,lift);
     }
-    if(room.kind!=='mall'||!room.large)dressFloor(room);
     frontWall(room,a,n,box,wall,glass,broken);
+    dressFloor(room);
     validatePassages(room);
     room.panes.forEach((p,i)=>{
       p.userData.key??=room.key+'/pane/'+i;
@@ -429,6 +466,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     transition=null;
     let [x,z]=local(a,to);
     const {depth,half,large}=room;
+    warmFloors(a,x,z);
     if(level>1&&!chair&&jump>.31&&z>-.385&&z>local(a,from)[1]&&brokenBay(x)){
       const map=course.data?.usingSurvey?course.data.survey:course.data;
       let end=1.85;
@@ -468,8 +506,8 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
           lift.cabin.position.y=(lift.height-level)*room.step;showLift();
           if(progress>=1){
             const destination=lift.trip;
-            staged??=construct(destination,a);
-            releaseRoom(room);({room,lift}=staged);staged=null;
+            staged??=takeFloor(destination,a);
+            clearAdjacent();releaseRoom(room);({room,lift}=staged);staged=null;
             level=destination;room.root.visible=true;expose(a,room,true);
             lift.open=true;lift.exit=true;lift.arriving=true;
             return move(from,to,0);
@@ -484,10 +522,10 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     if(!ride&&!chair&&large){
       for(const r of room.ramps){
         if(Math.abs(x-r.x)<.73&&z<=r.start+.08&&z>=r.start-.4&&z<local(a,from)[1]){
-          const ticket=ride={...r,t:0,x0:x,z0:z};
+          const ticket=ride={...r,t:0,x0:x,z0:z,phase:room.beltPhase||0};
           const stage=()=>{
             if(ride!==ticket||staged)return;
-            staged=construct(level+r.s,a);
+            staged=takeFloor(level+r.s,a);
             staged.room.root.visible=false;
           };
           if(globalThis.requestIdleCallback)requestIdleCallback(stage,{timeout:650});else stage();
@@ -500,12 +538,12 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       ride.t=Math.min(5.32,ride.t+dt);
       const {x:lane,t,s,start,run,x0,z0}=ride;
       const align=THREE.MathUtils.smoothstep(t,0,.77);
-      const u=Math.min(1,t/4.9);
-      place(a,to,x0+(lane-x0)*align,z0+(start-z0)*align-run*t/4.9,room.root.position.y+s*u*room.step);
+      const u=Math.min(1,t/4.9+ride.phase);
+      place(a,to,x0+(lane-x0)*align,z0+(start-z0)*align-run*(t/4.9+ride.phase*align),room.root.position.y+s*u*room.step);
       const target=level+s;
       if(t>=5.32){
-        staged??=construct(target,a);
-        putBack();releaseRoom(room);
+        staged??=takeFloor(target,a);
+        putBack();clearAdjacent();releaseRoom(room);
         ({room,lift}=staged);room.root.visible=true;
         level=target;ride=staged=null;expose(a,room,true);
       }
@@ -534,9 +572,11 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       const dir=Math.sign(x),lane=large?3.95:1.71,run=large?6.72:2.49;
       if(z> -depth+run+1.4||Math.abs(x)<.86)stairWait=false;
       if(!stairWait&&Math.abs(Math.abs(x)-lane)<(large?.89:.57)&&level+dir>=1&&level+dir<=a.levels){
-        const t=clamp((-z-depth+run+(large?1.15:.57))/run,0,1);
-        stair=t*room.step*(dir<0?-1:1);
-        if(t>=.99){
+        const count=large?24:12,pitch=large?.28:.2075;
+        const distance=(large?7.8-depth:-5.244)-z+pitch*.5;
+        const tread=clamp(1+Math.floor(distance/pitch),0,count);
+        stair=dir*room.step*tread/count;
+        if(distance>=run-pitch*.5){
           stairWait=true;build(level+dir);x=0;z=-depth+3.2;stair=0;
           turn=room.root.rotation.y;
         }
@@ -623,6 +663,41 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     debris.emit(hit,ray.ray,room);
     return hit.point;
   }
+  const sweep=new THREE.Raycaster();sweep.layers.enableAll();
+  function contactGlass(from,to,radius=0){
+    if(!room?.panes.length)return false;
+    const [x,z]=local(room.site,to);
+    const margin=radius+from.distanceTo(to);
+    if(Math.abs(x)>room.half+margin||z>margin||z< -room.depth-margin)return false;
+    const ray=sweep.ray;ray.origin.copy(from);ray.direction.subVectors(to,from);
+    sweep.far=ray.direction.length()+radius;
+    if(sweep.far<=radius+.0001)return false;
+    ray.direction.normalize();
+    return !!shatter(sweep);
+  }
+  const bumper=new THREE.Vector3(),before=bumper.clone();
+  function carGlass(v,dt){
+    const speed=v.v??v.speed;
+    if(!room||!(Math.abs(speed)>4)||v.airborne||Math.abs((v.road?.y??v.y)-room.root.position.y)>1.5)return false;
+    const c=Math.cos(v.yaw),s=Math.sin(v.yaw),nose=Math.sign(speed)*(v.bodyLength||4.6)*.5;
+    let hit=false;
+    for(const side of [0,-.45,.45]){
+      const across=side*(v.bodyWidth||1.86);
+      bumper.set(v.x+s*nose+c*across,(v.road?.y??v.y)+.89,v.z+c*nose-s*across);
+      before.copy(bumper);before.x-=s*speed*dt;before.z-=c*speed*dt;
+      if(contactGlass(before,bumper,.15))hit=true;
+    }
+    return hit;
+  }
+  function supportY(x,z){
+    if(!active||!room)return;
+    const [u,v]=local(active,{x,z}),dir=Math.sign(u),y=room.root.position.y;
+    const large=room.large;
+    if(Math.abs(Math.abs(u)-(large?3.95:1.71))>(large?.93:.615)||level+dir<1||level+dir>active.levels)return y;
+    const pitch=large?.28:.2075,count=large?24:12;
+    const distance=(large?7.8-room.depth:-5.244)-v+pitch*.5;
+    return y+dir*room.step*clamp(1+Math.floor(distance/pitch),0,count)/count;
+  }
   function liftView(camera){
     if(!lift?.inside)return false;
     const cab=lift.cabin;
@@ -631,7 +706,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     camera.lookAt(cab.localToWorld(new THREE.Vector3(-.52,1.54,.79)));
     return true;
   }
-  return {drive,get lobby(){return preview?room:null;},move,interact,leave,dispose,clampCamera,selectFloor,liftView,
+  return {supportY,contactGlass,carGlass,drive,get lobby(){return preview?room:null;},move,interact,leave,dispose,clampCamera,selectFloor,liftView,
     get space(){return active?room:null;},get nearby(){return !!room;},grab,followHand,putBack,floorKey,paneHit,shatter,wallHit,
     get riding(){return !!ride||!!fall;},get inLift(){return !!(lift?.inside||lift?.exit);},get carrying(){return !!carried;}};
 }

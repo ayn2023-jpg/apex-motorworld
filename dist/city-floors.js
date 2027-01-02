@@ -24,7 +24,12 @@ export function furnishFloor(r,a,n,box,fill){
     mesh.material=r.plaster;
     r.objects.push({x,z,d:width,w:depth});
   };
-  const prop=(name,x,z,width,y=0,yaw=0)=>placeModel(root,name,x,z,width,y,yaw);
+  const heights={'cafe-table':.79,'cafe-counter':1.01,'cafe-pendant-lamp':1.17,'office-desk':.76};
+  const prop=(name,x,z,width,y=0,yaw=0)=>{
+    const group=placeModel(root,name,x,z,width,y,yaw);
+    if(group&&heights[name])group.userData.fitHeight=heights[name];
+    return group;
+  };
   // Snap accessories to the loaded support surface, in room-local metres.
   function onTop(support,items){
     if(!support)return;
@@ -65,7 +70,7 @@ export function furnishFloor(r,a,n,box,fill){
     wall(s*w,-d/2,.12,d);
     wall(s*(w+1.05)/2,-d,w-1.05,.12);
     if(n+s>=1&&n+s<=a.levels){
-      for(let i=0;i<24;i++)box(root,1.86,.19,.29,s*3.95,s*(i+.5)*h/24,-d+7.8-i*.28,'#a59987');
+      for(let i=0;i<24;i++)box(root,1.86,.19,.29,s*3.95,s*(i+1)*h/24-.095,-d+7.8-i*.28,'#a59987');
     }
   }
   const light=r.light;light.position.set(0,h-.5,-d*.4);light.intensity=48;light.distance=21;
@@ -75,7 +80,7 @@ export function furnishFloor(r,a,n,box,fill){
       for(let z=-3.2;z>-d+9&&desk<40;z-=3.55+.26*variant){
         for(let x=3.4;x<w-1.8&&desk<40;x+=3.28+.34*(variant%2)){
           const u=x*s;
-          prop('office-divider',u,z-.67,2.25);
+          prop('office-divider',u,z-.79,2.25);
           const table=prop('office-desk',u,z,1.64);
           prop('office-chair',u,z+1.07,.69,0,Math.PI);
           onTop(table,[prop('desk-lamp',u-.57,z-.12,.29,.76),
@@ -103,32 +108,33 @@ export function furnishFloor(r,a,n,box,fill){
       const x=s*(w-3.05);
       for(let j=0;j<4;j++){
         const z=-3.7-j*2.5;
-        prop('cafe-counter',x,z,2.5,0,-s*Math.PI/2);
-        prop(['coffee-machine','deep-fryer','environment_bottles','cash-register-cafe'][j],x,z,.53,1.01);
+        const counter=prop('cafe-counter',x,z,2.45,0,-s*Math.PI/2);
+        const appliances=[prop(['coffee-machine','deep-fryer','environment_bottles','cash-register-cafe'][j],x,z,.53,1.01)];
         prop('bar-stool',x-s*1.15,z,.54);
         if(!j){
           const prop=merchandise(r,'food',x,z+.69,1.02,.26);
           r.jobs.push({x:x+s*.87,z:z+.58,yaw:-s*Math.PI/2,role:'barista',prop});
         }else if(j===1)merchandise(r,'food',x,z+.69,1.02,.26,0,true);
         else tabletop(r,root,'dining',r.key,x,z+.69,1.02);
-        if(!j)prop('metal_tray',x,z-.72,.48,1.02);
+        if(!j)appliances.push(prop('metal_tray',x,z-.72,.48,1.02));
+        onTop(counter,appliances);
         block(x,z,1.14,2.45);
       }
-      prop('menu-board',x,-1.35,.85);
+      prop('menu-board',x,-2.24,.85,.83,-s*Math.PI/2);
       for(let z=-4;z>-d+9;z-=3.52+.16*variant){
         const u=s*3.1;
-        prop('cafe-table',u,z,1.08);block(u,z,1.12,1.12);
+        const table=prop('cafe-table',u,z,1.08),settings=[];block(u,z,1.12,1.12);
         for(const dir of [-1,1]){
           if(z===-4||variant===2){
-            prop('sofa_double',u,z+dir*.99,1.72,0,dir>0?Math.PI:0);
-            block(u,z+dir*.99,1.72,.7);
-          }else prop('environment_stool',u,z+dir*.91,.51);
-          prop('environment_plate',u,z+dir*.29,.29,.79);
-          prop('cutlery-set',u+.22,z+dir*.27,.17,.8);
+            prop('sofa_double',u,z+dir*1.08,1.66,0,dir*Math.PI/2);
+            block(u,z+dir*1.08,1.66,.9);
+          }else prop('environment_stool',u,z+dir*.97,.57);
+          settings.push(prop('environment_plate',u,z+dir*.29,.29,.79));
+          settings.push(prop('cutlery-set',u+.265,z+dir*.27,.17,.8));
         }
         slot(root,'dining',u-.35,.8,z+.26,.26,.31);
-        prop('condiment-bottles',u-.31,z,.2,.8);
-        prop('napkin-dispenser',u+.31,z,.21,.8);
+        settings.push(prop('condiment-bottles',u-.31,z,.2,.8),prop('napkin-dispenser',u+.31,z,.21,.8));
+        onTop(table,settings);
         prop('cafe-pendant-lamp',u,z,.62,h-1.18);
       }
       slot(root,'greens',s*2,0,-d+2,.84,1.36);
@@ -144,6 +150,9 @@ export function furnishFloor(r,a,n,box,fill){
         suite.light.position.set(0,2.8,-3);content.add(suite.light);
         fill(suite,10+(j*3+n+(side+1))%10,r.key+'/'+side+'/'+j);
         suites.push(suite);
+        for(const b of content.userData.footprints??[]){
+          (root.userData.footprints??=[]).push({...b,x:b.x+x,z:b.z+z});
+        }
         const coffee=prop('coffee_table',x,z-3.25,.84);
         block(x,z-3.25,.84,.62);
         const book=tabletop(r,root,'home',r.key,x,z-3.28,.41,.17);

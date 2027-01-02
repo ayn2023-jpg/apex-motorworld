@@ -83,7 +83,18 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     for(const image of images)image.close?.();
   }
   function remove(a){loose(a);clockOut(a);if(a.seat)a.seat.occupied=false;if(a.gun){a.gun.userData.retired=true;a.gun.removeFromParent();disposeScene(a.gun);}a.root.removeFromParent();a.dispose();releaseSkin(a.root);}
-  let reused=0,busyFrame=false;
+  let warming=false,busyFrame=false,refillAt=0;
+  // Decode spare rigs during idle intervals, never on the spawn path.
+  async function replenish(){
+    warming=true;
+    try{
+      await idle();
+      if(disposed||!crowds)return;
+      const a=await acquire(null,true);
+      if(a){if(disposed)remove(a);else pool.push(a);}
+    }catch(e){if(!disposed)console.warn('Pedestrian preload',e.message);}
+    finally{warming=false;refillAt=performance.now()+(busyFrame?700:160);}
+  }
   function setStains(enabled){
     stains=enabled;
     if(!enabled){
@@ -106,11 +117,11 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     if(disposed||a.fall||a.gun){remove(a);return;}
     a.root.removeFromParent();
     pool.push(a);
-    if(pool.length>(busyFrame?3:6))remove(pool.shift());
+    if(pool.length>9)remove(pool.shift());
   }
-  async function acquire(officerIndex){
+  async function acquire(officerIndex,warm=false){
     // Keep rotating through the full cast without decoding on every respawn.
-    if(officerIndex==null&&pool.length&&(busyFrame||pool.length>3||++reused%12!==0))return pool.shift();
+    if(!warm&&officerIndex==null&&pool.length)return pool.shift();
     const i=officerIndex??next++%30,female=i%2===0;
     const file=(female?'Female':'Male')+'_Adult_'+String(1+Math.floor(i/2)).padStart(2,'0');
     const url=new URL('./assets/city/'+file+'.glb',import.meta.url);
@@ -224,13 +235,12 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     let anchor;
     if(camera&&!floor){
       let best=-Infinity;
-      const facing=actors.filter(a=>!a.floor&&a.root.visible).length;
       for(let j=0;j<anchors.length;j++){
         const q=anchors[cursor++%anchors.length];
         const dist=Math.hypot(p.x-q.x,p.z-q.z);
         const visible=inView(q.x,q.y,q.z);
-        if(dist<10||dist>63||dist<26&&visible)continue;
-        const score=(visible&&facing<6?60:0)-Math.abs(dist-(visible?34:21));
+        if(dist<10||dist>63||visible)continue;
+        const score=-Math.abs(dist-21);
         if(score<=best)continue;
         if(actors.some(a=>Math.hypot(a.root.position.x-q.x,a.root.position.z-q.z)<5))continue;
         if(!valid(q.x,q.z,q.y))continue;
@@ -240,12 +250,17 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     }
     loading=true;
     try{
-      const a=await acquire();
+      const a=camera?pool.shift():await acquire();
       if(!a)return;
       if(disposed||hiding||map!==data()||floor!==space&&(!floor||floor!==lobby)||floor?.root.userData.retired){retire(a);return;}
       const i=a.index;
-      const job=floor?.jobs?.find(j=>!j.occupied);
-      const seat=floor?.seats?.find(s=>!s.occupied&&!actors.some(a=>a.seat===s));
+      const hidden=j=>{
+        if(!camera)return true;
+        floor.root.localToWorld(point.set(j.x,0,j.z));
+        return !inView(point.x,point.y,point.z);
+      };
+      const job=floor?.jobs?.find(j=>!j.occupied&&hidden(j));
+      const seat=floor?.seats?.find(s=>!s.occupied&&hidden(s)&&!actors.some(a=>a.seat===s));
       let found=false,x,z,y;
       const sitting=!job&&seat&&actors.filter(n=>n.floor===floor&&n.seat).length<5?seat:null;
       if(anchor){
@@ -263,7 +278,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
           if(floor!==space)break;
           floor.root.localToWorld(point.set((Math.random()*2-1)*(floor.half-2),0,-1.5-Math.random()*(floor.depth-5)));
           ({x,y,z}=point);
-          found=Math.hypot(x-p.x,z-p.z)>3&&valid(x,z,y,floor)&&!actors.some(b=>b.root.position.distanceToSquared(point)<4);
+          found=!inView(x,y,z)&&Math.hypot(x-p.x,z-p.z)>3&&valid(x,z,y,floor)&&!actors.some(b=>b.root.position.distanceToSquared(point)<4);
           continue;
         }
         const side=i%2?-1:1;
@@ -274,7 +289,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
         y=map.getHeight(x,z);
         if(valid(x,z,y)&&!actors.some(a=>a.root.position.distanceToSquared(point.set(x,y,z))<9)){found=true;break;}
       }
-      if(!found){retire(a);return;}
+      if(!found||inView(x,y,z)){if(job)job.occupied=false;retire(a);return;}
       a.job=job;a.floor=floor;a.shift=i*.79;a.cooldown=0;
       a.root.visible=true;a.root.rotation.set(0,0,0);a.strike=false;
       a.stain.value=0;a.landed=false;a.fade.value=camera?0:1;
@@ -363,8 +378,10 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     const streetLimit=Math.round((camera?Math.min(26,6+anchors.length*.63):14)*density*Math.max(.7,density));
     const capacity=space?(space.large?Math.round((space.kind==='mall'?15:10)*Math.max(.55,density)):1):streetLimit;
     busyFrame=!!camera&&(dt>.04||Math.abs(p.v)>15);
+    if(camera&&!hide&&!warming&&pool.length<(busyFrame?2:4)&&actors.length+pool.length<capacity+6&&performance.now()>=refillAt)replenish();
+    let retireBudget=2;
     wait-=dt;voice-=dt;
-    if(!hide&&!loading&&wait<=(busyFrame&&!pool.length?-.5:0)&&(camera||Math.abs(p.v)<39)){
+    if(!hide&&!loading&&(!camera||pool.length)&&wait<=(busyFrame&&!pool.length?-.5:0)&&(camera||Math.abs(p.v)<39)){
       const count=actors.reduce((n,a)=>n+(a.floor===space),0);
       const staff=lobby&&count>=3&&(lobby.jobs?.some(j=>!j.occupied)||lobby.seats?.some(s=>!s.occupied)&&!actors.some(a=>a.floor===lobby));
       wait=camera?(pool.length ? .17 : .34):.48;
@@ -373,9 +390,9 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     for(let i=actors.length-1;i>=0;i--){
       const a=actors[i],pos=a.root.position,dx=p.x-pos.x,dz=p.z-pos.z,d=Math.hypot(dx,dz);
       if(a.floor&&a.floor!==space&&a.floor!==lobby){retire(a);actors.splice(i,1);continue;}
-      if((!a.floor&&actors.length>streetLimit+3&&d>35&&!inView(pos.x,pos.y,pos.z))||d>85||d>63&&!inView(pos.x,pos.y,pos.z)){retire(a);actors.splice(i,1);continue;}
+      if(retireBudget>0&&(!a.floor&&actors.length>streetLimit+3&&d>35||d>63)&&!inView(pos.x,pos.y,pos.z)){retireBudget--;retire(a);actors.splice(i,1);continue;}
       const visible=inView(pos.x,pos.y,pos.z);
-      if(camera&&!visible&&d>15&&a.mode==='walk'&&a.blocked>4){retire(a);actors.splice(i,1);continue;}
+      if(retireBudget>0&&camera&&!visible&&d>15&&a.mode==='walk'&&a.blocked>4){retireBudget--;retire(a);actors.splice(i,1);continue;}
       a.root.visible=!hide&&(!camera||visible);
       a.fade.value=Math.min(1,a.fade.value+dt*2.6,1-T.MathUtils.smoothstep(d,69,85));
       a.elapsed+=dt;
@@ -404,7 +421,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
         }
         a.fall(dt);
         if((a.grounded||(!a.recovery&&a.down>.74))&&!a.landed){a.landed=true;fx.impact(pos,pos.y,true,!!a.floor,stains&&!!a.stain.value);}
-        if(a.down>19){remove(a);actors.splice(i,1);}continue;
+        if(a.down>19&&!visible&&retireBudget>0){retireBudget--;remove(a);actors.splice(i,1);}continue;
       }
       for(const arm of a.arms)arm[2].userData.grip?.forEach(finger=>finger.quaternion.identity());
       if(a.mode==='return'&&a.time>0&&p.onFoot&&d<31){
@@ -455,7 +472,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
           if(a.history.length>16)a.history.shift();
           if(a.history.length>6&&a.history.slice(0,-5).some(v=>v.distanceToSquared(pos)<3)){
             a.routeTime=0;
-            if(!visible&&camera&&d>9){retire(a);actors.splice(i,1);continue;}
+            if(retireBudget>0&&!visible&&camera&&d>9){retireBudget--;retire(a);actors.splice(i,1);continue;}
           }
         }
       }
@@ -488,7 +505,7 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
         }
         if(best===-Infinity||walking&&Math.cos(choice-previous)<-.72){
           a.pause=.55+Math.random()*.78;
-          if(walking&&!visible&&camera&&d>14){retire(a);actors.splice(i,1);continue;}
+          if(retireBudget>0&&walking&&!visible&&camera&&d>14){retireBudget--;retire(a);actors.splice(i,1);continue;}
         }
         a.yaw=choice;a.routeTime=(walking?1.62:.29)+Math.random()*.21;
       }
@@ -523,20 +540,26 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       }
     }
   }
-  function impacts(cars,player,dt,offense){
+  function impacts(cars,player,dt,offense,glass){
     if(space||hiding)return;
     for(const a of actors){
       if(a.floor||a.fall||a.seat||a.fade.value<.4)continue;
       const p=a.root.position;
       const v=player&&sweptHit(player,p,dt)?player:cars.find(n=>sweptHit(n,p,dt));
       if(!v)continue;
-      const speed=v.v??v.speed,impulse=T.MathUtils.clamp(speed*.45,-11,11),y=p.y;
+      const speed=v.v??v.speed,y=p.y;
+      const mass=T.MathUtils.clamp(v.mass||v.profile?.mass||1500,350,12000);
+      const forward=Math.sin(v.yaw),right=Math.cos(v.yaw);
+      const offset=(p.x-v.x)*right-(p.z-v.z)*forward;
+      const lateral=T.MathUtils.clamp(offset/(v.bodyWidth||1.86),-.55,.55);
+      const impulse=T.MathUtils.clamp(speed*.56*mass/(mass+76)*(1-.64*Math.abs(lateral)),-13,13);
+      const glance=lateral*Math.abs(impulse)*.62+(v.lateral||0)*.32;
       dropGear(a);loose(a,true);clockOut(a);a.cross=a.visiting=null;
       a.recovery=[];
       a.root.traverse(b=>{if(b.isBone)a.recovery.push({b,p:b.position.clone(),q:b.quaternion.clone()});});
-      a.fall=fallBody(a,new T.Vector3(Math.sin(v.yaw)*impulse,Math.min(5.8,Math.abs(speed)*.22),Math.cos(v.yaw)*impulse),
+      a.fall=fallBody(a,new T.Vector3(forward*impulse+right*glance,Math.min(5.8,Math.abs(impulse)*.44),right*impulse-forward*glance),
         (x,z)=>T.MathUtils.clamp(data().getHeight(x,z),y-1.6,y+1.6),
-        (x,z,h)=>course.solidAt?.(x,z,h,v.yaw)??data().getCell(x,z)===5);
+        (x,z,h)=>course.solidAt?.(x,z,h,v.yaw)??data().getCell(x,z)===5,glass);
       a.landed=false;a.stain.value=stains&&Math.abs(speed)>6?1+a.index/30:0;
       fx.impact(p,y,false,false,!!a.stain.value);
       a.down=0;a.life=0;

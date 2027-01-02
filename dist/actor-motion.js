@@ -37,6 +37,8 @@ export function prepareActor(driver,rig){
     return {sign,arm:segment(arm,elbow,sign),elbow:segment(elbow,hand,sign),hand,
       thigh:b['UpperLeg'+key],shin:b['LowerLeg'+key],foot:b['Foot'+key]};
   });
+  const armPose=['ArmL','ArmR','ElbowL','ElbowR','HandL','HandR'].map(name=>[b[name],b[name].quaternion.clone()]);
+  let first=true;
   const hipY=b.Hips.position.y, seed=driver.height*17.6;
   const spread=driver.spread??.18;
   let time=0,phase=0,pace=0,sit=0,reach=0,grip=0,nextBlink=1.2+seed%2.4;
@@ -72,18 +74,26 @@ export function prepareActor(driver,rig){
       const cycle=sin(phase)*s.sign, recovery=Math.max(0,cos(phase)*s.sign);
       const bend=(.09+(.67+.58*run)*recovery**2)*moving;
       const thigh=-cycle*(.36+.19*run)*moving-bend*.51;
-      s.thigh.rotation.x=lerp(thigh,action.driving?-1.81:-1.48,crouch);
-      s.shin.rotation.x=lerp(bend,action.driving?.86:1.45,crouch);
-      s.foot.rotation.x=lerp(-thigh-bend+recovery*.35*moving,action.driving?.66:0,crouch);
+      s.thigh.rotation.set(lerp(thigh,action.driving?-1.81:-1.48,crouch),0,0);
+      s.shin.rotation.set(lerp(bend,action.driving?.86:1.45,crouch),0,0);
+      s.foot.rotation.set(lerp(-thigh-bend+recovery*.35*moving,action.driving?.66:0,crouch),0,0);
       const use=s.sign<0?reach:0, hold=s.sign<0?grip:0;
       const swingArm=cycle*moving*(.34+.34*run);
       const pitch=lerp(swingArm+.06-.25*crouch,-1.05,use);
       const upper=s.arm(pitch,spread+.025*breath+.08*run);
       s.elbow(lerp(pitch-.23-.8*run-.6*crouch,-1.52,Math.max(hold,use)),spread*.26,upper);
-      s.hand.rotation.x=.065*sin(phase+.5)*moving+.12*hold;
+      s.hand.rotation.set(.065*sin(phase+.5)*moving+.12*hold,0,0);
       const drape=b[s.sign>0?'DrapeL':'DrapeR'];
       if(drape)drape.quaternion.copy(upper).invert().multiply(temp.setFromAxisAngle(up,.11*wind+moving*.28));
     }
+    // The filtered base pose must never inherit a previous frame's IK,
+    // weapon or jump offsets. Interpolate over the short quaternion arc.
+    for(const [bone,last] of armPose){
+      if(first)last.copy(bone.quaternion);
+      else last.slerp(bone.quaternion,1-Math.exp(-26*dt)).normalize();
+      bone.quaternion.copy(last);
+    }
+    first=false;
   }
   const temp=new THREE.Quaternion();
   animate(0,0,false);

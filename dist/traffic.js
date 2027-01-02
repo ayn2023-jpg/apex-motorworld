@@ -393,11 +393,24 @@ function drawSignals(scene,course,nearSignal) {
   return renderHeads;
 }
 
-export function makeTraffic(scene,course,quality,setting,night=false,assets=[],audio=null) {
+export function makeTraffic(scene,course,quality,setting,night=false,assets=[],audio=null,camera=null) {
   const target=trafficSettings[setting]?.cars??trafficSettings.normal.cars;
   const max=Math.round(target*Math.min(1.23,quality.scenery+.23));
   const graph=course.data?.traffic,streaming=course.data.live&&!course.data.usingSurvey;
-  const npcs=[];
+  const npcs=[],free=Array.from({length:max+responseSize[6]+4},()=>({})),quarantine=[];
+  const cone=new THREE.Frustum(),vp=new THREE.Matrix4(),coverage=new THREE.Sphere();
+  let births=0,retirements=0;
+  function visible(x,y,z,length){
+    if(!camera)return false;
+    coverage.center.set(x,y+1,z);coverage.radius=length*.65+1;
+    return cone.intersectsSphere(coverage);
+  }
+  function release(i){
+    const n=npcs[i];
+    if(retirements<=0||visible(n.x,n.y,n.z,n.bodyLength))return false;
+    n.removedThisStep=true;npcs.splice(i,1);quarantine.push(n);retirements--;
+    return true;
+  }
   const regular=assets.flatMap((asset,i)=>asset.kind?[]:[i]);
   // The compact traffic exports correspond to the same models as the garage.
   // Power class serves as a price proxy since the garage has no price field.
@@ -572,6 +585,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   }
 
   function pickSpawn(player,initial,police=false) {
+    if(births<=0||!free.length)return;
     const candidates=nearbyRoutes(player.x,player.z,2);
     if(!candidates.length)return;
     const forwardX=Math.sin(player.yaw),forwardZ=Math.cos(player.yaw);
@@ -601,13 +615,14 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       if(!initial&&!police&&(forward<-distance*.38||distance<145&&forward>distance*.68))continue;
       const [bodyWidth,bodyHeight,bodyLength]=asset.size;
       const y=roadHeight(x,z,route);
+      if(visible(x,y,z,bodyLength))continue;
       if(course.blocked(x,z,route.yaw,{collisionWidth:bodyWidth,collisionLength:bodyLength,roadY:y})||
         npcs.some(n=>sameHeight(y,n.y)&&Math.hypot(n.x-x,n.z-z)<(pursuitLevel===6?8.2:12)))continue;
-      const npc={route,s,x,z,y,yaw:route.yaw,speed:trafficSpeed(route)*(police?.88+rng()*.36:.55+rng()*.25),vx:0,vz:0,
+      const npc=Object.assign(free.pop(),{route,s,x,z,y,yaw:route.yaw,speed:trafficSpeed(route)*(police?.88+rng()*.36:.55+rng()*.25),vx:0,vz:0,
         desired:.92+rng()*.13,model,carId:asset.carId,paintIndex:Math.floor(rng()*7),bodyWidth,bodyHeight,bodyLength,id:serial++,tint:rng()*2-1,mass:asset.mass??(1380+rng()*560),kind:asset.kind,
         roll:0,damage:0,kickX:0,kickZ:0,pushX:0,pushZ:0,turn:null,laneShift:0,lean:0,
         braking:false,hold:0,choice:0,missing:0,indicator:0,hornAt:-8,planned:null,police,lightPhase:0,
-        nextBusStop:clock+5+rng()*14};
+        nextBusStop:clock+5+rng()*14});births--;
       ride(npc,1);npcs.push(npc);
       return;
     }
@@ -1095,6 +1110,17 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   }
 
   function update(dt,player,time,wanted=0,wet=0,patrol=false) {
+    births=camera?3:Infinity;retirements=camera?3:Infinity;
+    if(camera){
+      camera.updateMatrixWorld();
+      cone.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    }
+    while(quarantine.length){
+      const n=quarantine.pop();
+      if(passing===n)passing=null;
+      for(const k of Object.keys(n))delete n[k];
+      free.push(n);
+    }
     clock=time;
     roadWetness=clamp(wet,0,1);
     pursuitLevel=wanted;
@@ -1106,7 +1132,11 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       lastSeen=null;pursuitCosts.clear();dispatchTime=-Infinity;
       for(const n of npcs)if(n.police&&n.retired===undefined&&!patrol)n.retired=time;
     }else for(const n of npcs)if(n.police)n.retired=undefined;
-    if(!ready){ready=true;for(let i=0;i<countLimit;i++)pickSpawn(player,true);}
+    if(!ready){
+      const slots=Math.min(countLimit-npcs.length,births);
+      for(let i=0;i<slots;i++)pickSpawn(player,true);
+      ready=!camera||npcs.length>=countLimit||births===3;
+    }
     acc=Math.min(.18,acc+dt);refresh+=dt;
     while(acc>=interval){
       indexActors();
@@ -1116,8 +1146,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         n.oldSteer=n.wheelAngle;n.oldRoll=n.roll;n.oldX=n.x;n.oldZ=n.z;n.oldY=n.y;n.oldYaw=n.yaw;n.oldPitch=n.pitch;n.oldBank=n.bank;
         if(n.officerOut||n.entering||n.curbStop){n.speed=n.vx=n.vz=0;n.braking=true;continue;}
         if(Math.hypot(n.x-player.x,n.z-player.z)>510||n.retired!==undefined&&time-n.retired>8||!drive(n,interval,player,time)||airside(n.x,n.z,n.route.level)){
-          n.removedThisStep=true;
-          npcs.splice(i,1);
+          if(!release(i)){n.speed=n.vx=n.vz=0;n.braking=true;}
         }
         else{
           const distance=n.roll-n.oldRoll;
@@ -1139,13 +1168,13 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       const civilians=npcs.length-police.length;
       if(civilians>countLimit){
         const far=npcs.find(n=>!n.police&&!n.entering&&Math.hypot(n.x-player.x,n.z-player.z)>210);
-        if(far){far.removedThisStep=true;npcs.splice(npcs.indexOf(far),1);}
+        if(far)release(npcs.indexOf(far));
       }
       const response=wanted?responseSize[wanted]??0:patrol&&countLimit?1:0;
       if(regular.length&&(!player.airborne||wanted===6))for(let i=police.length;i<Math.min(response,police.length+(wanted===6?7:2));i++)pickSpawn(player,false,true);
       if(police.length>response){
         const departing=police.find(n=>Math.hypot(n.x-player.x,n.z-player.z)>135);
-        if(departing)npcs.splice(npcs.indexOf(departing),1);
+        if(departing)release(npcs.indexOf(departing));
       }
       if(!player.airborne||player.y-(course.data.getHeight?.(player.x,player.z)??0)<120)
         for(let i=0;i<Math.min(4,countLimit-civilians)&&npcs.length<max+responseSize[6];i++)pickSpawn(player,false);
@@ -1345,7 +1374,9 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     if(lane?.stopGap<(lead?.gap??Infinity))lead={gap:lane.stopGap,speed:0,signal:true};
     return {lead,left,right,lane};
   }
-  return {releaseSignals:renderSignals.release,get cars(){return npcs;},take(n){const i=npcs.indexOf(n);if(i<0)return false;npcs.splice(i,1);n.removedThisStep=true;return true;},density(scale){countLimit=assets.length?Math.round(max*scale*scale):0;},update,crossedRed,inSight,scan,render(player,dark,camera,borrowed){
+  return {releaseSignals:renderSignals.release,get cars(){return npcs;},take(n){const i=npcs.indexOf(n);if(i<0)return false;npcs.splice(i,1);n.removedThisStep=true;
+    // Ownership goes to the player. Replace the slot, never recycle a live reference.
+    free.push({});return true;},density(scale){countLimit=assets.length?Math.round(max*scale*scale):0;},update,crossedRed,inSight,scan,render(player,dark,camera,borrowed){
       if(borrowed)npcs.push(borrowed);
       try{renderPool(npcs,player,Math.min(1,acc/interval),dark,camera);}
       finally{if(borrowed)npcs.pop();}renderSignals(player,clock,dark);},contact,
@@ -1365,5 +1396,5 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       }
       ready=npcs.length>0;serial=nextSerial;
     },
-    reset(){npcs.length=0;ready=false;acc=0;refresh=.4;previousPosition=null;lastLane=passing=null;lastRed=dispatchTime=-Infinity;pursuitCosts.clear();},get count(){return npcs.length;}};
+    reset(){quarantine.push(...npcs);npcs.length=0;ready=false;acc=0;refresh=.4;previousPosition=null;lastLane=passing=null;lastRed=dispatchTime=-Infinity;pursuitCosts.clear();},get count(){return npcs.length;}};
 }

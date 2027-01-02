@@ -306,28 +306,69 @@ function raceWeather(mode,trackWeather,time) {
   return {rain,fog:clamp(fog,0,.45),label:rain>.58?'Rain':rain>.12?'Light rain':'Clearing'};
 }
 
-function makeLamps(scene,size) {
+// Find the measured lens centre per side. Large combined meshes can
+// contain both lenses. Keep the actual local attachment as the source,
+// including when the cockpit camera hides the outer shell.
+function lampSockets({body,size}){
+  body.updateWorldMatrix(true,true);
+  const inv=body.matrixWorld.clone().invert(),p=new THREE.Vector3(),sockets=new Map();
+  body.traverse(mesh=>{
+    if(!mesh.isMesh||mesh.isSkinnedMesh)return;
+    const materials=[].concat(mesh.material),geometry=mesh.geometry;
+    const lens=materials.map(m=>/^(LED_Red|LED$|Lamp_Red|Projector)|head.?lamp|head.?light|tail.?light/i.test(m?.name));
+    if(!mesh.userData.lampEnd&&!lens.some(Boolean))return;
+    const matrix=new THREE.Matrix4().multiplyMatrices(inv,mesh.matrixWorld);
+    const bounds=new Map(),attr=geometry.attributes.position,idx=geometry.index;
+    if(!attr)return;
+    const groups=materials.length>1?geometry.groups:[{start:0,count:idx?.count??attr.count,materialIndex:0}];
+    for(const g of groups){
+      if(!mesh.userData.lampEnd&&!lens[g.materialIndex])continue;
+      for(let j=g.start;j<g.start+g.count;j++){
+        p.fromBufferAttribute(attr,idx?idx.getX(j):j).applyMatrix4(matrix);
+        if(Math.abs(p.z)<size.length*.27||Math.abs(p.x)<size.width*.08)continue;
+        const key=Math.sign(p.x)*(p.z>0?1:2);
+        if(!bounds.has(key))bounds.set(key,new THREE.Box3());
+        bounds.get(key).expandByPoint(p);
+      }
+    }
+    for(const [key,b] of bounds){
+      const point=b.getCenter(new THREE.Vector3()),score=(mesh.userData.lampEnd?0:size.length)+Math.abs(point.z);
+      if(score>(sockets.get(key)?.score??0))sockets.set(key,{mesh,score,point:point.applyMatrix4(matrix.clone().invert())});
+    }
+  });
+  return sockets;
+}
+function makeLamps(scene,visual) {
+  const sockets=lampSockets(visual),body=visual.body;
+  const source=(light,key)=>{
+    const ref=sockets.get(key);
+    if(!ref)return false;
+    ref.mesh.updateWorldMatrix(true,false);
+    light.position.copy(ref.point).applyMatrix4(ref.mesh.matrixWorld);
+    body.worldToLocal(light.position);
+    return true;
+  };
   const lights=new THREE.Group();
   const front=[],back=[];
   for(const side of [-1,1]) {
     const head=new THREE.SpotLight(0xe9eeff,0,96,.34,.54,2);
-    head.position.set(side*size.width*.366,size.height*.37,size.length*.463);
+    head.userData.side=side;
     head.target.position.set(side*1.48,.03,28);
     const tail=new THREE.PointLight(0xef261b,0,8,2);
-    tail.position.set(side*size.width*.35,size.height*.43,-size.length*.51);
+    tail.userData.side=side;
     const reverse=new THREE.SpotLight(0xf2f3ff,0,17,.56,.61,2);
     reverse.position.copy(tail.position);
     reverse.target.position.set(side*1.02,.05,-13);
     front.push(head);back.push({tail,reverse});
     lights.add(head,head.target,tail,reverse,reverse.target);
   }
-  scene.add(lights);
+  body.add(lights);
   let on=false;
   function update(position,rotation,state,enabled,high){
-    on=enabled;lights.position.copy(position);lights.rotation.copy(rotation);
+    on=enabled;
     const electrical=1-clamp(state.flood??0,0,1);
     for(const [i,head] of front.entries()){
-      head.intensity=enabled?(high?2130:1040)*electrical:0;
+      head.intensity=enabled&&source(head,head.userData.side)?(high?2130:1040)*electrical:0;
       head.angle=high?.31:.34;head.distance=high?142:87;
       head.target.position.y=high?.60:.025;
       head.target.position.z=high?60:27;
@@ -338,6 +379,8 @@ function makeLamps(scene,size) {
     }
     for(const {tail,reverse} of back){
       const brake=!state.parked&&state.gear>=0?state.brake:0;
+      if(!source(tail,tail.userData.side*2)){tail.intensity=reverse.intensity=0;continue;}
+      reverse.position.copy(tail.position);
       tail.intensity=((enabled?2.8:0)+brake*15)*electrical;
       reverse.intensity=state.gear<0&&!state.parked?28*electrical:0;
     }
@@ -409,9 +452,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   const rain=rainEffect(scene,quality.rain);
   const tyreParticles=makeTyreParticles(scene,quality);
   let effects=makeVehicleEffects(scene,quality,{...visual,car});
-  let lamps=makeLamps(scene,visual.size);
+  let lamps=makeLamps(scene,visual);
   const trafficRoot=new THREE.Group();scene.add(trafficRoot);
-  const createTraffic=()=>makeTraffic(trafficRoot,course,quality,options.traffic,world.night,trafficModels,audio);
+  const createTraffic=()=>makeTraffic(trafficRoot,course,quality,options.traffic,world.night,trafficModels,audio,camera);
   let activeTraffic=open?createTraffic():null,trafficGraph=course.data?.traffic,
     trafficCenter=null,trafficRegion=course.data?.usingSurvey;
   const traffic=open?new Proxy({},{get:(_,prop)=>activeTraffic[prop]}):null;
@@ -520,7 +563,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(!visual.root.parent)scene.add(visual.root);
     visual.root.visible=true;
     effects=makeVehicleEffects(scene,quality,{...visual,car});effects.resize(canvas.height);
-    lamps=makeLamps(scene,visual.size);
+    lamps=makeLamps(scene,visual);
     logbook=vehicleLog(car.id);
     Object.assign(state,{odometer:logbook.meters,bodyWidth:visual.size.width,bodyLength:visual.size.length,
       bodyMass:car.mass,bodyWheelbase:car.wheelbase,driverAssist:driver.status,damageEnabled:options.damageModel!=='off'});
@@ -623,12 +666,18 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     rangeHud.style.setProperty('--look-x',(50+x*50)+'%');
     rangeHud.style.setProperty('--look-y',(50-y*50)+'%');
   }
+  let capturePending=false,wantLook=false;
   function lockLook(){
+    wantLook=true;
+    if(capturePending)return;
     if(!document.pointerLockElement&&!controlsLocked&&!isDialogOpen()){
-      try{canvas.requestPointerLock?.()?.catch(()=>message('Click the game view to capture the mouse'));}catch{pointAt();}
+      if(!canvas.requestPointerLock)return;
+      capturePending=true;
+      try{canvas.requestPointerLock()?.catch(()=>{capturePending=false;if(wantLook)message('Click the game view to capture the mouse');});}
+      catch{capturePending=false;pointAt();}
     }
   }
-  function releaseLook(){if(document.pointerLockElement===canvas)document.exitPointerLock();}
+  function releaseLook(){wantLook=false;lookYaw=orbitYaw;lookPitch=orbitPitch;if(document.pointerLockElement===canvas)document.exitPointerLock();}
   function shoot(){
     if(!armed()||dial.open)return;
     const now=performance.now(),g=rangeGear[gearIndex];
@@ -1456,7 +1505,14 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(!flight&&!boat){
         const cars=traffic.cars??[];
         patrol.update(cars,subject,Math.ceil(wantedHeat),dt,state);
-        if(!ride&&!walker?.inside)cast.impacts(cars,walker?.active?null:state,dt,addHeat);
+        if(!ride&&!walker?.inside){
+          const glass=(a,b,r)=>{if(interiors?.contactGlass(a,b,r))audio.glass();};
+          cast.impacts(cars,walker?.active?null:state,dt,addHeat,glass);
+          if(interiors?.nearby){
+            if(!walker?.active&&interiors.carGlass(state,dt))audio.glass();
+            for(const car of cars)if(interiors.carGlass(car,dt))audio.glass();
+          }
+        }
       }
     }
     if(dt>0&&!walker?.active){
@@ -1714,8 +1770,12 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     if(e.button===0){trigger=true;shoot();}
   },pointerOptions);
   window.addEventListener('mouseup',e=>{if(e.button===0)trigger=false;if(e.button===2)gearAim=false;},pointerOptions);
+  document.addEventListener('pointerlockerror',()=>{capturePending=false;},pointerOptions);
   document.addEventListener('pointerlockchange',()=>{
+    capturePending=false;
     const locked=document.pointerLockElement===canvas;
+    if(locked&&(!wantLook||controlsLocked||isDialogOpen()||walker?.inLift)){releaseLook();return;}
+    if(!locked){lookYaw=orbitYaw;lookPitch=orbitPitch;wantLook=false;}
     canvas.style.cursor=locked?'none':'';
     if(!locked){trigger=gearAim=false;pointAt();if(dial.open)dial.close();}
   },pointerOptions);

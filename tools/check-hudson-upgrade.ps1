@@ -1,16 +1,16 @@
 $ErrorActionPreference = 'Stop'
-$previous = Join-Path $env:RUNNER_TEMP 'Hudson-1.10.23.exe'
-$url = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.23/Grand.Touring.Setup.exe'
+$previous = Join-Path $env:RUNNER_TEMP 'Liberty-1.10.24.exe'
+$url = 'https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.24/Grand.Touring.Setup.exe'
 curl.exe --fail --location --silent --show-error --retry 3 --output $previous $url
-if ($LASTEXITCODE -ne 0 -or (Get-FileHash $previous).Hash -ne '6B02BB671DCA3E2AB16D720E0AC5F05F4FE2FE93285969E88289BB0B26F2A4BB') { throw 'Public Setup download failed verification.' }
-$target = Join-Path $env:RUNNER_TEMP 'Hudson-Public-Upgrade'
+if ($LASTEXITCODE -ne 0 -or (Get-FileHash $previous).Hash -ne 'DF1104757A6DE8FA2B900276E576E5676673A49CFEAAC62572053A8549E7597C') { throw 'Public Setup download failed verification.' }
+$target = Join-Path $env:RUNNER_TEMP 'Liberty-Public-Upgrade'
 $game = Join-Path $target 'Grand.Touring.exe'
 $install = Start-Process $previous -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $target) -Wait -PassThru
-if ($install.ExitCode -ne 0) { throw 'Hudson 1.10.23 installation failed.' }
+if ($install.ExitCode -ne 0) { throw 'Liberty 1.10.24 installation failed.' }
 $env:GT_PROFILE_RUN = [guid]::NewGuid().ToString('N')
 $seed = Start-Process $game -ArgumentList '--smoke-test','--seed-profile' -Wait -PassThru
-if ($seed.ExitCode -ne 0) { throw 'Could not seed Hudson settings.' }
-$staged = Join-Path $env:RUNNER_TEMP 'Hudson-Update.exe'
+if ($seed.ExitCode -ne 0) { throw 'Could not seed Liberty settings.' }
+$staged = Join-Path $env:RUNNER_TEMP 'Liberty-Update.exe'
 Copy-Item 'build/browser-setup/Grand.Touring.Setup.exe' $staged
 $state = Join-Path $env:LOCALAPPDATA 'GT 101'
 New-Item -ItemType Directory -Force $state | Out-Null
@@ -30,4 +30,4 @@ $check = Start-Process $game -ArgumentList '--smoke-test','--check-profile' -Wai
 if ($check.ExitCode -ne 0) { throw 'The upgraded game did not preserve settings or pass its smoke test.' }
 node tools/check-installed-files.mjs "$env:GT_GAME_SOURCE" "$target/resources/game"
 if ($LASTEXITCODE) { throw 'Production game files failed byte verification.' }
-Write-Output 'Released Hudson upgraded, reopened and preserved its settings.'
+Write-Output 'Released Liberty upgraded, reopened and preserved its settings.'

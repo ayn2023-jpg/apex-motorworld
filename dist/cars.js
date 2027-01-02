@@ -279,6 +279,7 @@ function loadCommercialVisual(car,cockpit){
   for(const side of [-1,1]){
     function lens(w,h,x,y,z,material){
       const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,.034),material);m.position.set(x,y,z);exterior.add(m);damage.add(material);
+      if(material===lampMats[0]||material===lampMats[1])m.userData.lampEnd=Math.sign(z);
     }
     lens(.22,.096,side*width*.37,asset.lamps.headY,length*.5004,lampMats[0]);
     lens(car.commercial==='bus'?.097:.139,.086,side*width*.397,asset.lamps.tailY,-length*.504,lampMats[1]);

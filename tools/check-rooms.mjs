@@ -73,6 +73,19 @@ for(const [i,d] of drivers.entries()){
       peak=Math.max(peak,y);
     }
     assert.ok(peak>.69&&peak<.84);
+    if(!i){
+      for(const side of ['L','R']){
+        const foot=actor.root.getObjectByName('Foot'+side).getWorldPosition(new THREE.Vector3());
+        assert.ok(foot.y>-.025&&foot.y<.48,'ankle still twisted after landing');
+        const shin=actor.root.getObjectByName('LowerLeg'+side);
+        assert.ok(Math.abs(shin.rotation.z)<.01&&Math.abs(shin.rotation.y)<.01,'jump rotation leaked into gait');
+      }
+    }else{
+      actor.animate(1,0,false);
+      actor.plant(()=>.045);
+      assert.ok(actor.root.position.y>.02&&actor.root.position.y<=.07,'Mason sole ground correction');
+      actor.root.position.y=0;
+    }
     assert.equal(actor.root.position.y,0);
     actor.root.rotation.y=1.8;
     for(let j=1;j<rangeGear.length;j++){
@@ -88,10 +101,14 @@ for(const [i,d] of drivers.entries()){
   }
   if(i===5){
     actor.animate(.01,0,false);
-    const fall=fallBody(actor,new THREE.Vector3(.27,0,1),()=>0);
+    let contacts=0;
+    const fall=fallBody(actor,new THREE.Vector3(6,2,1),()=>0,()=>false,(from,to)=>{
+      if(from.x<.7&&to.x>=.7)contacts++;
+    });
     for(let j=0;j<160;j++)fall(1/60);
     const head=actor.root.getObjectByName('Head').getWorldPosition(new THREE.Vector3());
     assert.ok(head.y>.03&&head.y<.72,'Fallen head height '+head.y);
+    assert.ok(contacts&&actor.root.position.x>.7,'impact momentum and swept glass checks');
   }
   if(d.actor){
     assert.ok(actor.hand?.isBone);
@@ -207,7 +224,10 @@ for(const width of [2.08,3.5,6,14,42,100])for(const offset of [0,.28])for(const 
 }
 const windowRay=new THREE.Raycaster(new THREE.Vector3(1.30,1.4,2),new THREE.Vector3(0,0,-1),0,3);
 windowRay.layers.enable(6);
-assert.ok(rooms.shatter(windowRay),'street-facing glass must be breakable before entry');
+const incoming={x:1.30,z:2.34,yaw:Math.PI,y:0,bodyLength:4.6,bodyWidth:1.65,v:2};
+assert.equal(rooms.carGlass(incoming,.04),false,'slow contact should leave pane intact');
+incoming.v=18;
+assert.ok(rooms.carGlass(incoming,.04),'bumper sweep breaks street-facing pane before entry');
 assert.equal(rooms.shatter(windowRay),false,'a broken window must stay open');
 assert.ok(!rooms.wallHit(windowRay),'no opaque wall behind a broken pane');
 windowRay.ray.origin.x=-1.30;
@@ -284,6 +304,10 @@ assert.ok(go(0,1.42).inside);
 assert.equal(tower.space,lobby);
 assert.ok(cutAt(new THREE.Vector3(0,1.5,-4)));
 assert.ok(!cutAt(new THREE.Vector3(15,1.5,-4)));
+for(let step=0;step<24;step++){
+  const contact=tower.supportY(3.95,7.8-lobby.depth-step*.28);
+  assert.ok(Math.abs(contact-lobby.step*(step+1)/24)<1e-5,'stair collision disagrees with tread');
+}
 function rideBelt(dir){
   for(let j=0;j<36;j++){
     const last=p.clone();
@@ -294,7 +318,14 @@ function rideBelt(dir){
 }
 scene.updateMatrixWorld();
 const ray=new THREE.Raycaster(new THREE.Vector3(0,1.4,-2.65),new THREE.Vector3(1,0,0));
-ray.layers.set(6);assert.ok(tower.shatter(ray));
+ray.layers.set(6);
+{
+const pane=tower.paneHit(ray);
+assert.ok(pane,'atrium side-facing pane is reachable');
+assert.ok(tower.contactGlass(pane.point.clone().addScaledVector(ray.ray.direction,-.16),
+  pane.point.clone().addScaledVector(ray.ray.direction,.16),.08));
+assert.equal(pane.object.visible,false);
+}
 for(let j=2;j<=42;j++)go(0,-j);
 assert.equal(p.z,-42);
 assert.match(go(0,-42).notice,/open lift/);

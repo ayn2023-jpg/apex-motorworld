@@ -1,4 +1,4 @@
-import {placeModel,tabletop} from './city-models.js';
+import {placeModel,tabletop,clearSpace} from './city-models.js';
 import * as THREE from './vendor/three.module.js';
 import {plans} from './room-plans.js';
 
@@ -75,8 +75,14 @@ export function furniture(box,material,library,state){
    r.plan=plan;r.sockets=sockets;r.objects=objects;r.tick=dt=>{for(const fn of ticks)fn(dt)};
    function item(type,x,z,span=1.24,depth=1.02,y=0,angle=-Math.sign(x)*Math.PI/2,vertical=1,limit=2.58){
      const key=aliases[type]||type,m=models[key],node=new THREE.Group();
-     const [w,h,d]=m.size.map(n=>n/1000),scale=Math.min(span/w,depth/d,vertical,limit/h);
+     const [w,h,d]=m.size.map(n=>n/1000);
+     let scale=Math.min(span/w,depth/d,vertical,limit/h);
      g.add(node);node.name=type;node.position.set(x,y,z);node.rotation.y=angle;node.scale.setScalar(scale);
+     if(!/^rug|^mat/i.test(type)){
+       const anchored=/kitchen|chair|bed|table|cabinet|toilet|bath|shelf|bench|lounge|door|sofa/i.test(type);
+       clearSpace(g,node,{x:w,y:h,z:d},id,anchored);
+       x=node.position.x;z=node.position.z;angle=node.rotation.y;scale=node.scale.x;
+     }
      const o={node,x,z,w:w*scale,h:h*scale,d:d*scale,type};
      for(const src of asset(key)){
        const b=new THREE.Mesh(src.geo,material);b.name=src.name;
@@ -86,12 +92,12 @@ export function furniture(box,material,library,state){
          (o.doors??=[]).push(pivot);
        }else node.add(b);
      }
-     if(!y&&Math.abs(x)>1)objects.push(o);
+     if(node.parent&&!y&&Math.abs(x)>1)objects.push(o);
      if(o.doors&&key.startsWith('kitchenFridge')){
        const sw=toggle(x,z,'fridge',false);
        ticks.push(dt=>o.doors.forEach(b=>b.rotation.y+=((sw.on?-1.24:0)-b.rotation.y)*Math.min(1,dt*9)));
      }
-     if(/^(chair|lounge|stool|bed|bench|booth)/.test(type)||chairs.includes(type)){
+     if(node.parent&&(/^(chair|lounge|stool|bed|bench|booth)/.test(type)||chairs.includes(type))){
        sockets.push({kind:'seat_socket',angle,label:type.startsWith('bed')?'rest':'sit',x,z,height:type.startsWith('stool')?1.42:1.13});
      }
      return o;
@@ -141,7 +147,7 @@ export function furniture(box,material,library,state){
    const rear=plan.category==='penthouse'?item(plan.rear,x,-4.93,1.25,1.06):station?null:item(stocked&&plan.rear.startsWith('bookcase')?pick(storage):plan.rear,x,-4.93,1.25,1.06);
    const desk=/desk|workbench|trading|table|kitchenBar|coffee|register|cabinetTelevision/.test(plan.focus)&&!big;
    const shelf=desk||station?focus:item(index%2?'sideTable':'sideTableDrawers',-x,-4.86,1.06,.98);
-   const top=item(plan.top,-x,shelf.z,Math.min(1.12,shelf.w),.62,shelf.h,side*Math.PI/2);
+   const top=item(plan.top,shelf.x,shelf.z,Math.min(1.12,shelf.w),.62,shelf.h,side*Math.PI/2);
    const art=plan.focus==='gallery';
    if(plan.seat==='booth'){
      for(let j=-4;j<=4;j++)box(g,.14,.74,.196,side*2.16,.74,z+j*.21,'#822E35');

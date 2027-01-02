@@ -1,3 +1,4 @@
+import {streamSurvey} from './survey-worker.js';
 import {registerShell} from './frontage-plan.js';
 import {streamStock,resetStock} from './hudson-props.js';
 import {fenestration,frontage,opening,interiorBounds} from './city-front.js';
@@ -771,79 +772,6 @@ function buildingMaterial(environment,textures,aerial,bounds,japan) {
   return wall;
 }
 
-function decodeSurveyTile(buffer,tile,data) {
-  const {tileSize,quantization,heightOffset}=data.meta,view=new DataView(buffer);
-  const x=tile.x*tileSize,z=tile.z*tileSize;
-  if(data.meta.meshFormat!==2){
-    if(buffer.byteLength!==tile.faces*18)throw new Error('Building geometry is truncated');
-    const source=new Int16Array(buffer);
-    const points=new Float32Array(source.length);
-    for(let i=0;i<points.length;i+=3){
-      points[i]=x+source[i]/quantization;
-      points[i+1]=heightOffset+source[i+1]/quantization;
-      points[i+2]=z+source[i+2]/quantization;
-    }
-    return points;
-  }
-  const meshBytes=view.getUint32(0,true),outlines=view.getUint32(4,true);
-  const positions=new Float32Array(tile.faces*9);
-  let used=0;
-  if(meshBytes){
-    const count=view.getUint32(8,true),indices=view.getUint32(12,true),wide=view.getUint8(16);
-    const step=wide?4:2;
-    if(indices%3||indices*3>positions.length||meshBytes!==9+count*6+indices*step)throw new Error('Invalid indexed survey mesh');
-    const verts=new Float32Array(count*3),origin=[x,heightOffset,z];
-    for(let axis=0;axis<3;axis++){
-      let coord=0;
-      for(let i=0;i<count;i++){
-        coord+=view.getInt16(17+(axis*count+i)*2,true);
-        verts[i*3+axis]=origin[axis]+coord/quantization;
-      }
-    }
-    const start=17+count*6,faces=indices/3;
-    const readIndex=(column,row)=>{
-      const offset=start+(column*faces+row)*step;
-      return wide?view.getInt32(offset,true):view.getInt16(offset,true);
-    };
-    for(let i=0;i<faces;i++){
-      const a=readIndex(0,i),b=a+readIndex(1,i),c=b+readIndex(2,i);
-      for(const index of [a,b,c]){
-        if(index<0||index>=count)throw new Error('Survey vertex index outside mesh');
-        positions[used++]=verts[index*3];
-        positions[used++]=verts[index*3+1];
-        positions[used++]=verts[index*3+2];
-      }
-    }
-  }
-  let offset=8+meshBytes;
-  const emit=(a,y,b,v,c,w)=>{
-    positions[used++]=a.x;positions[used++]=y;positions[used++]=a.y;
-    positions[used++]=b.x;positions[used++]=v;positions[used++]=b.y;
-    positions[used++]=c.x;positions[used++]=w;positions[used++]=c.y;
-  };
-  for(let b=0;b<outlines;b++){
-    const count=view.getUint8(offset),height=view.getUint16(offset+1,true)/20;
-    offset+=3;
-    const outline=[];
-    for(let j=0;j<count;j++,offset+=4){
-      outline.push(new THREE.Vector2(x+view.getInt16(offset,true)/8,z+view.getInt16(offset+2,true)/8));
-    }
-    if(outline[0]?.equals(outline.at(-1)))outline.pop();
-    if(outline.length<3)continue;
-    if(!THREE.ShapeUtils.isClockWise(outline))outline.reverse();
-    const grade=outline.map(p=>data.getHeight(p.x,p.y));
-    const top=Math.max(grade.reduce((sum,y)=>sum+y,0)/outline.length+height,Math.max(...grade)+1.6);
-    for(const [a,b,c] of THREE.ShapeUtils.triangulateShape(outline,[]))emit(outline[c],top,outline[b],top,outline[a],top);
-    for(let j=0;j<outline.length;j++){
-      const k=(j+1)%outline.length,a=outline[j],b=outline[k];
-      emit(a,grade[j]-.22,b,grade[k]-.22,b,top);
-      emit(a,grade[j]-.22,b,top,a,top);
-    }
-  }
-  if(offset!==view.byteLength||used>positions.length)throw new Error('Survey outline data is truncated');
-  return positions.subarray(0,used);
-}
-
 async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yieldFrame) {
   let positions=new Float32Array();
   let surveyed=!tile.faces;
@@ -852,7 +780,7 @@ async function buildingsForTile(tile,data,mat,signal,makeFallback,district,yield
       if(data.readBuildings)positions=await data.readBuildings(tile,signal);
       else{
         const array=await packed(`b${tile.x}_${tile.z}.bin.gz`,signal);
-        positions=decodeSurveyTile(array,tile,data);
+        positions=await streamSurvey(array,tile,data,signal,yieldFrame);
       }
       surveyed=true;
     }catch(error){
@@ -1804,7 +1732,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   // across frames. Starting/teleporting still awaits the complete 3x3 area.
   let sliceStart=0;
   function yieldFrame(){
-    if(performance.now()-sliceStart<2.6)return;
+    if(performance.now()-sliceStart<1.8)return;
     return new Promise(resolve=>requestAnimationFrame(()=>{sliceStart=performance.now();resolve();}));
   }
   function load(item,streaming=false) {
@@ -2034,7 +1962,11 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
       const budget=(flying?(rich?215000:high?130000:62000):rich?335000:high?166000:73000)*viewScale;
       for(const item of visible){
         const cost=item.tile.faces;
-        const detailed=item.distance<295||faces+cost<=budget;
+        // Hysteresis keeps a block in the detailed set when the sorted
+        // distance of two adjacent tiles oscillates at the face budget.
+        const retained=item.buildings?.visible&&item.wasDetailed;
+        const detailed=item.distance<(retained?335:295)||faces+cost<=budget*(retained?1.07:1);
+        item.wasDetailed=!!(item.buildings&&detailed);
         if(item.buildings){
           item.buildings.visible=detailed;
           item.buildings.castShadow=(!flying||altitude<90)&&item.distance<940*viewScale;

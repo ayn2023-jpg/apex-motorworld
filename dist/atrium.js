@@ -1,4 +1,4 @@
-import {finishMap} from './surface-library.js';
+import {finishMap,finishStyle} from './surface-library.js';
 import {slot} from './hudson-props.js';
 import {retailPlan} from './market.js';
 import * as T from './vendor/three.module.js';
@@ -60,8 +60,8 @@ export function makeAtrium(room,a,n,fill){
   // Polished stone with fine veins, offset tile variation and a skylight reflection.
   const floor=own(new T.MeshStandardMaterial({color:0xdac7af,roughness:.24,metalness:.14}));
   if(typeof document!=='undefined'){
-    floor.map=finishMap(room,'tile');floor.roughnessMap=finishMap(room,'tile',true);
-    floor.normalMap=finishMap(room,'tile','normal');floor.normalScale.set(.36,.36);
+    floor.map=finishMap(room,finishStyle(room));floor.roughnessMap=finishMap(room,finishStyle(room),true);
+    floor.normalMap=finishMap(room,finishStyle(room),'normal');floor.normalScale.set(.36,.36);
     floor.color.setHex([0xe4d6c6,0xa4b5c6,0xf4eee2,0xdde5d3,0xddc8bb][plan.theme]);
   }
   floor.onBeforeCompile=s=>{
@@ -197,7 +197,7 @@ export function makeAtrium(room,a,n,fill){
   for(const s of [-1,1]){
     if(n+s<1||n+s>a.levels)continue;
     for(let j=0;j<24;j++){
-      beam(s*3.95,s*(j+.5)*h/24,-d+7.8-j*.28,1.87,.185,.29,limestone);
+      beam(s*3.95,s*(j+1)*h/24-.0925,-d+7.8-j*.28,1.87,.185,.29,limestone);
       beam(s*3.95,s*(j+1)*h/24,-d+7.94-j*.28,1.87,.03,.02,0xffd591,0,true);
       if(j%3===0)for(const r of [-1,1])beam(s*3.95+r*.9,s*(j+1)*h/24+.53,-d+7.8-j*.28,.045,1.06,.045,ink);
     }

@@ -51,7 +51,7 @@ void main(){
 
   float day=1.-airWeather.z;
   float mu=max(0.,dot(ray,airSun));
-  float hg=.58/pow(max(.14,1.42-1.30*mu),1.5);
+  float hg=min(7.,phaseHG(clamp(dot(ray,airSun),-1.,1.)));
   float dusk=clamp(airWeather.w,0.,1.);
   vec3 warm=mix(vec3(1.08,1.04,.98),vec3(1.55,.87,.36),dusk*(.24+.76*pow(mu,5.)));
   // Aerial perspective over distant terrain, including gaps above the deck.
@@ -78,7 +78,7 @@ void main(){
   }
   if(groundClouds)veil*=1.-smoothstep(.025,.16,ray.y)*.8;
   if(end<=start){gl_FragColor=airOrigin.y<10600.?veil:cirrus+veil*(1.-cirrus.a);return;}
-  float steps=groundClouds?min(22.,float(AIR_STEPS)):float(AIR_STEPS),range=end-start,trans=1.;
+  float steps=groundClouds?min(27.,float(AIR_STEPS)):float(AIR_STEPS),range=end-start,trans=1.;
   float jitter=textureSize(ranks,0).x>1?texelFetch(ranks,ivec2(gl_FragCoord.xy)&ivec2(63),0).r:fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
   vec3 light=vec3(0.);
   float moment=0.;
@@ -88,14 +88,14 @@ void main(){
     if(float(i)>=steps)break;
     float u=float(i)/steps,v=(float(i)+1.)/steps;
     float d0=start+range*u*(1.-bias+bias*u),d1=start+range*v*(1.-bias+bias*v);
-    vec3 p=airOrigin+ray*mix(d0,d1,.5+(groundClouds?.98:mix(.58,.99,smoothstep(2200.,3800.,airOrigin.y)))*(fract(jitter+phaseOffset+float(i)*.618034)-.5));
+    vec3 p=airOrigin+ray*mix(d0,d1,.5+mix(.66,.95,smoothstep(.1,.72,historyWeight))*(fract(jitter+phaseOffset+float(i)*.618034)-.5));
     float rho=cloud(p,d0,false);
     if(rho<.005&&mu<.72)continue;
     float tau=.34*rho+.88*cloud(p+airSun*115.,d0,true)+1.46*cloud(p+airSun*390.,d0,true);
     if(rho>.02&&d0<12500.)tau+=1.32*cloud(p+airSun*940.,d0,true);
     float shade=exp(-tau);
     float shaft=.000014*day*shade*smoothstep(.72,.995,mu)*(1.-smoothstep(3200.,6400.,p.y));
-    float opacity=1.-exp(-(rho*.0049+shaft)*(d1-d0));
+    float opacity=cloudAlpha(rho,shaft,d1-d0);
     float powder=1.-exp(-2.5*rho);
     vec3 ambient=mix(vec3(.027,.037,.06),vec3(.205,.285,.406),day);
     float rim=shade*(1.-rho)*(.12+.59*pow(mu,12.));
@@ -130,8 +130,7 @@ void main(){
     vec2 uv=clip.xy/max(.001,clip.w)*.5+.5;
     if(clip.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
       vec4 prev=textureLod(lastCloudMap,uv,0.);
-      float trust=1.-smoothstep(.24,.7,abs(prev.a-gl_FragColor.a));
-      trust*=1.-smoothstep(.38,1.1,abs(dot(prev.rgb-gl_FragColor.rgb,Y)));
+      float trust=cloudHistory(prev,gl_FragColor);
       gl_FragColor=mix(gl_FragColor,prev,trust*historyWeight);
     }
   }

@@ -41,7 +41,7 @@ export function integrateSignals(outer,size){
       const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(corners,3));
       geometry.setIndex([0,1,2,0,2,3]);geometry.computeVertexNormals();
       const mat=new THREE.MeshStandardMaterial({color:end>0?0xb65e20:0x691713,emissive:0x541006,emissiveIntensity:0,side:THREE.DoubleSide,roughness:.39});
-      const patch=new THREE.Mesh(geometry,mat);patch.visible=false;
+      const patch=new THREE.Mesh(geometry,mat);patch.visible=false;patch.userData.lampEnd=end;
       mounts.push(patch);parts.push({side,mat,base:mat.emissive.clone(),gain:0,patch,rear:end<0});
     }
     if(mounts.length)outer.add(...mounts);

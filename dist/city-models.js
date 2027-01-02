@@ -22,6 +22,29 @@ export function model(name){
 }
 
 // Loaded once per asset. Instances share the immutable meshes and textures.
+// Dimensions are measured before cloning. Work in room space so a rotated
+// building doesn't enlarge bounds. Stacked objects may touch their support.
+export function clearSpace(root,node,size,key,anchored=false){
+  const boxes=root.userData.footprints??=[];
+  const {x,y,z}=node.position,base=node.scale.x,angle=node.rotation.y;
+  let seed=2166136261;
+  for(const c of [key,node.name,x,z,y].join('/'))seed=Math.imul(seed^c.charCodeAt(0),16777619);
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5;
+  const yaw=angle+(anchored?0:rand()*.13),scale=base*(anchored?1:.975+rand()*.05);
+  const pad=y>.1?.009:.035;
+  for(let i=0;i<38;i++){
+    const t=i*2.4,reach=i===0?0:Math.sqrt(i%19)*(y>.1?.021:.068);
+    const a=i>18?angle:yaw,k=i>18?scale*.935:scale;
+    const c=Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a));
+    const w=(size.x*c+size.z*s)*k/2,d=(size.z*c+size.x*s)*k/2;
+    const u=x+reach*Math.sin(t),v=z+reach*Math.cos(t),top=y+(node.userData.fitHeight||size.y*k);
+    if(boxes.some(b=>!(b.support&&y>.1||b.y>.1&&/table|counter|desk$/.test(node.name))&&b.top>y+.006&&top>b.y+.006&&Math.abs(b.x-u)<b.w+w+pad&&Math.abs(b.z-v)<b.d+d+pad))continue;
+    boxes.push({x:u,y,z:v,w,d,top,support:/table|counter|desk$/.test(node.name)});
+    node.position.set(u,y,v);node.scale.setScalar(k);node.rotation.y=a;return true;
+  }
+  // Don't insert a fused decoration in a saturated bay.
+  node.removeFromParent();return false;
+}
 export function placeModel(root,name,x,z,width,y=0,yaw=0,ready){
   if(typeof document==='undefined')return;
   const group=new T.Group();
@@ -34,6 +57,9 @@ export function placeModel(root,name,x,z,width,y=0,yaw=0,ready){
     group.scale.setScalar(width/Math.max(size.x,size.z));
     group.add(child);
     group.traverse(o=>o.layers.mask=root.layers.mask);
+    if(root.userData.floorKey&&!ready&&!clearSpace(root,group,size,root.userData.floorKey,/desk$|chair|table|counter|sofa|divider|blinds|board|lamp/.test(name)))return;
+    const height=group.userData.fitHeight;
+    if(height>0&&size.y>0)group.scale.y=height/size.y;
     ready?.(group,size);group.userData.align?.();delete group.userData.align;
   });
   return group;

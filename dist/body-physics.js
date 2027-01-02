@@ -48,7 +48,7 @@ export function jumpBody(){
 
 // Fixed-step Verlet particles at joint centres. Preserve bone lengths and
 // shoulder/hip width while allowing individual limbs to hit the ground.
-export function fallBody(actor,direction,ground,solid=null){
+export function fallBody(actor,direction,ground,solid=null,glass=null){
   actor.grounded=false;
   const root=actor.root,nodes=[],edges=[],index=new Map();
   const twist=(Math.random()-.5)*.045,drive=.78+.42*Math.random(),phase=Math.random()*Math.PI*2;
@@ -65,7 +65,7 @@ export function fallBody(actor,direction,ground,solid=null){
     const p=bone.getWorldPosition(new T.Vector3()),prev=p.clone().addScaledVector(direction,solid?-(.84+.14*Math.min(1.6,p.y-root.position.y))/90:-drive*(.008+.019*(p.y-root.position.y)));
     prev.x+=.003*Math.sin(phase+nodes.length*2.3)+twist*(p.z-root.position.z);
     prev.z-=twist*(p.x-root.position.x);if(!solid)prev.y-=.008*drive;
-    const n={p,prev,bone,r:name==='Hips'||name==='Chest'?.17:name==='Head'?.135:.064};
+    const n={p,prev,bone,pose:bone.quaternion.clone(),r:name==='Hips'||name==='Chest'?.17:name==='Head'?.135:.064};
     index.set(name,n);nodes.push(n);
     let ancestor=bone.parent;
     while(ancestor&&ancestor!==root&&!nodes.some(n=>n.bone===ancestor))ancestor=ancestor.parent;
@@ -82,6 +82,7 @@ export function fallBody(actor,direction,ground,solid=null){
     }
   }
   const delta=new T.Vector3(),temp=new T.Vector3(),w=new T.Vector3(),rotation=new T.Quaternion();
+  const blendTime=T.MathUtils.clamp(.21-direction.length()*.01,.063,.18);
   let remainder=0,elapsed=0;
   return dt=>{
     if(elapsed>3.4)return;
@@ -100,6 +101,7 @@ export function fallBody(actor,direction,ground,solid=null){
         for(const a of nodes){
           // Resolve the last projection against the same walls and street
           // obstacles as traffic. Keep the tangential component on glancing hits.
+          if(i===5&&glass&&a.r>=.13&&a.p.distanceToSquared(a.prev)>.0016)glass(a.prev,a.p,a.r);
           if(i===5&&solid&&solid(a.p.x,a.p.z,a.p.y)){
             const p=a.p,old=a.prev,dx=p.x-old.x,dz=p.z-old.z;
             const blockX=solid(p.x,old.z,p.y),blockZ=solid(old.x,p.z,p.y);
@@ -131,6 +133,7 @@ export function fallBody(actor,direction,ground,solid=null){
       bone.parent.getWorldQuaternion(parent);
       rotation.multiply(parent).premultiply(parent.invert());
       bone.quaternion.premultiply(rotation).normalize();
+      if(solid&&elapsed<blendTime)bone.quaternion.slerp(a.pose,1-T.MathUtils.smoothstep(elapsed,0,blendTime));
     }
   };
 }

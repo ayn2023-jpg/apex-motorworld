@@ -3,10 +3,31 @@ import {catalog} from './surface-catalog.js';
 
 import {rough} from './surface-roughness.js';
 
+const series=(kind,pattern)=>catalog[kind].filter(x=>pattern.test(x));
+const palettes={
+  plaster:series('stone',/^Plaster00[567]$/),concrete:series('stone',/Concrete/),
+  panel:series('wood',/^(Wood\d|PaintedWood)/),ceramic:series('tile',/^Tiles(00[26789]|01[03]|02[56]|03[69]|04[036]|07[189]|09[68]|10[579]|136A|141)$/),
+  carpet:series('floor',/^Carpet0(0[12]|1[46])$/),timber:series('floor',/^WoodFloor(003|011|02[123]|03[57]|041|050)$/),
+  lobby:series('tile',/^Marble(00[3457]|01[024589]|02[145])$/)
+};
+const styles={
+  home:[['timber','carpet','ceramic'],['plaster','panel','paper']],
+  dining:[['timber','lobby','ceramic'],['ceramic','panel','plaster']],
+  mall:[['lobby','ceramic','timber'],['panel','plaster','concrete']],
+  station:[['ceramic','concrete'],['ceramic','concrete']],
+  office:[['carpet','timber','lobby'],['plaster','panel','concrete']]
+};
+export function finishStyle(room,index=0){
+  const options=(styles[room.kind]||styles.office)[index];
+  let seed=index*71;
+  for(const ch of room.key)seed=(Math.imul(31,seed)+ch.charCodeAt(0))>>>0;
+  return options[seed%options.length];
+}
 export function surfaceId(key,kind){
   let hash=2166136261;
   for(const c of key+'|'+kind)hash=Math.imul(hash^c.charCodeAt(0),16777619);
-  return catalog[kind][(hash>>>0)%catalog[kind].length];
+  const choices=palettes[kind==='paper'?'plaster':kind]||catalog[kind];
+  return choices[(hash>>>0)%choices.length];
 }
 // Keep one decode in flight. Skipping abandoned rooms avoids upload bursts
 // when a driver passes several storefronts before the first request finishes.
@@ -51,8 +72,8 @@ export function finishMap(room,kind,isRough=false){
 }
 export function dressFloor(room){
   if(typeof document==='undefined')return;
-  const home=room.kind==='home',industrial=room.kind==='station';
-  const kind=home?'floor':industrial?'pave':room.kind==='dining'?'wood':'tile';
+  const industrial=room.kind==='station',kind=finishStyle(room);
+  if(room.kind!=='mall'||!room.large){
   const floor=new T.MeshStandardMaterial({map:finishMap(room,kind),roughnessMap:finishMap(room,kind,true),
     normalMap:finishMap(room,kind,'normal'),normalScale:new T.Vector2(.62,.62),roughness:industrial?.82:.47});
   floor.onBeforeCompile=s=>{
@@ -64,15 +85,20 @@ export function dressFloor(room){
     if(m.geometry!==room.unit||!m.isMesh||m.scale.y>.19||m.scale.z<1||Math.abs(m.position.y+.08)>.01)continue;
     m.material=floor;
   }
-  const finish=room.kind==='dining'?'brick':home?'wood':industrial?'metal':'stone';
+  }
+  const finish=finishStyle(room,1);
   const accent=new T.MeshStandardMaterial({map:finishMap(room,finish),roughnessMap:finishMap(room,finish,true),
     normalMap:finishMap(room,finish,'normal'),normalScale:new T.Vector2(.62,.62),roughness:.68});
+  accent.name=finish;
+  accent.customProgramCacheKey=()=>finish==='paper'?'wall-paper':'wall-pbr';
   accent.onBeforeCompile=s=>{
+    if(finish==='paper')s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\ndiffuseColor.rgb*=mix(vec3(.76,.85,.88),vec3(.99,.94,.84),smoothstep(.43,.49,abs(fract(vMapUv.x*9.)-.5)));');
     s.vertexShader=s.vertexShader.replace('#include <uv_vertex>',
-      '#include <uv_vertex>\nvec3 wp=(modelMatrix*vec4(position,1.)).xyz;vMapUv=vec2(wp.x+wp.z,wp.y)*.28;\nvNormalMapUv=vMapUv;\n#ifdef USE_ROUGHNESSMAP\nvRoughnessMapUv=vMapUv;\n#endif\n');
+      '#include <uv_vertex>\nvec3 wp=vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz))*position;vMapUv=vec2(wp.x+wp.z,wp.y)*.28;\nvNormalMapUv=vMapUv;\n#ifdef USE_ROUGHNESSMAP\nvRoughnessMapUv=vMapUv;\n#endif\n');
   };
   room.resources.push(accent);
   for(const m of room.root.children){
-    if(m.material===room.plaster&&m.scale.x>1&&m.position.z< -room.depth+.32)m.material=accent;
+    if(m.material===room.plaster||(!room.large&&m.geometry===room.unit&&m.scale.y>=2.98&&m.scale.z<.2))m.material=accent;
   }
 }
