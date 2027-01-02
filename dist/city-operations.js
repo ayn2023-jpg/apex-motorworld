@@ -25,12 +25,12 @@ export function escapeAssist(){
      blocked=0;if(phase&&s.gear<0){s.gear=1;s.reverseHold=0;cool=13;}phase='';return;
    }
    if(!phase){
-     blocked=scan.lead?.gap<4&&scan.lead.speed<.35&&Math.abs(s.v)<.18&&scan.lane.escape&&cool<=0?blocked+dt:0;
-     if(blocked<3||!free())return;
+     blocked=!scan.lane.passing&&scan.lead?.gap<4.65&&scan.lead.speed<.55&&Math.abs(s.v)<.32&&scan.lane.escape&&cool<=0?blocked+dt:0;
+     if(blocked<1.65||!free())return;
      phase='reverse';time=0;origin={x:s.x,z:s.z};blocked=0;
    }
    time+=dt;
-   if(phase==='reverse'&&(time>2.7||Math.hypot(s.x-origin.x,s.z-origin.z)>2.3||!free()))phase='stop';
+   if(phase==='reverse'&&(time>6.4||Math.hypot(s.x-origin.x,s.z-origin.z)>7.4||(scan.lead?.gap??0)>7.8||!free()))phase='stop';
    if(phase==='stop'){
      if(s.v<-.12)return {steer:0,throttle:.7,brake:0,hand:false,assistedBrake:true,escapeReverse:true};
      s.gear=1;phase='';cool=13;return {steer:0,throttle:0,brake:.55,hand:false,assistedBrake:true};

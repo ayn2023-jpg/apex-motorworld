@@ -1166,8 +1166,10 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
           // Nearby contact stays at the physics rate. Stagger distant road
           // height probes and integrate the elapsed time in one sample.
           n.rideTime=(n.rideTime??0)+interval;
-          if(!camera||Math.abs(n.x-player.x)+Math.abs(n.z-player.z)<115||
-             (rideStep+n.id)%4===0||n.rideTime>=interval*4){
+          // A catch-up frame can advance several steps before any of them
+          // become visible. Sample the final pose once for distant vehicles.
+          const close=Math.abs(n.x-player.x)+Math.abs(n.z-player.z)<85;
+          if(!camera||close||acc<interval*2&&((rideStep+n.id)%4===0||n.rideTime>=interval*4)){
             ride(n,n.rideTime);n.rideTime=0;
           }
         }
@@ -1263,7 +1265,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     let lane=null;
     const corridor=[];
     if(matched){
-      const speed=Math.max(0,player.v),look=clamp(5+speed*.63,6.7,48);
+      const speed=Math.max(0,player.v),look=passing&&speed<6?3.1+speed*.6:clamp(5+speed*.63,6.7,48);
       const distanceLimit=Math.max(95,speed*1.4+speed*speed/7+25);
       let r=matched,traveled=-progress,target=null,minimum=Infinity,stop=Infinity,turn=0,turnDistance=Infinity;
       let previous=null,validTrip=onTrip(r),bendId=null;
@@ -1315,20 +1317,20 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
       if(passing){
         const n=passing.leader,behind=(player.x-n.x)*matched.fx+(player.z-n.z)*matched.fz;
         if((!clearRun||n.removedThisStep||behind>(body+n.bodyLength)*.5+7||clock>passing.until)&&free(0))passing=null;
-      }else if(enabled&&clearRun&&(speed>3||assist?.recovering)&&free(shift)){
-        let leader=null,nearest=enhanced?Math.max(43,speed*2.4):Math.max(30,speed*1.7);
+      }else if(enabled&&clearRun&&(speed>3||assist?.recovering||assist.target>5)&&free(shift)){
+        let leader=null,nearest=Math.min(distance,enhanced?Math.max(46,speed*2.72):Math.max(36,speed*2.1));
         for(const n of occupants){
           const dx=n.x-player.x,dz=n.z-player.z,ahead=dx*matched.fx+dz*matched.fz;
-          if(ahead<3||ahead>=nearest||Math.abs(dx*matched.fz-dz*matched.fx+offset)>1.7||n.turn||
-             Math.abs(wrapAngle(n.yaw-matched.yaw))>.44||n.speed+(enhanced?1.4:3.2)>=assist.target)continue;
+          if(ahead<(body+n.bodyLength)*.5+(speed<3?4.6:1)||ahead>=nearest||Math.abs(dx*matched.fz-dz*matched.fx+offset)>1.7||n.turn||
+             Math.abs(wrapAngle(n.yaw-matched.yaw))>.44||n.speed+(enhanced?1.1:2.1)>=assist.target)continue;
           leader=n;nearest=ahead;
         }
-        if(leader)passing={leader,shift,until:clock+(enhanced?14:10)};
+        if(leader)passing={leader,shift,until:clock+clamp(4+(nearest+body+8)/Math.max(2,assist.target-leader.speed),10,21)};
       }
       const goal=passing?.shift??0;
       const actual=-offset;
       // Bound the lateral target to prevent a snap when leaving the passing lane.
-      const lateralReach=look*(Math.abs(offset)>4.35&&!passing ? .21 : enhanced?.115:.105);
+      const lateralReach=look*(Math.abs(offset)>4.35&&!passing ? .21 : speed<6?.75:enhanced?.145:.125);
       const aimShift=actual+clamp(goal-actual,-lateralReach,lateralReach);
       const x=aimAt.r.x+aimAt.r.fx*aimAt.t-player.x-aimAt.r.fz*aimShift,z=aimAt.r.z+aimAt.r.fz*aimAt.t-player.z+aimAt.r.fx*aimShift;
       lane={yaw:matched.yaw,offset,limit:matched.limit,highway:matched.highway,connector:matched.connector,
@@ -1360,7 +1362,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
         if(projected< -5||candidate< -1.8||candidate>=gap)continue;
         gap=candidate;velocity=projected;
       }
-      if(gap>=-1.8&&gap<(lead?.gap??150)&&along>0)lead={gap:Math.max(0,gap),speed:Math.max(0,velocity),from:n.route?.start,to:n.route?.end};
+      if(gap>=-1.8&&gap<(lead?.gap??150)&&along>0)lead={gap:Math.max(0,gap),speed:Math.max(0,velocity),passTarget:passing?.leader===n,from:n.route?.start,to:n.route?.end};
       if(along>-margin-5&&along<margin+.75&&Math.abs(across)>lateralLimit&&Math.abs(across)<5.1){
         if(across>0)left=true;else right=true;
       }

@@ -569,9 +569,9 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(voice<=0){audio.shout(a.female,3,a);voice=2;}
     }
   }
-  async function preload(){
+  async function preload(reserve=6){
     if(!crowds||!camera)return;
-    while(pool.length<6&&!disposed){
+    while(pool.length<reserve&&!disposed){
       try{
         const a=await acquire(null,true);
         if(!a)break;

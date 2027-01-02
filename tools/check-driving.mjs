@@ -127,6 +127,35 @@ function overtake(car){
   return started;
 }
 assert.ok(overtake(car)>overtake(cars.find(c=>c.id==='toyota-supra'))+8);
+// Begin at rest after a bumper contact with cruise still engaged.
+import {escapeAssist as cruiseEscape} from '../dist/city-operations.js';
+{
+  const {traffic}=movingTraffic(()=>false,{...highway,edges:[[0,1,1,7.32,29,4,0,2]]});
+  const lead=npc(1,30,0);lead.x=-1.74;lead.curbStop=true;
+  traffic.restore([lead],2);
+  const course={openWorld:true,data:{traffic:highway,getCell:()=>2,getHeight:()=>0},
+    spawn:()=>({x:-1.74,z:25,heading:0}),spec:{width:10.8},blocked:()=>false,contact:()=>null,locate:(x,z)=>({x,z,...flat})};
+  const v=createVehicle(car,course),s=v.state,d=driverAssistance({cruiseMph:55},car);
+  v.reset();s.v=10;d.setCruise(s);s.v=0;
+  const recover=cruiseEscape(),manual={steer:0,hand:false,throttle:0,brake:0};
+  let scan,back=0,clear=Infinity,resume=0;
+  for(let i=0;i<3000;i++){
+    const time=i/120;
+    traffic.update(1/120,s,time);
+    if(!(i%5))scan=traffic.scan(s,null,d.status);
+    const reverse=recover(s,1/120,scan,!d.status.active,()=>time>2.4);
+    if(reverse)resume=time+6;
+    d.status.recovering=time<resume;
+    const input=reverse??d.update(manual,s,scan,time,false);
+    v.update(1/120,input,0,false,true);
+    if(time<2.4)assert.ok(s.gear>0);
+    back=Math.max(back,25-s.z);
+    if(Math.abs(s.z-lead.z)<4.6)clear=Math.min(clear,Math.abs(s.x-lead.x));
+  }
+  console.log('Post-contact',{back,clear,x:s.x,z:s.z,gear:s.gear,active:d.status.active});
+  assert.ok(back>1&&back<8.5&&clear>2&&s.z>45&&Math.abs(s.x+1.74)<.45&&s.gear>0&&d.status.active);
+}
+
 const yielding=npc(6,75,14);
 const run=movingTraffic().traffic;
 run.restore([yielding],7);

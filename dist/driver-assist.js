@@ -15,7 +15,7 @@ export function driverAssistance(settings,car={}){
   const status={enhanced,tier,active:false,preview:[],reason:'',cruise:'Off',lane:'Off',aeb:'Ready',left:false,right:false,target:0,gap:null,route:false,event:''};
   function clear(){
     cruiseSpeed=0;routeActive=false;laneSuspend=brakeHold=speedTrim=lostLane=0;
-    command=0;status.active=false;status.preview=[];status.reason='';status.target=0;status.gap=null;status.route=false;
+    command=0;status.recovering=false;status.active=false;status.preview=[];status.reason='';status.target=0;status.gap=null;status.route=false;
   }
   function setCruise(state){
     if(cruiseSpeed||routeActive){clear();return 'Cruise canceled';}
@@ -49,7 +49,7 @@ export function driverAssistance(settings,car={}){
     if(winter&&speed>3&&!hand&&(sideways>.105||state.slip>.15||Math.abs(state.rotation)>.58))slidingUntil=now+.84;
     const skid=now<slidingUntil;
     const errorYaw=lane?Math.abs(wrapAngle(lane.yaw-state.yaw)):0;
-    const recovering=skid||!onRoad||lane&&(!lane.passing&&Math.abs(lane.offset)>4.35||errorYaw>1.14);
+    const recovering=skid||status.recovering&&lane&&(errorYaw>.25||Math.abs(lane.offset+(lane.goal??0))>1.2)||!onRoad||lane&&(!lane.passing&&Math.abs(lane.offset)>4.35||errorYaw>1.14);
     status.seek=!!(skid||settings.laneAssist==='on'||routeActive||cruiseSpeed);
     const bend=lane?.bendId;
     if(!recovering&&bend!=null&&lane.turnDistance<Math.max(22,speed*2.2))lastBend={id:bend,at:now};
@@ -97,7 +97,8 @@ export function driverAssistance(settings,car={}){
       const curve=(lane?.curveSpeed??Infinity)*Math.sqrt(winterGrip)*(caution.get(bend)||1);
       const safeRejoin=recovering?clamp(9-errorYaw*3-sideways*8,2.1,8):Infinity;
       const fallback=scan&&!lane&&!routeActive?Math.min(target,Math.max(0,speed-.8)):Infinity;
-      const following=lead?Math.max(0,Math.min(lead.speed+Math.sqrt(Math.max(0,lead.gap-(lead.signal?1.6:3.8))*5.0*winterGrip),
+      const easingOut=lane?.passing&&lead?.passTarget&&lead.gap>1.65&&lead.speed<1&&speed<3.5;
+      const following=easingOut?Math.min(2.5,(lead.gap-1)*1.1):lead?Math.max(0,Math.min(lead.speed+Math.sqrt(Math.max(0,lead.gap-(lead.signal?1.6:3.8))*5.0*winterGrip),
         lead.speed+(lead.gap-(lead.signal?1.7:4.3)-speed*(lead.signal?.45:1.02)/winterGrip)*.63)):Infinity;
       const destination=routeActive&&trip?Math.sqrt(Math.max(0,trip.meters-3.2)*5.0*winterGrip):Infinity;
       const goal=Math.min(target,following,curve,destination,fallback,safeRejoin);
@@ -116,7 +117,7 @@ export function driverAssistance(settings,car={}){
       // the car ahead pulls away, even if the accelerator is still down.
       const distance=2.1+closing*(.32+.13*tier)+closing**2/(13*winterGrip);
       const risk=closing>1.2&&lead.gap<Math.max(3,closing*1.12,distance);
-      const queued=!lead.signal&&lead.speed<.75&&lead.gap<4.2&&speed<3.5&&Math.abs(input.steer)<.22&&input.brake<.1;
+      const queued=!(lane?.passing&&lead.passTarget&&lead.gap>1.65&&speed<3.5)&&!lead.signal&&lead.speed<.75&&lead.gap<4.2&&speed<3.5&&Math.abs(input.steer)<.22&&input.brake<.1;
       if(risk||queued)brakeHold=now+.31;
     }
     if(brakeHold>now&&settings.aeb!=='off'&&usable){
@@ -132,7 +133,7 @@ export function driverAssistance(settings,car={}){
       const delta=wrapAngle((lane.aim??lane.yaw)-state.yaw);
       if(Number.isFinite(delta)){
         const wheelbase=state.bodyWheelbase??2.75;
-        const look=clamp(5.3+speed*.72,6.7,48);
+        const look=lane.passing&&speed<6?3.1+speed*.6:clamp(5.3+speed*.72,6.7,48);
         const lock=Math.min(.61,Math.atan(wheelbase*11.8/(speed*speed+9))+.006);
         const pursuit=Math.atan2(2*wheelbase*Math.sin(delta),look)/lock;
         const correction=lane.aim===undefined?lane.offset*.16:0;
@@ -143,7 +144,7 @@ export function driverAssistance(settings,car={}){
           if(speed>10&&!status.active)brake=Math.max(brake,skid?.08:.21);
         }
         // Keep the current steering angle while queued instead of recentering each frame.
-        if(speed>.32||Math.abs(command)<.015)command+=clamp((desired-command)*(1-Math.exp(-dt*(10+tier*.35))),-dt*2.8,dt*2.8);
+        if(speed>.32||Math.abs(command)<.015||lane.passing||status.recovering)command+=clamp((desired-command)*(1-Math.exp(-dt*(10+tier*.35))),-dt*2.8,dt*2.8);
         steer=command;
         status.lane=skid?'Stabilizing':recovering?'Rejoining':'Holding';
       }
@@ -151,6 +152,8 @@ export function driverAssistance(settings,car={}){
     if(status.lane==='Off'||status.lane==='Standby')command=steer;
     return {steer,throttle,brake,hand,assistedBrake:!!input.assistedBrake||brake>input.brake};
   }
-  return {status,update,setCruise,setRoute,clear,get routing(){return routeActive;},
+  return {status,update,setCruise,setRoute,clear,
+    realign(){command=speedTrim=laneSuspend=brakeHold=0;status.recovering=true;},
+    get routing(){return routeActive;},
     setTarget(value){percent=value;if(cruiseSpeed)cruiseSpeed=requested();}};
 }

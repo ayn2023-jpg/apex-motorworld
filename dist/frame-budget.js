@@ -1,5 +1,5 @@
 // Keep the graphics budget independent of the fixed-step vehicle simulation.
-export function frameBudget(limit, adaptive) {
+export function frameBudget(limit, adaptive, minimumScale=.67) {
   let next = 0;
   let elapsed = 0;
   let frames = 0;
@@ -33,7 +33,7 @@ export function frameBudget(limit, adaptive) {
         // Pixel cost scales with area. On a sustained large miss, resize the
         // render targets once instead of allocating several intermediate sizes.
         const suggested = scale * Math.sqrt(delivered / target);
-        scale = Math.max(.67, Math.min(scale - .055, suggested));
+        scale = Math.max(minimumScale, Math.min(scale - .055, suggested));
         slow = 0;
       } else if (fast >= 5) {
         scale = Math.min(1, scale + .055);

@@ -279,7 +279,7 @@ export function hudsonLight(renderer,quality={}){
       pass(3,hdr,null,up[0]);
     }finally{renderer.setRenderTarget(null);ocean.seaScreen.value=0;}
   }
-  async function warm(scene,camera,roots=[]){
+  async function warm(scene,camera,roots=[],budgetMB=32){
     const before=renderer.getRenderTarget();
     // Compile against the actual linear HDR target, including hidden lobbies.
     try{
@@ -297,11 +297,24 @@ export function hudsonLight(renderer,quality={}){
           }
         }
       });
-      let remaining=32*1024*1024;
+      // Include actual storefront, traffic and street textures in the
+      // upload pass, even if their meshes face away from the spawn camera.
+      scene.traverseVisible(o=>{
+        if(!o.isMesh)return;
+        for(const m of [].concat(o.material)){
+          for(const t of [m.map,m.normalMap,m.roughnessMap,m.emissiveMap]){
+            if(t?.image?.width>1&&!t.isRenderTargetTexture&&!t.isVideoTexture&&!t.isCanvasTexture&&
+               !t.isDataTexture&&t.image.complete!==false)textures.add(t);
+          }
+        }
+      });
+      let remaining=budgetMB*1024*1024,count=0;
       for(const texture of textures){
+        if(renderer.properties.get(texture).__version===texture.version)continue;
         const bytes=texture.image.width*texture.image.height*16/3;
         if(!Number.isFinite(bytes)||bytes>remaining)continue;
         remaining-=bytes;renderer.initTexture(texture);
+        if(++count%4===0)await new Promise(resolve=>requestAnimationFrame(resolve));
       }
       // Resolve lazy driver reflection before the first interactive frame.
       for(const program of renderer.info.programs??[])program.getUniforms();

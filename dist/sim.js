@@ -28,7 +28,7 @@ import {setModelXDoors} from './vehicle-trim.js';
 import {createWalker} from './on-foot.js';
 import {actionFX} from './action-fx.js';
 import {preloadStock} from './hudson-props.js';
-import {settleModels} from './city-models.js';
+import {settleModels,prepareCanopy} from './city-models.js';
 import {streetCast} from './street-cast.js';
 import {holdDoor,poseGear} from './aim-rig.js';
 import {hudsonLight} from './hudson-light.js';
@@ -43,8 +43,10 @@ import {vehicleLog} from './vehicle-history.js';
 const PHYSICS_STEP=1/120;
 const fade=(value,target,rate,dt)=>mix(value,target,1-Math.exp(-rate*dt));
 
-function rendererFor(quality,host,logarithmicDepthBuffer=false) {
-  const renderer=new THREE.WebGLRenderer({antialias:!quality.performance,powerPreference:'high-performance',logarithmicDepthBuffer});
+function rendererFor(quality,host,logarithmicDepthBuffer=false,post=false) {
+  // The HDR path draws the scene into its own target. The canvas only ever
+  // sees a full-screen quad, where multisampling adds a redundant resolve.
+  const renderer=new THREE.WebGLRenderer({antialias:!post&&!quality.performance,powerPreference:'high-performance',logarithmicDepthBuffer});
   renderer.setPixelRatio(Math.min(quality.ratio,Math.max(1,window.devicePixelRatio)*(quality.ratio>1.5?1.36:1)));
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=THREE.PCFShadowMap;
@@ -409,21 +411,31 @@ function contactShadow() {
 export async function makeSession({host,course,car,audio,options,updateHud,readNavigation=()=>null,readConsole=()=>undefined,readMinimap=()=>null,reportLoad=()=>{},requestConsole,consoleControl,requestPause,requestMap,requestGarage,requestBoatGarage,isDialogOpen,bestLap,lost,readRoomPeers=()=>[],roomRegion}) {
   const drawHud=updateHud;
   const automatic=options.quality==='auto';
-  const modestHardware=(navigator.hardwareConcurrency??8)<=4||(navigator.deviceMemory??8)<=4;
+  const hardware=await window.gtGraphics?.resources?.().catch(()=>null);
+  const cores=hardware?.threads??navigator.hardwareConcurrency??8;
+  const modestHardware=cores<=4||(hardware?.totalGB??navigator.deviceMemory??8)<=4;
   const quality=qualityLevels[automatic?(modestHardware?'performance':'balanced'):options.quality];
   function tuneAutomatic(scale){
     if(!automatic)return;
-    options.resolution=modestHardware?720:Math.max(720,Math.min(1080,screen.height||720));
+    options.resolution=1080;
     options.viewDistance=scale<.84||navigator.connection?.saveData?'compact':'standard';
     options.foliageDensity=scale<.84?'low':'normal';
-    options.shadowDetail=scale<.73?'off':'on';
+    // Keep shader keys stable under load. Adapt shadow cadence instead.
+    options.shadowDetail='on';
   }
   tuneAutomatic(1);
   let [visual,trafficModels]=await Promise.all([
     loadVehicleVisual(car,{cockpit:true}),
     course.openWorld?loadTrafficModels():[],
   ]);
-  const renderer=rendererFor(quality,host,!!course.data?.tileSource);
+  const renderer=rendererFor(quality,host,!!course.data?.tileSource,true);
+  const gl=renderer.getContext(),gpuInfo=gl.getExtension('WEBGL_debug_renderer_info');
+  const chip=gpuInfo?String(gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL)):'';
+  const sharedGPU=/Intel|Iris|Vega|Radeon\(TM\) Graphics|SwiftShader/i.test(chip);
+  const smallCache=modestHardware||/SwiftShader/i.test(chip)||(hardware?.freeGB??8)<5;
+  const warmCount=smallCache?3:sharedGPU?4:7;
+  const roomy=!smallCache&&!sharedGPU;
+  options.prefetchBlocks=roomy?32:smallCache?12:18;
   const lighting=hudsonLight(renderer,quality),monitor=watchRenderer(renderer,automatic);
   let suspended=false,recoveryTimer,safeDraw=false;
   renderer.shadowMap.enabled=options.shadowDetail!=='off';
@@ -773,7 +785,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     else frameTimer=setTimeout(()=>frames.port2.postMessage(0),1);
   };
   function graphicsBudget() {
-    if(automatic)return frameBudget(Math.min(120,Math.max(30,options.refreshHint||60)),true);
+    if(automatic)return frameBudget(Math.min(sharedGPU||modestHardware?60:120,Math.max(60,options.refreshHint||60)),true,2/3);
     const selected=Number(options.frameLimit);
     const target=uncapped()?1000:selected===1000?60:selected?Math.min(selected,options.refreshHint??selected):0;
     return frameBudget(target,options.adaptiveResolution==='on');
@@ -1545,10 +1557,10 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       if(blockedFor>(obstacle?.obstacle ? .45:7)){
         trip.avoidEdge(obstacle.from,obstacle.to);blockedFor=0;
       }
-      const manualOverride=!driver.routing||!trip?.drivePath||flight||boat||controlsLocked||input.brake>.1||input.throttle>.2||input.hand||Math.abs(input.steer)>.16;
+      const manualOverride=!driver.status.active||driver.routing&&!trip?.drivePath||flight||boat||controlsLocked||input.brake>.1||input.throttle>.2||input.hand||Math.abs(input.steer)>.16;
       const escape=recovery(state,dt,radar,manualOverride,rearClear);
-      if(escape){resumeUntil=gameTime+5;message('Route assist · backing clear',.4);}
-      driver.status.recovering=gameTime<resumeUntil&&driver.routing;
+      if(escape){resumeUntil=gameTime+6;nextScan=0;message('Drive assist · backing clear',.4);}
+      driver.status.recovering=gameTime<resumeUntil&&driver.status.active;
       const assisted=escape??driver.update(input,state,flight||boat?null:radar,gameTime,!!flight||!!boat||countdown>0,trip);
       if(!flight&&!boat){
         input=assisted;
@@ -1623,6 +1635,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     noticeTime=Math.max(0,noticeTime-dt);
     if(state.impact&&state.impact.id!==lastImpact){
       lastImpact=state.impact.id;
+      if(driver.status.active&&state.impact.kind==='car'){
+        resumeUntil=gameTime+6;driver.realign();nextScan=0;
+      }
       if(open&&state.impact.kind==='car'&&state.impact.speed>=6&&gameTime>=impactCooldown){
         addHeat(state.impact.speed>=15?2:1);
         impactCooldown=gameTime+1.5;
@@ -1656,7 +1671,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       const peers=readRoomPeers();
       if(peers.length&&!otherVehicles)otherVehicles=roomVehicles(scene);
       otherVehicles?.update(peers,roomRegion,position,dt);
-      if(open&&(!automatic||now-lastShadow>=(budget.scale<.85?180:55))&&(!quality.performance||now-lastShadow>=100)&&(Math.hypot(pose.x-shadowX,pose.z-shadowZ)>(flight?23:.95)||Math.abs(pose.yaw-shadowYaw)>.038)){
+      if(open&&(!automatic||now-lastShadow>=(budget.scale<.85?180:sharedGPU?90:55))&&(!quality.performance||now-lastShadow>=100)&&(Math.hypot(pose.x-shadowX,pose.z-shadowZ)>(flight?23:.95)||Math.abs(pose.yaw-shadowYaw)>.038)){
         lastShadow=now;renderer.shadowMap.needsUpdate=true;shadowX=pose.x;shadowZ=pose.z;shadowYaw=pose.yaw;
       }
       if(!safeDraw&&!borrowed&&!flight&&!boat&&!walker?.active&&cameraMode===1)visual.mirrors?.render(renderer,scene,visual.root,gameTime,Math.abs(state.v));
@@ -1745,7 +1760,7 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     setVisual(0,initial);
     if(open){
       reportLoad('interiors');
-      const [rigs=[]]=await Promise.all([cast?.preload(),interiors?.preload?.(state),seats.preload()]);
+      const [rigs=[],canopy]=await Promise.all([cast?.preload(roomy?9:6),prepareCanopy(),interiors?.preload?.(state,warmCount),seats.preload()]);
       // Populate the actual instance attributes before compiling their variants.
       for(let i=0;i<8;i++)traffic.update(0,state,0,0,initial.rain,options.pursuit!=='off');
       if(interiors?.nearby)camera.layers.enable(6);
@@ -1754,11 +1769,12 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
       setVisual(0,initial);
       await Promise.all([settleModels(),preloadStock(scene,camera.position)]);
       reportLoad('shaders');
-      await lighting.warm?.(scene,camera,[...rigs,...(interiors?.prepared?.()??[])]);
+      await lighting.warm?.(scene,camera,[canopy,...rigs,...(interiors?.prepared?.()??[])],smallCache?24:sharedGPU?48:128);
       // Exercise actual skinned color and shadow variants before displaying
       // the world. These rigs remain in the pool until normal spawning.
-      if(rigs.length){
+      if(rigs.length||canopy.children.length){
         const group=new THREE.Group();
+        group.add(canopy);
         group.position.set(state.x,state.road?.y??0,state.z);
         scene.add(group);
         const visibility=rigs.map(root=>root.visible);
@@ -1768,18 +1784,33 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
           lighting.draw(scene,camera,initial.fog,0);
         }finally{
           group.removeFromParent();group.clear();
+          for(const instance of canopy.children)instance.dispose();
           rigs.forEach((root,i)=>root.visible=visibility[i]);
           renderer.shadowMap.needsUpdate=true;
         }
       }
+      cast?.update(.001,state,false,null,interiors?.lobby,traffic?.cars,state);
       const orientation=camera.quaternion.clone();
       try{
-        for(const angle of [Math.PI/2,Math.PI,-Math.PI/2]){
+        for(const angle of [Math.PI/2,Math.PI,-Math.PI/2,0]){
           await new Promise(resolve=>requestAnimationFrame(resolve));
           camera.quaternion.copy(orientation);camera.rotateY(angle);
+          traffic.render(state,world.night,camera);
           lighting.draw(scene,camera,initial.fog,0);
         }
       }finally{camera.quaternion.copy(orientation);camera.updateMatrixWorld();}
+      // Keep the first drive from queuing behind the four startup views.
+      if(gl.fenceSync&&!gl.isContextLost()){
+        const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+        if(fence){
+          gl.flush();
+          const until=performance.now()+8000;
+          try{
+            while(performance.now()<until&&!gl.isContextLost()&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)
+              await new Promise(resolve=>setTimeout(resolve,16));
+          }finally{gl.deleteSync(fence);}
+        }
+      }
     }
     reportLoad('finalize');
     if(course.data?.tileSource)await world.precompile?.(camera);

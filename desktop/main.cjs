@@ -36,6 +36,12 @@ if(process.platform==='win32'){
     if(readFileSync(file,'utf8').trim()==='d3d11on12')selected='d3d11on12';
   }catch(error){if(error.code!=='ENOENT')console.warn('Graphics preference unavailable');}
   if(!app.commandLine.hasSwitch('use-angle'))app.commandLine.appendSwitch('use-angle',selected);
+  ipcMain.handle('gt-resources', event=>{
+    if(event.sender!==gameWindow?.webContents||event.senderFrame!==event.sender.mainFrame||
+       !event.senderFrame.url.startsWith(origin+'/'))throw Error('Unknown graphics caller');
+    const os=require('node:os');
+    return {threads:os.availableParallelism(),totalGB:Math.ceil(os.totalmem()/2**30),freeGB:Math.floor(os.freemem()/2**30)};
+  });
   ipcMain.handle('gt-graphics', (event,value)=>{
     if(event.sender!==gameWindow?.webContents||event.senderFrame!==event.sender.mainFrame||
         !event.senderFrame.url.startsWith(origin+'/'))throw Error('Unknown graphics settings caller');

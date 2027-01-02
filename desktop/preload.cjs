@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('gtGraphics', {
+  resources: () => ipcRenderer.invoke('gt-resources'),
   read: () => ipcRenderer.invoke('gt-graphics'),
   save: value => ipcRenderer.invoke('gt-graphics',value),
 });

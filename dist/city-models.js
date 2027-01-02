@@ -139,6 +139,24 @@ export function streetDetails(tile,data,parent,course){
   }
 }
 
+// Dense downtown spawns can be miles from the first detailed tree.
+// Use the same instancing and shadow variants as the streamed stands.
+export async function prepareCanopy(){
+  const group=new T.Group();
+  if(typeof document==='undefined')return group;
+  const materials=new Set();
+  const trees=await Promise.all(['common_tree_1','pine_1'].map(model));
+  for(const source of trees)source?.scene.traverse(o=>{
+    if(!o.isMesh||materials.has(o.material))return;
+    materials.add(o.material);
+    const mesh=new T.InstancedMesh(o.geometry,o.material,1);
+    mesh.castShadow=mesh.receiveShadow=true;
+    mesh.frustumCulled=false;
+    group.add(mesh);
+  });
+  return group;
+}
+
 export function treeStand(group,positions,parts){
   if(typeof document==='undefined')return;
   const batches=new Map();

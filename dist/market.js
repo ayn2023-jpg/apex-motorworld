@@ -52,6 +52,11 @@ function trim(){
    if(!e.users&&e.asset){cache.delete(k);e.asset.dispose();}
  }
 }
+export async function settleRetail(){
+ const until=performance.now()+12000;
+ while((running||waiting.length)&&performance.now()<until)
+   await new Promise(resolve=>setTimeout(resolve,20));
+}
 function pump(){
  if(!waiting.length||running>=2)return;
  running++;

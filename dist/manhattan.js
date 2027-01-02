@@ -1817,7 +1817,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   // Complete the surrounding blocks before exposing the first frame. Limit
   // district decodes to two at a time, including the next ring of streets.
   const startTiles=tilesNear(origin,meta.tileSize*4).sort((a,b)=>a.distance-b.distance)
-    .slice(0,data.leftHandTraffic?9:25);
+    .slice(0,data.leftHandTraffic?9:options.prefetchBlocks??25);
   async function prepareBlocks(){
     while(startTiles.length){
       await load(startTiles.shift());
@@ -1948,7 +1948,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
           if(item.trees)item.trees.visible=(!flying||altitude<120)&&item.distance<(rich?1120:high?760:490)*viewScale;
           if(item.props)item.props.visible=streetLevel&&item.distance<(rich?860:high?570:420)*viewScale;
           if(coarseFlight&&item.buildings)item.buildings.visible=false;
-          if(!item.task&&item.distance>detailedRange+1200) {
+          if(!item.task&&item.distance>detailedRange+(flying?1200:Math.max(720,meta.tileSize*3))) {
             setCoverage(item,false);
             resident.delete(item);
             if(item.trees)item.trees.userData.retired=true;

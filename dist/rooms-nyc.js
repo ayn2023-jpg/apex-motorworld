@@ -1,5 +1,6 @@
+import {settleRetail} from './market.js';
 import {settleModels} from './city-models.js';
-import {dressFloor,settleFinishes} from './surface-library.js';
+import {dressFloor,settleFinishes,clearFinishes} from './surface-library.js';
 import {validatePassages} from './frontage-plan.js';
 import {windowDebris} from './window-debris.js';
 import {expose,cutAt,frontWall,mountDoors,animateDoors,cabin} from './city-front.js';
@@ -191,7 +192,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
   // Only the active storefront cuts the survey mesh. Keep nearby furnished
   // lobbies hidden until selected, preserving their shared GLB resources.
   const lobbies=new Map();
-  const limit=globalThis.navigator?.deviceMemory<=4?2:4;
+  let limit=globalThis.navigator?.deviceMemory<=4?2:4;
   let disposed=false,pendingSite,cacheEnabled=false;
   function cacheLobby(site,next){
     const root=next.room.root;
@@ -213,18 +214,22 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     try{site.levels=floorsFor(site);cacheLobby(site,construct(1,site));}
     catch(e){site.retryAfter=performance.now()+10000;console.warn('Lobby preload',site.id,e.message);}
   }
-  async function preload(p){
+  async function preload(p,capacity=limit){
     try{
       await Promise.all([prepareFurniture(),course.data?.leftHandTraffic?null:loadFloors()]);
       ready=cacheEnabled=true;
     }catch(e){console.warn('Interior library',e);return;}
     const eye={x:p.x,z:p.z,y:p.road?.y??p.y};
     const near=scanStreet(eye,false,true);
+    limit=capacity;
+    const dx=Math.sin(p.yaw||0),dz=Math.cos(p.yaw||0);
+    const score=a=>Math.hypot(a.x-p.x,a.z-p.z)-.48*((a.x-p.x)*dx+(a.z-p.z)*dz);
+    near.sort((a,b)=>score(a)-score(b));
     for(const site of near.slice(0,limit)){
       await new Promise(resolve=>requestAnimationFrame(resolve));
       stageLobby(site);
     }
-    await Promise.all([settleModels(),settleFinishes()]);
+    await Promise.all([settleModels(),settleFinishes(),settleRetail()]);
   }
   function takeFloor(n,site){
     if(n===1&&lobbies.has(site)){
@@ -306,7 +311,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     if(active)return;
     debris.tick(dt);
     scan-=dt;
-    if(scan<=0){scanStreet({x:p.x,z:p.z,v:p.v,y:p.road?.y??p.y},true);scan=.21;}
+    if(scan<=0){scanStreet({x:p.x,z:p.z,v:p.v,y:p.road?.y??p.y,yaw:p.yaw},true);scan=.21;}
     for(const [a,{g}] of doorways)animateDoors(g,a.passing>performance.now(),dt);
     if(preview)room.tick(dt);
   }
@@ -314,7 +319,9 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     const data=course.data?.usingSurvey?course.data.survey:course.data;
     const reach=driving?Math.min(68,38+Math.abs(p.v||0)*.9):38;
     const candidates=[];
-    const radius=startup?120:reach+32;
+    const speed=Math.abs(p.v||0),fast=driving&&speed>17;
+    const radius=startup?185:reach+(fast?65:32);
+    const forwardX=Math.sin(p.yaw||0),forwardZ=Math.cos(p.yaw||0);
     const found=new Set(),size=data?.meta?.tileSize??240;
     let best=Infinity;nearest=null;
     for(const [tile,site] of sites.get(data)??[]){
@@ -323,7 +330,8 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       for(const a of site.doors){
         const dist=Math.hypot(p.x-a.x,p.z-a.z);
         if(dist>radius||Math.abs(p.y-a.y)>6)continue;
-        if(ready&&local(a,p)[1]>-.35)candidates.push({a,dist});
+        const ahead=(a.x-p.x)*forwardX+(a.z-p.z)*forwardZ;
+        if(ready&&(!fast||ahead>0)&&local(a,p)[1]>-.35)candidates.push({a,dist:dist-(fast?.45*ahead:0)});
         if(dist>reach)continue;
         found.add(a);
         const score=dist-(a===preview&&dist>5?Math.min(driving?6:1.5,dist*.28):0);
@@ -339,7 +347,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     if(ready&&best<reach-9&&!room&&nearest&&!(nearest.retryAfter>performance.now())&&(!driving||stable||best<7)){
       const site=nearest;
       const mount=()=>{
-        if(active||room||nearest!==site)return;
+        if(disposed||site.unloaded||active||room||nearest!==site)return;
         queued=null;
         site.levels=floorsFor(site);
         try{
@@ -353,7 +361,13 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
       if(driving&&!lobbies.has(site)&&globalThis.requestIdleCallback){
         if(queued!==site){
           queued=site;
-          requestIdleCallback(()=>{if(queued===site)mount();},{timeout:130});
+          requestIdleCallback(deadline=>{
+            if(queued!==site)return;
+            // Skip an obsolete high-speed preview if the frame has no idle
+            // time. Walking and slow approach still mount immediately.
+            if(fast&&!lobbies.has(site)&&deadline.timeRemaining()<4){queued=null;return;}
+            mount();
+          },{timeout:130});
         }
       }else mount();
     }
@@ -709,7 +723,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
   function dispose(){
     disposed=true;
     for(const site of lobbies.keys())site.evict();
-    leave();debris.dispose();glass.dispose();plaster.map?.dispose();plaster.dispose();shell.material.dispose();unit.dispose();paint.dispose();
+    leave();clearFinishes();debris.dispose();glass.dispose();plaster.map?.dispose();plaster.dispose();shell.material.dispose();unit.dispose();paint.dispose();
     for(const list of library.values())for(const {geo} of list)geo.dispose();
     for(const m of palette.values())m.dispose();
     library.clear();state.clear();palette.clear();

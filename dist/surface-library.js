@@ -49,10 +49,35 @@ function pump(){
   else if(globalThis.requestIdleCallback)requestIdleCallback(next,{timeout:260});
   else setTimeout(next,32);
 }
+// Materials are immutable apart from the initial image upload. Keep recently
+// used finishes resident across doorway swaps. Never evict a live reference.
+const finishes=new Map();
+let cachedBytes=0;
+function trimFinishes(force=false){
+  const cap=(globalThis.navigator?.deviceMemory<=4?12:30)*1024*1024;
+  for(const [id,e] of finishes){
+    if(e.refs)continue;
+    if(!force&&e.bytes&&cachedBytes<=cap)continue;
+    finishes.delete(id);cachedBytes-=e.bytes;
+    e.cancel.abort();e.map.image?.close?.();e.map.dispose();
+  }
+}
+export function clearFinishes(){trimFinishes(true);}
+function retain(room,id,e){
+  finishes.delete(id);finishes.set(id,e);e.refs++;
+  let live=true;
+  room.resources.push({dispose(){
+    if(!live)return;
+    live=false;e.refs--;trimFinishes();
+  }});
+  return e.map;
+}
 export function finishMap(room,kind,isRough=false){
   const normal=isRough==='normal';
   const name=surfaceId(room.key,kind);
   if(isRough===true&&!rough.has(name))return null;
+  const id=(normal?'n':isRough?'r':'c')+name;
+  if(finishes.has(id))return retain(room,id,finishes.get(id));
   const map=new T.Texture();
   map.name=name;
   map.wrapS=map.wrapT=T.RepeatWrapping;
@@ -61,7 +86,8 @@ export function finishMap(room,kind,isRough=false){
   const ctx=canvas.getContext('2d');ctx.fillStyle=normal?'#8080ff':'#edeae6';ctx.fillRect(0,0,1,1);
   map.image=canvas;map.needsUpdate=true;map.flipY=false;
   const cancel=new AbortController();
-  room.resources.push({dispose(){cancel.abort();map.image?.close?.();map.dispose();}});
+  const entry={map,cancel,bytes:0,refs:0};
+  retain(room,id,entry);
   jobs.push(async()=>{
     if(cancel.signal.aborted)return;
     try{
@@ -70,6 +96,8 @@ export function finishMap(room,kind,isRough=false){
       const bitmap=await createImageBitmap(await res.blob(),{imageOrientation:'flipY',colorSpaceConversion:isRough?'none':'default'});
       if(cancel.signal.aborted){bitmap.close();return;}
       map.dispose();map.image=bitmap;map.needsUpdate=true;
+      entry.bytes=bitmap.width*bitmap.height*6;
+      cachedBytes+=entry.bytes;trimFinishes();
     }catch(e){if(!cancel.signal.aborted)throw e;}
   });
   pump();

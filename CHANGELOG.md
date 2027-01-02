@@ -1,5 +1,11 @@
 # GT 1:1 changelog
 
+## 1.10.27 · Astoria
+
+- Startup now warms nearby interiors, street textures and driver shaders. The cache adapts to available memory and graphics hardware. Auto targets 1080p and scales under load.
+- Cruise and route guidance start passing earlier when the adjacent lane is clear. After contact they can check behind, back up a short distance and retry a pass.
+- Frame rates depend on hardware. Some shader and streaming pauses remain on integrated graphics.
+
 ## 1.10.26 · SoHo
 
 - Prepare nearby streets, interior layouts, furniture, pedestrian rigs and lighting before the first drive. Show seven loading stages.

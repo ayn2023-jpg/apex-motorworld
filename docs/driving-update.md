@@ -1,9 +1,7 @@
-## GT 1:1 SoHo · 1.10.26
+# GT 1:1 · Astoria 1.10.27
 
-[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.26/Grand.Touring.Setup.exe) or open **Settings → Windows updates**.
+[Download Windows Setup](https://github.com/ayn2023-jpg/apex-motorworld/releases/download/grand-touring-v1.10.27/Grand.Touring.Setup.exe) or check for updates in the game.
 
-- **Before driving**, the loading screen shows seven stages as the game prepares streets, nearby rooms, pedestrians and lighting. Expect a longer first load.
-- **Inside cafés**, look for textured wooden tables and upholstered seating. Apartments also have new dining and coffee tables.
-- **While travelling**, the game keeps a small cache of nearby lobbies and reuses traffic graphics when road data changes. Distant districts continue streaming. Busy areas can still hitch on integrated graphics.
-
-[Model credits](https://github.com/ayn2023-jpg/apex-motorworld/blob/windows-installer/dist/assets/city/SoHo-sources.md)
+- Startup now warms nearby interiors, street textures and driver shaders. The cache adapts to available memory and graphics hardware. Auto targets 1080p and scales under load.
+- Cruise and route guidance start passing earlier when the adjacent lane is clear. After contact they can check behind, back up a short distance and retry a pass.
+- Frame rates depend on hardware. Some shader and streaming pauses remain on integrated graphics.
