@@ -1,5 +1,11 @@
 # GT 1:1 changelog
 
+## 1.10.26 · SoHo
+
+- Prepare nearby streets, interior layouts, furniture, pedestrian rigs and lighting before the first drive. Show seven loading stages.
+- Reuse furnished lobbies and the traffic fleet across blocks. Stagger distant vehicle terrain samples.
+- Add five textured Poly Haven models for café and apartment seating and tables.
+
 ## 1.10.25 · Tribeca
 
 - Interior floor and wall palettes, café placement, stair and escalator contact and adjacent floor staging.

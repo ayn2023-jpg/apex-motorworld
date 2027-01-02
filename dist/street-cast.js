@@ -355,7 +355,8 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
     hiding=hide;lobby=preview;tickLitter(Math.min(.065,dt));
     const map=data();
     if(camera&&!interior&&!hide&&map?.getCell&&map.getHeight){
-      const key=Math.floor(p.x/16)+','+Math.floor(p.z/16);
+      const stride=Math.abs(p.v)>23?32:16;
+      const key=stride+':'+Math.floor(p.x/stride)+','+Math.floor(p.z/stride);
       rescan-=dt;
       if(key!==block||survey!==map||rescan<0){
         block=key;survey=map;rescan=anchors.length?4:1;
@@ -568,5 +569,17 @@ export function streetCast({crowds=true,scene,renderer,camera,course,audio,dispo
       if(voice<=0){audio.shout(a.female,3,a);voice=2;}
     }
   }
-  return {setStains,setFirearms,pickup,impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;requests.abort();setFirearms(false);litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
+  async function preload(){
+    if(!crowds||!camera)return;
+    while(pool.length<6&&!disposed){
+      try{
+        const a=await acquire(null,true);
+        if(!a)break;
+        if(disposed){remove(a);break;}
+        pool.push(a);
+      }catch(e){console.warn('Pedestrian preload',e);break;}
+    }
+    return pool.map(a=>a.root);
+  }
+  return {preload,setStains,setFirearms,pickup,impacts,acquire,remove,clearBehind(x,z,y){return !actors.some(a=>Math.abs(a.root.position.y-y)<2&&Math.hypot(a.root.position.x-x,a.root.position.z-z)<1.75);},density(value){density=value;},update,shot,dispose(){disposed=true;requests.abort();setFirearms(false);litter.splice(0).forEach(s=>s.obj.removeFromParent());actors.forEach(remove);pool.forEach(remove);pool.length=actors.length=0;}};
 }

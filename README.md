@@ -7,11 +7,11 @@ GT 1:1 is an open-world driving and flight app. Under **Drive**, choose **World*
 - **Garage** includes the van, Bentley Mulliner, Lotus 77, Mercedes-Benz EQS, Mercedes-AMG GT, Ford Mustang, Nissan Titan, Tesla Model X, and Toyota Supra.
 - **Settings → Windows updates** checks the installed version against GitHub and can install and restart when a newer release is available.
 
-### Tribeca · 1.10.25
+### SoHo · 1.10.26
 
 [Install GT 1:1 on Windows](https://github.com/ayn2023-jpg/apex-motorworld/releases/latest/download/Grand.Touring.Setup.exe) and open **GT 1-1** from Start. If a previous update kept looping, close the game and run Setup once. Use the same install folder to keep your settings. A downloaded preview ZIP can stay closed.
 
-Tribeca continues the original 1.9.32 game. The installer bundles the desktop runtime, nine full-detail imported cars, NYC survey and seven Japanese regions. A single indexed archive serves the original 12,364 survey tiles. The separate native preview is excluded.
+SoHo continues the original 1.9.32 game. The installer bundles the desktop runtime, nine full-detail imported cars, NYC survey and seven Japanese regions. A single indexed archive serves the original 12,364 survey tiles. The separate native preview is excluded.
 
 | Action | Control |
 | --- | --- |

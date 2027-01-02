@@ -27,6 +27,8 @@ import { readController } from './controller.js';
 import {setModelXDoors} from './vehicle-trim.js';
 import {createWalker} from './on-foot.js';
 import {actionFX} from './action-fx.js';
+import {preloadStock} from './hudson-props.js';
+import {settleModels} from './city-models.js';
 import {streetCast} from './street-cast.js';
 import {holdDoor,poseGear} from './aim-rig.js';
 import {hudsonLight} from './hudson-light.js';
@@ -454,7 +456,9 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
   let effects=makeVehicleEffects(scene,quality,{...visual,car});
   let lamps=makeLamps(scene,visual);
   const trafficRoot=new THREE.Group();scene.add(trafficRoot);
-  const createTraffic=()=>makeTraffic(trafficRoot,course,quality,options.traffic,world.night,trafficModels,audio,camera);
+  const trafficFleet={root:new THREE.Group()};
+  if(open)scene.add(trafficFleet.root);
+  const createTraffic=()=>makeTraffic(trafficRoot,course,quality,options.traffic,world.night,trafficModels,audio,camera,trafficFleet);
   let activeTraffic=open?createTraffic():null,trafficGraph=course.data?.traffic,
     trafficCenter=null,trafficRegion=course.data?.usingSurvey;
   const traffic=open?new Proxy({},{get:(_,prop)=>activeTraffic[prop]}):null;
@@ -1736,9 +1740,48 @@ export async function makeSession({host,course,car,audio,options,updateHud,readN
     audio.dispose();
   }
   try {
-    reportLoad('finalize');
     resize();
-    setVisual(0,raceWeather(options.weather,course.spec.weather,0));
+    const initial=raceWeather(options.weather,course.spec.weather,0);
+    setVisual(0,initial);
+    if(open){
+      reportLoad('interiors');
+      const [rigs=[]]=await Promise.all([cast?.preload(),interiors?.preload?.(state),seats.preload()]);
+      // Populate the actual instance attributes before compiling their variants.
+      for(let i=0;i<8;i++)traffic.update(0,state,0,0,initial.rain,options.pursuit!=='off');
+      if(interiors?.nearby)camera.layers.enable(6);
+      camera.userData.cloudFlight=!!lighting.volumes;
+      camera.userData.groundClouds=true;
+      setVisual(0,initial);
+      await Promise.all([settleModels(),preloadStock(scene,camera.position)]);
+      reportLoad('shaders');
+      await lighting.warm?.(scene,camera,[...rigs,...(interiors?.prepared?.()??[])]);
+      // Exercise actual skinned color and shadow variants before displaying
+      // the world. These rigs remain in the pool until normal spawning.
+      if(rigs.length){
+        const group=new THREE.Group();
+        group.position.set(state.x,state.road?.y??0,state.z);
+        scene.add(group);
+        const visibility=rigs.map(root=>root.visible);
+        try{
+          for(const root of rigs){root.visible=true;group.add(root);}
+          renderer.shadowMap.needsUpdate=true;
+          lighting.draw(scene,camera,initial.fog,0);
+        }finally{
+          group.removeFromParent();group.clear();
+          rigs.forEach((root,i)=>root.visible=visibility[i]);
+          renderer.shadowMap.needsUpdate=true;
+        }
+      }
+      const orientation=camera.quaternion.clone();
+      try{
+        for(const angle of [Math.PI/2,Math.PI,-Math.PI/2]){
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          camera.quaternion.copy(orientation);camera.rotateY(angle);
+          lighting.draw(scene,camera,initial.fog,0);
+        }
+      }finally{camera.quaternion.copy(orientation);camera.updateMatrixWorld();}
+    }
+    reportLoad('finalize');
     if(course.data?.tileSource)await world.precompile?.(camera);
     if(course.data?.tileSource&&world.render)world.render(camera,()=>lighting.draw(scene,camera));
     else lighting.draw(scene,camera);

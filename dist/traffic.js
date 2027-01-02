@@ -393,7 +393,7 @@ function drawSignals(scene,course,nearSignal) {
   return renderHeads;
 }
 
-export function makeTraffic(scene,course,quality,setting,night=false,assets=[],audio=null,camera=null) {
+export function makeTraffic(scene,course,quality,setting,night=false,assets=[],audio=null,camera=null,fleet=null) {
   const target=trafficSettings[setting]?.cars??trafficSettings.normal.cars;
   const max=Math.round(target*Math.min(1.23,quality.scenery+.23));
   const graph=course.data?.traffic,streaming=course.data.live&&!course.data.usingSurvey;
@@ -418,12 +418,17 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   const compatible=(kind,route)=>kind==='semi'?route.highway||route.width>=8.2:
     kind==='bus'?route.width>=(route.highway?6:6.8):route.width>=4.4;
   const trafficSpeed=route=>route.limit;
+  if(fleet)fleet.root.visible=false;
   if(!graph?.edges?.length)return {update(){},render(){},contact(){return null;},crossedRed(){return false;},inSight(){return false;},reset(){},get count(){return 0;}};
   const rng=random(527199);
   const adjacent=new Map(),incoming=new Map(),near=new Map();
   const actorCells=new Map(),actorCellSize=48;
   const routes=[],routeByKey=new Map();
-  const renderPool=assets.length?drawPool(scene,max+responseSize[6]+1,night,assets):()=>{};
+  // Road graphs can change every few blocks. The fleet and its compiled
+  // materials belong to the session and do not depend on graph topology.
+  const renderPool=assets.length?(fleet?(fleet.render??=drawPool(fleet.root,max+responseSize[6]+1,night,assets)):
+    drawPool(scene,max+responseSize[6]+1,night,assets)):()=>{};
+  if(fleet)fleet.root.visible=true;
   let countLimit=assets.length?max:0;
   const signalBuckets=new Map(),signalAt=new Set(),arms=new Map();
   let lastSeen=null,clock=0,serial=0,pursuitLevel=0,dispatchTime=-Infinity,roadWetness=0;
@@ -1085,7 +1090,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
   }
 
   const interval=.05;
-  let ready=false,acc=0,refresh=.4;
+  let ready=false,acc=0,refresh=.4,rideStep=0;
   function crossedRed(player,time,airborne) {
     const before=previousPosition;
     previousPosition=airborne?null:{x:player.x,z:player.z};
@@ -1139,6 +1144,7 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
     }
     acc=Math.min(.18,acc+dt);refresh+=dt;
     while(acc>=interval){
+      rideStep++;
       indexActors();
       for(let i=npcs.length-1;i>=0;i--){
         const n=npcs[i];
@@ -1157,7 +1163,13 @@ export function makeTraffic(scene,course,quality,setting,night=false,assets=[],a
             n.wheelAngle=steerRack(rack,n.wheelAngle??0,clamp(angle/rack.lock,-1,1),rack.lock,
               Math.abs(n.speed),interval,tuneOptions.steering.choices[tune.steering].factor,0,'standard');
           }
-          ride(n,interval);
+          // Nearby contact stays at the physics rate. Stagger distant road
+          // height probes and integrate the elapsed time in one sample.
+          n.rideTime=(n.rideTime??0)+interval;
+          if(!camera||Math.abs(n.x-player.x)+Math.abs(n.z-player.z)<115||
+             (rideStep+n.id)%4===0||n.rideTime>=interval*4){
+            ride(n,n.rideTime);n.rideTime=0;
+          }
         }
       }
       acc-=interval;

@@ -4,12 +4,21 @@ import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 
 const loader=new GLTFLoader(),stock=new Map();
+export async function settleModels(){
+  await Promise.all([...stock.values()]);
+}
 const streetSites=new Set();
 export function model(name){
   if(!stock.has(name)){
     const url=new URL('./assets/'+(name.startsWith('handheld/')?name:'city/'+name)+'.glb',import.meta.url);
     stock.set(name,loader.loadAsync(url.href).then(({scene})=>{
       if(name.startsWith('handheld/'))finishItem(scene,name);
+      // Expose the dark walnut grain under the room's indirect lighting.
+      if(name.startsWith('round_wooden_table_')){
+        const finishes=new Set();
+        scene.traverse(o=>{if(o.isMesh)for(const m of [].concat(o.material))finishes.add(m);});
+        for(const m of finishes)m.color.multiplyScalar(name.endsWith('02')?3.1:2.1);
+      }
       const bounds=new T.Box3().setFromObject(scene);
       const size=bounds.getSize(new T.Vector3());
       const center=bounds.getCenter(new T.Vector3());
@@ -57,7 +66,7 @@ export function placeModel(root,name,x,z,width,y=0,yaw=0,ready){
     group.scale.setScalar(width/Math.max(size.x,size.z));
     group.add(child);
     group.traverse(o=>o.layers.mask=root.layers.mask);
-    if(root.userData.floorKey&&!ready&&!clearSpace(root,group,size,root.userData.floorKey,/desk$|chair|table|counter|sofa|divider|blinds|board|lamp/.test(name)))return;
+    if(root.userData.floorKey&&!ready&&!clearSpace(root,group,size,root.userData.floorKey,/desk$|chair|table|counter|sofa|divider|blinds|board|lamp/i.test(name)))return;
     const height=group.userData.fitHeight;
     if(height>0&&size.y>0)group.scale.y=height/size.y;
     ready?.(group,size);group.userData.align?.();delete group.userData.align;

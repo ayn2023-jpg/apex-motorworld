@@ -20,6 +20,14 @@ for(let i=0;i<24;i++){
  const m=new T.Mesh(g,new T.MeshBasicMaterial({side:T.DoubleSide}));registerShell(m);carveDoorways(g,tile,data);
  const n=new T.Vector3(Math.sin(angle),0,Math.cos(angle)),p=n.clone().multiplyScalar(2);
  const step=(z,y=p.y)=>rooms.move(p.clone(),z===undefined?p:p.copy(n).multiplyScalar(z).setY(y),.2);
+ if(!i){
+   await rooms.preload(p);
+   const lobby=rooms.lobby;assert.ok(lobby,'spawn lobby ready before gameplay');
+   rooms.drive(n.clone().multiplyScalar(55),.5);
+   assert.equal(rooms.nearby,false);assert.equal(lobby.root.parent,null);
+   assert.ok(rooms.prepared().includes(lobby.root));
+   rooms.drive(p,.5);assert.equal(rooms.lobby,lobby,'reuse furnished lobby');
+ }
  step();await new Promise(r=>setImmediate(r));step();step();assert.ok(rooms.lobby,'preview '+i);
  assert.equal(new T.Raycaster(p.clone().setY(1.45),n.clone().negate(),0,4).intersectObject(m).length,0);
  assert.ok(m.geometry.attributes.uv.array.every(Number.isFinite));
@@ -46,7 +54,7 @@ for(let i=0;i<24;i++){
    }
  }
  step(-.4);assert.ok(step(2).exited);rooms.drive(n.clone().multiplyScalar(55),.5);
- assert.equal(rooms.nearby,false);releaseDoorways(tile,data);assert.equal(m.geometry,g);
+ assert.equal(rooms.nearby,false);releaseDoorways(tile,data);assert.equal(rooms.prepared().length,0);assert.equal(m.geometry,g);
  assert.equal(scene.children.length,base);m.material.dispose();g.dispose();
 }
 rooms.dispose();assert.equal(scene.children.length,0);console.log('24 entrances and unloads, angled cuts, 3/60 floor round trips passed.');

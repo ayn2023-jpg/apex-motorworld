@@ -279,7 +279,35 @@ export function hudsonLight(renderer,quality={}){
       pass(3,hdr,null,up[0]);
     }finally{renderer.setRenderTarget(null);ocean.seaScreen.value=0;}
   }
-  return {draw,volumes:true,setBudget(scale){quality={...quality,performance:basePerformance||scale<.86};if(quality.performance)u.gather.value=false;},dispose(){
+  async function warm(scene,camera,roots=[]){
+    const before=renderer.getRenderTarget();
+    // Compile against the actual linear HDR target, including hidden lobbies.
+    try{
+      renderer.setRenderTarget(hdr);
+      await renderer.compileAsync(scene,camera);
+      for(const root of roots)await renderer.compileAsync(root,camera,scene);
+      // Upload nearby wall and floor maps now instead of stalling when a
+      // doorway first enters view. Bound extra GPU residency on small cards.
+      const textures=new Set();
+      for(const root of roots)root.traverse(o=>{
+        if(!o.isMesh||o.isSkinnedMesh)return;
+        for(const m of [].concat(o.material)){
+          for(const t of [m.map,m.normalMap,m.roughnessMap]){
+            if(t?.image?.width>1&&!t.isRenderTargetTexture)textures.add(t);
+          }
+        }
+      });
+      let remaining=32*1024*1024;
+      for(const texture of textures){
+        const bytes=texture.image.width*texture.image.height*16/3;
+        if(!Number.isFinite(bytes)||bytes>remaining)continue;
+        remaining-=bytes;renderer.initTexture(texture);
+      }
+      // Resolve lazy driver reflection before the first interactive frame.
+      for(const program of renderer.info.programs??[])program.getUniforms();
+    }finally{renderer.setRenderTarget(before);}
+  }
+  return {draw,warm,volumes:true,setBudget(scale){quality={...quality,performance:basePerformance||scale<.86};if(quality.performance)u.gather.value=false;},dispose(){
     noise.dispose();
     for(const obj of [hdr,snapshot,gi,fogGrid,clouds,history,...down,...up,...materials,quad.geometry])obj.dispose();
     ocean.screenScene.value=ocean.screenDepth.value=null;

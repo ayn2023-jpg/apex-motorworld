@@ -24,7 +24,7 @@ export function furnishFloor(r,a,n,box,fill){
     mesh.material=r.plaster;
     r.objects.push({x,z,d:width,w:depth});
   };
-  const heights={'cafe-table':.79,'cafe-counter':1.01,'cafe-pendant-lamp':1.17,'office-desk':.76};
+  const heights={round_wooden_table_01:.79,round_wooden_table_02:.79,modern_coffee_table_01:.41,dining_table:.76,'cafe-counter':1.01,'cafe-pendant-lamp':1.17,'office-desk':.76};
   const prop=(name,x,z,width,y=0,yaw=0)=>{
     const group=placeModel(root,name,x,z,width,y,yaw);
     if(group&&heights[name])group.userData.fitHeight=heights[name];
@@ -123,16 +123,16 @@ export function furnishFloor(r,a,n,box,fill){
       prop('menu-board',x,-2.24,.85,.83,-s*Math.PI/2);
       for(let z=-4;z>-d+9;z-=3.52+.16*variant){
         const u=s*3.1;
-        const table=prop('cafe-table',u,z,1.08),settings=[];block(u,z,1.12,1.12);
+        const table=prop(variant%2?'round_wooden_table_02':'round_wooden_table_01',u,z,1.08),settings=[];block(u,z,1.12,1.12);
         for(const dir of [-1,1]){
           if(z===-4||variant===2){
-            prop('sofa_double',u,z+dir*1.08,1.66,0,dir*Math.PI/2);
+            prop('Sofa_01',u,z+dir*1.08,1.66,0,dir>0?Math.PI:0);
             block(u,z+dir*1.08,1.66,.9);
           }else prop('environment_stool',u,z+dir*.97,.57);
           settings.push(prop('environment_plate',u,z+dir*.29,.29,.79));
           settings.push(prop('cutlery-set',u+.265,z+dir*.27,.17,.8));
         }
-        slot(root,'dining',u-.35,.8,z+.26,.26,.31);
+        // Keep the round rim clear of overhanging dishes.
         settings.push(prop('condiment-bottles',u-.31,z,.2,.8),prop('napkin-dispenser',u+.31,z,.21,.8));
         onTop(table,settings);
         prop('cafe-pendant-lamp',u,z,.62,h-1.18);
@@ -153,12 +153,12 @@ export function furnishFloor(r,a,n,box,fill){
         for(const b of content.userData.footprints??[]){
           (root.userData.footprints??=[]).push({...b,x:b.x+x,z:b.z+z});
         }
-        const coffee=prop('coffee_table',x,z-3.25,.84);
-        block(x,z-3.25,.84,.62);
+        const coffee=prop('modern_coffee_table_01',x,z-3.25,1.04,0,Math.PI/2);
+        block(x,z-3.25,1.04,.52);
         const book=tabletop(r,root,'home',r.key,x,z-3.28,.41,.17);
         onTop(coffee,[book?.node]);
-        prop('dining-table',x+side*2.67,z-1.45,1.04);
-        block(x+side*2.67,z-1.45,1.04,.84);
+        prop('dining_table',x+side*2.67,z-1.45,1.32);
+        block(x+side*2.67,z-1.45,1.32,.82);
         for(const list of ['objects','sockets','portables'])for(const o of suite[list])r[list].push({...o,x:o.x+x,z:o.z+z});
         wall(x,z-8.5,7.8,.12);
         // Shared wet wall and a screen with a walkable opening to the washroom.
@@ -188,7 +188,7 @@ export function mallProps(r){
   for(const s of [-1,1]){
     if(d>31&&w>=15){
       const u=s*(w-6.78);
-      placeModel(root,'cafe-table',u,-d+3,1.03);
+      placeModel(root,'round_wooden_table_01',u,-d+3,1.03);
       for(const end of [-1,1])placeModel(root,'bar-stool',u+end*.89,-d+3,.48);
       r.objects.push({x:u,z:-d+3,d:2.36,w:1.1});
     }

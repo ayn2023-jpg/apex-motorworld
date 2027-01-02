@@ -1814,8 +1814,18 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
   const airportTraffic=makeAirports(scene,course);
   makeBridgeProps(scene,course);
   const nearby=surrounding(origin);
-  const [airports]=await Promise.all([airportTraffic,...nearby.map(load)]);
-  if(!nearby[0]?.group)await Promise.all(nearby.filter(item=>!item.group).map(load));
+  // Complete the surrounding blocks before exposing the first frame. Limit
+  // district decodes to two at a time, including the next ring of streets.
+  const startTiles=tilesNear(origin,meta.tileSize*4).sort((a,b)=>a.distance-b.distance)
+    .slice(0,data.leftHandTraffic?9:25);
+  async function prepareBlocks(){
+    while(startTiles.length){
+      await load(startTiles.shift());
+      await yieldFrame();
+    }
+  }
+  const [airports]=await Promise.all([airportTraffic,prepareBlocks(),prepareBlocks()]);
+  if(!nearby[0]?.group)await Promise.all(nearby.filter(item=>!item.group).map(item=>load(item)));
   if(!nearby[0]?.group) {
     controller.abort();
     throw new Error('Could not load the starting district');
@@ -1927,7 +1937,7 @@ export async function makeCityLandscape(scene,renderer,course,quality,options) {
           setCoverage(item,item.group.visible&&detailedGround);
           if(item.lines)item.lines.visible=item.ground.visible&&(!flying||altitude<43);
           const streetLevel=!flying||altitude<55;
-          if(streetLevel&&item.distance<110&&!item.details){
+          if(streetLevel&&item.distance<135&&!item.details){
             item.details=new THREE.Group();
             item.group.add(item.details);
             streetDetails(item.tile,data,item.details,course);

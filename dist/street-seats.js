@@ -57,10 +57,10 @@ export function streetSeats(scene,disposeScene,course,retire){
     actor.root.rotation.set(0,n.yaw+Math.sign(speed||1)*t*1.57,0);
     actor.animate(dt,Math.abs(speed),false,{board:1-t});
   }
-  for(const slot of slots)seatedBatch(slot.index).then(batch=>{
+  const batches=Promise.all(slots.map(slot=>seatedBatch(slot.index).then(batch=>{
       if(disposed){batch.geometry.dispose();batch.material.dispose();batch.dispose();return;}
       slot.batch=batch;scene.add(batch);
-    }).catch(e=>console.warn('Traffic seat detail',e));
+    }).catch(e=>console.warn('Traffic seat detail',e))));
   async function load(slot){
     pending=true;
     try{
@@ -73,6 +73,10 @@ export function streetSeats(scene,disposeScene,course,retire){
     finally{pending=false;}
   }
   return {
+    async preload(){
+      await batches;
+      if(!disposed&&!pending)await load(slots[0]);
+    },
     take(n){return detail?.take(n);},
     displace(n){
       const slot=slots.find(s=>s.car===n);

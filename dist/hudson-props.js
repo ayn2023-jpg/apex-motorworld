@@ -39,7 +39,13 @@ export function slot(root,key,x,y,z,width,height,yaw=0){
   slots.add(s);
   if(!root.userData.stocked){
     root.userData.stocked=true;
-    root.addEventListener('removed',()=>{for(const p of slots)if(p.root===root)slots.delete(p);previous=-Infinity;});
+    const forget=()=>{
+      if(root.userData.parked)return;
+      for(const p of slots)if(p.root===root)slots.delete(p);
+      previous=-Infinity;
+    };
+    root.addEventListener('removed',forget);
+    root.addEventListener('retire',forget);
   }
 }
 // Bake node transforms into a uniform bottom-centre coordinate system without
@@ -87,6 +93,15 @@ export function resetStock(scene){
 }
 const origin=new T.Vector3(),matrix=new T.Matrix4(),part=new T.Matrix4();
 const ahead=new T.Vector3(),towards=new T.Vector3();
+export async function preloadStock(scene,eye){
+  start();await loading;
+  const deadline=performance.now()+12000;
+  for(let pass=0;pass<15&&performance.now()<deadline;pass++){
+    previous=-Infinity;streamStock(scene,eye);
+    if(!pending.size)break;
+    while(pending.size&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,16));
+  }
+}
 export function streamStock(scene,eye,camera){
   if(camera)camera.getWorldDirection(ahead);
   const now=performance.now();

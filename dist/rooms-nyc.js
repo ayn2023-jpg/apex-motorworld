@@ -1,4 +1,5 @@
-import {dressFloor} from './surface-library.js';
+import {settleModels} from './city-models.js';
+import {dressFloor,settleFinishes} from './surface-library.js';
 import {validatePassages} from './frontage-plan.js';
 import {windowDebris} from './window-debris.js';
 import {expose,cutAt,frontWall,mountDoors,animateDoors,cabin} from './city-front.js';
@@ -21,9 +22,16 @@ for(const point of stations){
 // Register survey walls for nearby facade cutouts and ray tests.
 export function carveDoorways(geometry,tile,data){
   if(!sites.has(data))sites.set(data,new Map());
+  releaseDoorways(tile,data);
   sites.get(data).set(tile,{geometry});
 }
-export function releaseDoorways(tile,data){sites.get(data)?.delete(tile);}
+export function releaseDoorways(tile,data){
+  const tiles=sites.get(data);
+  for(const site of tiles?.get(tile)?.doors??[]){
+    site.unloaded=true;site.evict?.();
+  }
+  tiles?.delete(tile);
+}
 export function entrances(geometry,data){
   const {position,facadeStyle,localRise}=geometry.attributes,p=position.array;
   const selected=new Map();
@@ -180,7 +188,51 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     if(carried.returning&&!carried.time)putBack();
   }
   const adjacent=new Map(),preparing=new Set();
+  // Only the active storefront cuts the survey mesh. Keep nearby furnished
+  // lobbies hidden until selected, preserving their shared GLB resources.
+  const lobbies=new Map();
+  const limit=globalThis.navigator?.deviceMemory<=4?2:4;
+  let disposed=false,pendingSite,cacheEnabled=false;
+  function cacheLobby(site,next){
+    const root=next.room.root;
+    root.visible=false;
+    // Detach parked rooms so matrix and shadow traversals skip all children.
+    root.userData.parked=true;
+    root.removeFromParent();
+    lobbies.set(site,next);
+    site.evict=()=>{
+      lobbies.delete(site);delete site.evict;releaseRoom(next.room);
+    };
+    if(lobbies.size>limit){
+      const oldest=lobbies.keys().next().value;
+      oldest.evict();
+    }
+  }
+  function stageLobby(site){
+    if(disposed||site.unloaded||site===room?.site||lobbies.has(site)||site.retryAfter>performance.now())return;
+    try{site.levels=floorsFor(site);cacheLobby(site,construct(1,site));}
+    catch(e){site.retryAfter=performance.now()+10000;console.warn('Lobby preload',site.id,e.message);}
+  }
+  async function preload(p){
+    try{
+      await Promise.all([prepareFurniture(),course.data?.leftHandTraffic?null:loadFloors()]);
+      ready=cacheEnabled=true;
+    }catch(e){console.warn('Interior library',e);return;}
+    const eye={x:p.x,z:p.z,y:p.road?.y??p.y};
+    const near=scanStreet(eye,false,true);
+    for(const site of near.slice(0,limit)){
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      stageLobby(site);
+    }
+    await Promise.all([settleModels(),settleFinishes()]);
+  }
   function takeFloor(n,site){
+    if(n===1&&lobbies.has(site)){
+      const next=lobbies.get(site);lobbies.delete(site);
+      delete site.evict;
+      next.room.root.userData.parked=false;
+      scene.add(next.room.root);return next;
+    }
     const next=adjacent.get(n);
     if(next?.room.site!==site)return construct(n,site);
     adjacent.delete(n);return next;
@@ -215,16 +267,23 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
   function destroyRoom(){
     clearAdjacent();
     putBack();
+    const savedLift=lift;
     ride=lift=null;showLift();
     queued=null;
     if(staged)releaseRoom(staged.room);
     staged=null;
     if(!room)return;
-    expose(null);preview=null;
-    releaseRoom(room);room=null;
+    expose(null);
+    if(cacheEnabled&&preview&&!preview.unloaded&&!disposed&&room.floor===1&&!savedLift?.trip)cacheLobby(preview,{room,lift:savedLift});
+    else releaseRoom(room);
+    preview=null;room=null;
   }
   function releaseRoom(room){
     room.root.userData.retired=true;
+    if(room.root.userData.parked){
+      room.root.userData.parked=false;
+      room.root.dispatchEvent({type:'retire'});
+    }
     room.resources.forEach(r=>r.dispose());
     room.cleanup?.();
     room.root.removeFromParent();
@@ -251,17 +310,21 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     for(const [a,{g}] of doorways)animateDoors(g,a.passing>performance.now(),dt);
     if(preview)room.tick(dt);
   }
-  function scanStreet(p,driving=false){
+  function scanStreet(p,driving=false,startup=false){
     const data=course.data?.usingSurvey?course.data.survey:course.data;
     const reach=driving?Math.min(68,38+Math.abs(p.v||0)*.9):38;
+    const candidates=[];
+    const radius=startup?120:reach+32;
     const found=new Set(),size=data?.meta?.tileSize??240;
     let best=Infinity;nearest=null;
     for(const [tile,site] of sites.get(data)??[]){
-      if(Math.abs((tile.x+.5)*size-p.x)>size*.5+reach+4||Math.abs((tile.z+.5)*size-p.z)>size*.5+reach+4)continue;
+      if(Math.abs((tile.x+.5)*size-p.x)>size*.5+radius+4||Math.abs((tile.z+.5)*size-p.z)>size*.5+radius+4)continue;
       site.doors??=entrances(site.geometry,data);
       for(const a of site.doors){
         const dist=Math.hypot(p.x-a.x,p.z-a.z);
-        if(dist>reach||Math.abs(p.y-a.y)>6)continue;
+        if(dist>radius||Math.abs(p.y-a.y)>6)continue;
+        if(ready&&local(a,p)[1]>-.35)candidates.push({a,dist});
+        if(dist>reach)continue;
         found.add(a);
         const score=dist-(a===preview&&dist>5?Math.min(driving?6:1.5,dist*.28):0);
         if(score<best&&local(a,p)[1]>-.35){nearest=a;best=score;}
@@ -287,12 +350,30 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
           console.warn('Skipped incomplete storefront',site.id,error);
         }
       };
-      if(driving&&globalThis.requestIdleCallback){
+      if(driving&&!lobbies.has(site)&&globalThis.requestIdleCallback){
         if(queued!==site){
           queued=site;
           requestIdleCallback(()=>{if(queued===site)mount();},{timeout:130});
         }
       }else mount();
+    }
+    if(ready){
+      const near=candidates.sort((a,b)=>a.dist-b.dist).map(o=>o.a).filter(a=>a!==nearest);
+      if(startup)return near;
+      if(cacheEnabled&&!pendingSite&&!active&&globalThis.requestIdleCallback){
+        // Evict out-of-range rooms before any closer prefetch can be displaced.
+        const wanted=near.slice(0,limit);
+        const stale=[...lobbies.keys()].find(a=>!wanted.includes(a));
+        if(stale&&lobbies.size>=limit)stale.evict();
+        const site=wanted.find(a=>!lobbies.has(a)&&!(a.retryAfter>performance.now()));
+        if(site){
+          pendingSite=site;
+          requestIdleCallback(deadline=>{
+            pendingSite=null;
+            if(!disposed&&!active&&site!==nearest&&deadline.timeRemaining()>6)stageLobby(site);
+          });
+        }
+      }
     }
     if(best<reach&&!ready&&!failed&&!loading){
       loading=true;
@@ -626,6 +707,8 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     doorways.clear();
   }
   function dispose(){
+    disposed=true;
+    for(const site of lobbies.keys())site.evict();
     leave();debris.dispose();glass.dispose();plaster.map?.dispose();plaster.dispose();shell.material.dispose();unit.dispose();paint.dispose();
     for(const list of library.values())for(const {geo} of list)geo.dispose();
     for(const m of palette.values())m.dispose();
@@ -706,7 +789,7 @@ export function createRooms({scene,course,rayGlass=true,enabled=true}){
     camera.lookAt(cab.localToWorld(new THREE.Vector3(-.52,1.54,.79)));
     return true;
   }
-  return {supportY,contactGlass,carGlass,drive,get lobby(){return preview?room:null;},move,interact,leave,dispose,clampCamera,selectFloor,liftView,
+  return {preload,prepared:()=>Array.from(lobbies.values(),v=>v.room.root),supportY,contactGlass,carGlass,drive,get lobby(){return preview?room:null;},move,interact,leave,dispose,clampCamera,selectFloor,liftView,
     get space(){return active?room:null;},get nearby(){return !!room;},grab,followHand,putBack,floorKey,paneHit,shatter,wallHit,
     get riding(){return !!ride||!!fall;},get inLift(){return !!(lift?.inside||lift?.exit);},get carrying(){return !!carried;}};
 }

@@ -33,15 +33,20 @@ export function surfaceId(key,kind){
 // when a driver passes several storefronts before the first request finishes.
 const jobs=[];
 let busy=false;
+const drained=[];
+export function settleFinishes(){
+  return busy||jobs.length?new Promise(resolve=>drained.push(resolve)):Promise.resolve();
+}
 function pump(){
   if(busy||!jobs.length)return;
   busy=true;
   const next=async()=>{
     const task=jobs.shift();
     try{await task();}catch(e){console.warn('Room finish unavailable',e.message);}
-    finally{busy=false;pump();}
+    finally{busy=false;pump();if(!busy)drained.splice(0).forEach(resolve=>resolve());}
   };
-  if(globalThis.requestIdleCallback)requestIdleCallback(next,{timeout:260});
+  if(drained.length)setTimeout(next,0);
+  else if(globalThis.requestIdleCallback)requestIdleCallback(next,{timeout:260});
   else setTimeout(next,32);
 }
 export function finishMap(room,kind,isRough=false){

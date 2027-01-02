@@ -97,7 +97,9 @@ function buildDrive() {
     <li>Initialize engine</li>
     <li>Read world data</li>
     <li>Prepare vehicles</li>
-    <li>Stream starting area</li>
+    <li>Build streets</li>
+    <li>Prepare interiors</li>
+    <li>Light the scene</li>
     <li>Render first frame</li>
   `);
   stages.setAttribute('aria-label', 'Loading stages');
@@ -128,6 +130,8 @@ function buildDrive() {
     world: 'Reading the selected map and preparing the starting location.',
     vehicle: 'Preparing your selected vehicle and the traffic fleet.',
     terrain: 'Preparing roads, weather and scenery around your starting point.',
+    interiors: 'Furnishing nearby buildings and preparing pedestrians.',
+    shaders: 'Warming lighting, street views and vehicle materials.',
     finalize: 'Starting the camera and drawing the first frame.',
     failed: 'Return to Settings and try Balanced graphics at 720p. Make sure hardware acceleration and WebGL 2 are available.',
   };
@@ -152,13 +156,13 @@ function buildDrive() {
   syncSession();
 
   let currentStage = 0;
-  const steps = ['engine', 'world', 'vehicle', 'terrain', 'finalize'];
+  const steps = ['engine', 'world', 'vehicle', 'terrain', 'interiors', 'shaders', 'finalize'];
   document.addEventListener('apex-session-load', ({ detail: stage }) => {
     const index = steps.indexOf(stage);
     if (index !== -1) currentStage = index;
     progress.value = currentStage;
     loading.dataset.stage = stage;
-    identity.firstElementChild.textContent = stage === 'failed' ? 'Launch failed' : 'Session loading';
+    identity.firstElementChild.textContent = stage === 'failed' ? 'Launch failed' : `Session loading · ${currentStage+1} / ${steps.length}`;
     byId('desktop-load-vehicle').textContent = byId('car-name').textContent;
     byId('loading-note').textContent = messages[stage];
     retry.hidden = stage !== 'failed';
